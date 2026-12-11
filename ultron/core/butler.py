@@ -1,0 +1,197 @@
+"""Advanced AI Butler service combining persistent memory, project workspace management, RAG, and briefings."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from ultron.config import UltronConfig, save_config
+from ultron.core.agent_builder import AgentBuilder
+from ultron.core.llm_providers import LLMRouter
+from ultron.core.memory import ButlerMemory
+from ultron.core.rag import RAGEngine
+from ultron.skills import app_verifier
+
+
+def detect_project_stack(root: Path) -> str:
+    """Detect primary language/frameworks in a project folder."""
+    markers: list[str] = []
+    if (root / "pyproject.toml").exists() or (root / "requirements.txt").exists():
+        markers.append("Python")
+    if (root / "package.json").exists():
+        markers.append("Node.js/TypeScript")
+    if list(root.glob("*.csproj")) or list(root.glob("*.sln")):
+        markers.append(".NET/C#")
+    if (root / "Cargo.toml").exists():
+        markers.append("Rust")
+    if (root / "go.mod").exists():
+        markers.append("Go")
+    return ", ".join(markers) or "General"
+
+
+class AIButler:
+    """Personal AI Butler managing projects, tasks, notes, RAG context, and briefings."""
+
+    def __init__(self, config: UltronConfig) -> None:
+        self.config = config
+        self.memory = ButlerMemory(config.butler.db_path)
+        self.llm = LLMRouter(config.ai)
+        self.rag = RAGEngine(config.butler.rag_db_path, llm_router=self.llm)
+        self.builder = AgentBuilder(self.llm, self.rag)
+
+    def get_active_project(self) -> dict[str, Any] | None:
+        if self.config.butler.active_project:
+            proj = self.memory.get_project(self.config.butler.active_project)
+            if proj:
+                return proj
+        projects = self.memory.list_projects()
+        return projects[0] if projects else None
+
+    def register_project(
+        self, path: str, name: str = "", index_rag: bool = True
+    ) -> dict[str, Any]:
+        root = Path(path.strip().strip('"').strip("'")).expanduser()
+        if not root.is_dir():
+            return {"ok": False, "message": f"Project folder does not exist: {root}"}
+        proj_name = name.strip() or root.name
+        stack = detect_project_stack(root)
+        record = self.memory.register_project(proj_name, str(root), stack=stack)
+        self.config.butler.active_project = record["name"]
+        save_config(self.config)
+
+        rag_msg = ""
+        if index_rag:
+            rag_res = self.rag.index_directory(root, collection=record["name"])
+            if rag_res.get("ok"):
+                rag_msg = f"\n- {rag_res['message']}"
+        return {
+            "ok": True,
+            "project": record,
+            "message": f"Active project set to **{record['name']}** (`{record['path']}`, stack: {stack}).{rag_msg}",
+        }
+
+    def set_active_project(self, name: str) -> dict[str, Any]:
+        proj = self.memory.get_project(name)
+        if not proj:
+            return {"ok": False, "message": f"No registered project named '{name}'."}
+        self.config.butler.active_project = proj["name"]
+        save_config(self.config)
+        return {"ok": True, "project": proj, "message": f"Switched active project to **{proj['name']}** (`{proj['path']}`)."}
+
+    def project_status(self, name: str = "") -> dict[str, Any]:
+        proj = self.memory.get_project(name) if name.strip() else self.get_active_project()
+        if not proj:
+            return {"ok": False, "message": "No project registered yet. Use `register project <path>`."}
+        root = Path(proj["path"])
+        if not root.is_dir():
+            return {"ok": False, "message": f"Project directory missing on disk: {root}"}
+
+        git_info = "Not a git repository."
+        if (root / ".git").exists():
+            try:
+                proc = subprocess.run(
+                    ["git", "status", "-sb"],
+                    cwd=str(root),
+                    capture_output=True,
+                    text=True,
+                    timeout=8,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if proc.returncode == 0:
+                    git_info = proc.stdout.strip() or "Clean working tree."
+            except Exception as exc:
+                git_info = f"Git check skipped: {exc}"
+
+        tasks = self.memory.list_tasks(status="pending", project_name=proj["name"])
+        return {
+            "ok": True,
+            "project": proj,
+            "git_status": git_info,
+            "pending_tasks": tasks,
+            "message": (
+                f"**Project Status: {proj['name']}**\n"
+                f"- **Path**: `{proj['path']}`\n"
+                f"- **Stack**: {proj['stack']}\n"
+                f"- **Pending Tasks**: {len(tasks)}\n"
+                f"- **Git**:\n```\n{git_info}\n```"
+            ),
+        }
+
+    def daily_briefing(self) -> dict[str, Any]:
+        snap = app_verifier.system_health_snapshot()
+        tasks = self.memory.list_tasks(status="pending")
+        notes = self.memory.search_notes(limit=3)
+        proj = self.get_active_project()
+        providers = [p["name"] for p in self.llm.available_providers() if p["ready"]]
+        rag_stats = self.rag.stats()
+
+        task_lines = "\n".join(
+            f"  - [#{t['id']}] {t['title']}" + (f" ({t['project_name']})" if t["project_name"] else "")
+            for t in tasks[:6]
+        ) or "  - No pending tasks."
+        note_lines = "\n".join(f"  - {n['content'][:120]}" for n in notes) or "  - No recent notes."
+
+        msg = (
+            f"**Good day, {self.config.user_name}. ULTRON Butler Briefing:**\n"
+            f"- **System**: CPU {snap['cpu_percent']}% | RAM {snap['ram_percent']}% ({snap['ram_used_gb']}/{snap['ram_total_gb']} GB) | C: {snap['c_free_gb']} GB free\n"
+            f"- **Active Project**: {proj['name'] + ' (`' + proj['path'] + '`)' if proj else 'None selected'}\n"
+            f"- **Ready LLMs**: {', '.join(providers) if providers else 'Offline NLU only'}\n"
+            f"- **RAG Knowledge Base**: {rag_stats['total_chunks']} chunk(s) across {len(rag_stats['collections'])} collection(s)\n"
+            f"- **Pending Tasks ({len(tasks)})**:\n{task_lines}\n"
+            f"- **Recent Notes**:\n{note_lines}"
+        )
+        speak = (
+            f"Good day {self.config.user_name}. CPU is at {snap['cpu_percent']} percent and RAM is at {snap['ram_percent']} percent. "
+            f"You have {len(tasks)} pending tasks."
+        )
+        return {"ok": True, "message": msg, "speak_text": speak}
+
+    def chat_with_context(self, user_text: str, provider_override: str = "") -> dict[str, Any]:
+        """Answer general work/project questions using persistent memory + RAG + active LLM."""
+        proj = self.get_active_project()
+        coll = proj["name"] if proj else ""
+        rag_ctx = ""
+        if self.config.ai.use_rag_by_default:
+            rag_ctx = self.rag.format_context(
+                user_text, top_k=self.config.ai.rag_top_k, collection=coll
+            )
+            if not rag_ctx and coll:
+                rag_ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k)
+
+        tasks = self.memory.list_tasks(status="pending")[:5]
+        notes = self.memory.search_notes(user_text, limit=3)
+        recent = self.memory.recent_messages(limit=6)
+
+        context_parts = [f"User name: {self.config.user_name}"]
+        if proj:
+            context_parts.append(f"Active project: {proj['name']} at {proj['path']} ({proj['stack']})")
+        if tasks:
+            context_parts.append("Pending tasks: " + "; ".join(f"#{t['id']} {t['title']}" for t in tasks))
+        if notes:
+            context_parts.append("Relevant notes: " + "; ".join(n["content"] for n in notes))
+        if rag_ctx:
+            context_parts.append(f"RAG Context:\n{rag_ctx}")
+        if recent:
+            hist = "\n".join(f"{m['role']}: {m['content'][:220]}" for m in recent)
+            context_parts.append(f"Recent dialogue:\n{hist}")
+
+        sys_prompt = (
+            "You are ULTRON, an advanced Windows 11 AI Butler and software engineering assistant. "
+            "Be accurate, proactive, concise, and reference the user's projects, tasks, and RAG context when helpful."
+        )
+        full_prompt = "\n\n".join(context_parts) + f"\n\nCurrent Request: {user_text}"
+        res = self.llm.generate(
+            full_prompt,
+            system_prompt=sys_prompt,
+            provider_override=provider_override,
+            max_tokens=1400,
+        )
+        if res.ok:
+            return {
+                "ok": True,
+                "provider": res.provider,
+                "model": res.model,
+                "message": res.text,
+            }
+        return {"ok": False, "error": res.error, "rag_context": rag_ctx}

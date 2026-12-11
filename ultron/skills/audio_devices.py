@@ -1,0 +1,398 @@
+"""Windows 11 Audio Devices skill: enumerate mics/speakers, record/play via WinMM, and control volume."""
+
+from __future__ import annotations
+
+import ctypes
+import math
+import os
+import struct
+import subprocess
+import time
+import wave
+from pathlib import Path
+from typing import Any
+
+
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+if _is_windows():
+    from ctypes import wintypes
+
+    class WAVEINCAPSW(ctypes.Structure):
+        _fields_ = [
+            ("wMid", wintypes.WORD),
+            ("wPid", wintypes.WORD),
+            ("vDriverVersion", wintypes.UINT),
+            ("szPname", ctypes.c_wchar * 32),
+            ("dwFormats", wintypes.DWORD),
+            ("wChannels", wintypes.WORD),
+            ("wReserved1", wintypes.WORD),
+        ]
+
+    class WAVEOUTCAPSW(ctypes.Structure):
+        _fields_ = [
+            ("wMid", wintypes.WORD),
+            ("wPid", wintypes.WORD),
+            ("vDriverVersion", wintypes.UINT),
+            ("szPname", ctypes.c_wchar * 32),
+            ("dwFormats", wintypes.DWORD),
+            ("wChannels", wintypes.WORD),
+            ("wReserved1", wintypes.WORD),
+            ("dwSupport", wintypes.DWORD),
+        ]
+
+    class WAVEFORMATEX(ctypes.Structure):
+        _fields_ = [
+            ("wFormatTag", wintypes.WORD),
+            ("nChannels", wintypes.WORD),
+            ("nSamplesPerSec", wintypes.DWORD),
+            ("nAvgBytesPerSec", wintypes.DWORD),
+            ("nBlockAlign", wintypes.WORD),
+            ("wBitsPerSample", wintypes.WORD),
+            ("cbSize", wintypes.WORD),
+        ]
+
+    class WAVEHDR(ctypes.Structure):
+        _fields_ = [
+            ("lpData", ctypes.c_void_p),
+            ("dwBufferLength", wintypes.DWORD),
+            ("dwBytesRecorded", wintypes.DWORD),
+            ("dwUser", ctypes.c_size_t),
+            ("dwFlags", wintypes.DWORD),
+            ("dwLoops", wintypes.DWORD),
+            ("lpNext", ctypes.c_void_p),
+            ("reserved", ctypes.c_size_t),
+        ]
+
+
+def list_audio_devices() -> dict[str, Any]:
+    """Enumerate connected Windows microphones (inputs) and playback devices (outputs)."""
+    inputs: list[dict[str, Any]] = []
+    outputs: list[dict[str, Any]] = []
+    pnp_endpoints: list[dict[str, str]] = []
+
+    if _is_windows():
+        winmm = ctypes.windll.winmm
+        in_count = winmm.waveInGetNumDevs()
+        for dev_id in range(in_count):
+            caps = WAVEINCAPSW()
+            if winmm.waveInGetDevCapsW(dev_id, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+                inputs.append(
+                    {"id": dev_id, "name": caps.szPname.strip(), "channels": int(caps.wChannels)}
+                )
+
+        out_count = winmm.waveOutGetNumDevs()
+        for dev_id in range(out_count):
+            caps = WAVEOUTCAPSW()
+            if winmm.waveOutGetDevCapsW(dev_id, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+                outputs.append(
+                    {"id": dev_id, "name": caps.szPname.strip(), "channels": int(caps.wChannels)}
+                )
+
+        ps = (
+            "Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | "
+            "Select-Object FriendlyName, InstanceId | ConvertTo-Json -Compress"
+        )
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                import json
+
+                raw = json.loads(proc.stdout.strip())
+                if isinstance(raw, dict):
+                    raw = [raw]
+                for item in raw or []:
+                    pnp_endpoints.append(
+                        {
+                            "name": str(item.get("FriendlyName", "")),
+                            "instance_id": str(item.get("InstanceId", "")),
+                        }
+                    )
+        except Exception:
+            pass
+
+    return {"ok": True, "inputs": inputs, "outputs": outputs, "endpoints": pnp_endpoints}
+
+
+def resolve_device(kind: str, query: str) -> dict[str, Any] | None:
+    """Find a connected input ('mic') or output ('speaker') device by ID or substring."""
+    devices = list_audio_devices()
+    pool = devices["inputs"] if kind == "input" else devices["outputs"]
+    q = query.strip().lower()
+    if q in {"default", "-1", "auto"}:
+        return {"id": -1, "name": "Windows Default"}
+    if q.isdigit():
+        idx = int(q)
+        for d in pool:
+            if d["id"] == idx:
+                return d
+    for d in pool:
+        if q in d["name"].lower():
+            return d
+    return None
+
+
+def compute_pcm16_rms(pcm_bytes: bytes) -> float:
+    """Compute normalized RMS amplitude (0.0..1.0) for 16-bit mono PCM audio."""
+    if len(pcm_bytes) < 2:
+        return 0.0
+    count = len(pcm_bytes) // 2
+    samples = struct.unpack(f"<{count}h", pcm_bytes[: count * 2])
+    mean_sq = sum(s * s for s in samples) / max(count, 1)
+    return min(1.0, math.sqrt(mean_sq) / 32768.0)
+
+
+def record_wav_from_device(
+    output_path: str | Path,
+    duration_sec: float = 5.0,
+    device_id: int = -1,
+    sample_rate: int = 16000,
+    stop_on_silence: bool = True,
+    silence_threshold: float = 0.012,
+    silence_tail_sec: float = 1.2,
+) -> dict[str, Any]:
+    """Capture 16-bit mono PCM audio from a specific Windows waveIn device ID to a WAV file."""
+    if not _is_windows():
+        return {"ok": False, "message": "WinMM recording is only supported on Windows."}
+
+    winmm = ctypes.windll.winmm
+    fmt = WAVEFORMATEX(
+        wFormatTag=1,
+        nChannels=1,
+        nSamplesPerSec=sample_rate,
+        nAvgBytesPerSec=sample_rate * 2,
+        nBlockAlign=2,
+        wBitsPerSample=16,
+        cbSize=0,
+    )
+    h_wave_in = ctypes.c_void_p()
+    dev_arg = ctypes.c_uint(0xFFFFFFFF if device_id < 0 else int(device_id))
+    res = winmm.waveInOpen(ctypes.byref(h_wave_in), dev_arg, ctypes.byref(fmt), 0, 0, 0)
+    if res != 0:
+        return {"ok": False, "message": f"Failed to open microphone device {device_id} (WinMM error {res})."}
+
+    chunk_bytes = int(sample_rate * 0.25) * 2  # 250ms chunks
+    num_chunks = max(1, int(duration_sec / 0.25))
+    recorded = bytearray()
+    speech_detected = False
+    quiet_chunks = 0
+    quiet_limit = max(2, int(silence_tail_sec / 0.25))
+
+    try:
+        winmm.waveInStart(h_wave_in)
+        for _ in range(num_chunks):
+            buf = ctypes.create_string_buffer(chunk_bytes)
+            hdr = WAVEHDR(lpData=ctypes.cast(buf, ctypes.c_void_p), dwBufferLength=chunk_bytes)
+            winmm.waveInPrepareHeader(h_wave_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            winmm.waveInAddBuffer(h_wave_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            deadline = time.monotonic() + 1.0
+            while (hdr.dwFlags & 0x01) == 0 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            winmm.waveInUnprepareHeader(h_wave_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            data = buf.raw[: hdr.dwBytesRecorded]
+            if data:
+                recorded.extend(data)
+                rms = compute_pcm16_rms(data)
+                if rms >= silence_threshold:
+                    speech_detected = True
+                    quiet_chunks = 0
+                elif speech_detected and stop_on_silence:
+                    quiet_chunks += 1
+                    if quiet_chunks >= quiet_limit:
+                        break
+        winmm.waveInStop(h_wave_in)
+    finally:
+        winmm.waveInReset(h_wave_in)
+        winmm.waveInClose(h_wave_in)
+
+    out_p = Path(output_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_p), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(bytes(recorded))
+
+    return {
+        "ok": True,
+        "wav_path": str(out_p),
+        "bytes": len(recorded),
+        "speech_detected": speech_detected,
+    }
+
+
+def play_wav_to_device(wav_path: str | Path, device_id: int = -1) -> dict[str, Any]:
+    """Play a WAV file to a specific Windows waveOut device ID."""
+    if not _is_windows():
+        return {"ok": False, "message": "WinMM playback is only supported on Windows."}
+
+    p = Path(wav_path)
+    if not p.is_file():
+        return {"ok": False, "message": f"WAV file not found: {p}"}
+
+    with wave.open(str(p), "rb") as wf:
+        channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        framerate = wf.getframerate()
+        frames = wf.readframes(wf.getnframes())
+
+    if not frames:
+        return {"ok": True, "message": "Empty audio."}
+
+    winmm = ctypes.windll.winmm
+    block_align = channels * sampwidth
+    fmt = WAVEFORMATEX(
+        wFormatTag=1,
+        nChannels=channels,
+        nSamplesPerSec=framerate,
+        nAvgBytesPerSec=framerate * block_align,
+        nBlockAlign=block_align,
+        wBitsPerSample=sampwidth * 8,
+        cbSize=0,
+    )
+    h_wave_out = ctypes.c_void_p()
+    dev_arg = ctypes.c_uint(0xFFFFFFFF if device_id < 0 else int(device_id))
+    res = winmm.waveOutOpen(ctypes.byref(h_wave_out), dev_arg, ctypes.byref(fmt), 0, 0, 0)
+    if res != 0:
+        return {"ok": False, "message": f"Failed to open output device {device_id} (WinMM error {res})."}
+
+    buf = ctypes.create_string_buffer(frames, len(frames))
+    hdr = WAVEHDR(lpData=ctypes.cast(buf, ctypes.c_void_p), dwBufferLength=len(frames))
+    try:
+        winmm.waveOutPrepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
+        winmm.waveOutWrite(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
+        est_duration = len(frames) / max(framerate * block_align, 1)
+        deadline = time.monotonic() + est_duration + 3.0
+        while (hdr.dwFlags & 0x01) == 0 and time.monotonic() < deadline:
+            time.sleep(0.04)
+        winmm.waveOutUnprepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
+    finally:
+        winmm.waveOutReset(h_wave_out)
+        winmm.waveOutClose(h_wave_out)
+    return {"ok": True, "message": "Playback completed."}
+
+
+_AUDIO_COM_CS = r"""
+using System;
+using System.Runtime.InteropServices;
+
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+    int RegisterControlChangeNotify(IntPtr pNotify);
+    int UnregisterControlChangeNotify(IntPtr pNotify);
+    int GetChannelCount(out uint pnChannelCount);
+    int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+    int GetMasterVolumeLevel(out float pfLevelDB);
+    int GetMasterVolumeLevelScalar(out float pfLevel);
+    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+    int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+    int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+    int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+    int GetMute(out bool pbMute);
+}
+
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+    int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+}
+
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+    int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+}
+
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+class MMDeviceEnumerator {}
+
+public class UltronAudio {
+    private static IAudioEndpointVolume GetVol() {
+        var enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+        IMMDevice dev;
+        enumerator.GetDefaultAudioEndpoint(0, 1, out dev);
+        var iid = typeof(IAudioEndpointVolume).GUID;
+        object obj;
+        dev.Activate(ref iid, 23, IntPtr.Zero, out obj);
+        return (IAudioEndpointVolume)obj;
+    }
+    public static string GetState() {
+        var v = GetVol();
+        float lvl; bool mute;
+        v.GetMasterVolumeLevelScalar(out lvl);
+        v.GetMute(out mute);
+        return Math.Round(lvl * 100) + "|" + mute;
+    }
+    public static void SetLevel(int pct) {
+        var v = GetVol();
+        Guid g = Guid.Empty;
+        float scalar = Math.Max(0f, Math.Min(1f, pct / 100f));
+        v.SetMasterVolumeLevelScalar(scalar, ref g);
+    }
+    public static void SetMute(bool mute) {
+        var v = GetVol();
+        Guid g = Guid.Empty;
+        v.SetMute(mute, ref g);
+    }
+}
+"""
+
+
+def _run_audio_ps(call_line: str) -> tuple[bool, str]:
+    if not _is_windows():
+        return False, "Windows only."
+    script = f"Add-Type -TypeDefinition @'\n{_AUDIO_COM_CS}\n'@\n{call_line}"
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode == 0:
+            return True, proc.stdout.strip()
+        return False, (proc.stderr or proc.stdout).strip()
+    except Exception as exc:
+        return False, str(exc)
+
+
+def get_system_volume() -> dict[str, Any]:
+    """Read Windows master output volume percentage and mute state."""
+    ok, out = _run_audio_ps("[UltronAudio]::GetState()")
+    if not ok or "|" not in out:
+        return {"ok": False, "message": f"Could not query system audio state: {out}"}
+    lvl, mute = out.split("|", 1)
+    return {
+        "ok": True,
+        "volume_percent": int(lvl),
+        "muted": mute.lower() == "true",
+        "message": f"System Volume: {lvl}% ({'Muted' if mute.lower() == 'true' else 'Active'})",
+    }
+
+
+def set_system_volume(percent: int) -> dict[str, Any]:
+    """Set Windows master output volume (0..100)."""
+    clamped = max(0, min(100, int(percent)))
+    ok, err = _run_audio_ps(f"[UltronAudio]::SetLevel({clamped})")
+    if not ok:
+        return {"ok": False, "message": f"Failed to set volume: {err}"}
+    return {"ok": True, "volume_percent": clamped, "message": f"Set system volume to {clamped}%."}
+
+
+def set_system_mute(muted: bool) -> dict[str, Any]:
+    """Mute or unmute Windows master output volume."""
+    flag = "$true" if muted else "$false"
+    ok, err = _run_audio_ps(f"[UltronAudio]::SetMute({flag})")
+    if not ok:
+        return {"ok": False, "message": f"Failed to change mute state: {err}"}
+    return {"ok": True, "muted": muted, "message": f"System audio {'muted' if muted else 'unmuted'}."}

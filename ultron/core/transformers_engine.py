@@ -1,0 +1,150 @@
+"""Local HuggingFace Transformers engine for generation, summarization, embeddings, and Whisper ASR."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from typing import Any
+
+from ultron.config import AIConfig
+
+
+def is_transformers_available() -> bool:
+    """Return True if transformers and torch are importable."""
+    return (
+        importlib.util.find_spec("transformers") is not None
+        and importlib.util.find_spec("torch") is not None
+    )
+
+
+class TransformersEngine:
+    """Lazy-loading wrapper around HuggingFace Transformers pipelines and models."""
+
+    def __init__(self, config: AIConfig) -> None:
+        self.config = config
+        self._gen_pipe: Any = None
+        self._gen_model_name: str = ""
+        self._sum_pipe: Any = None
+        self._embed_tok: Any = None
+        self._embed_mod: Any = None
+        self._embed_model_name: str = ""
+        self._asr_pipe: Any = None
+        self._asr_model_name: str = ""
+
+    def status(self) -> dict[str, Any]:
+        """Return availability details for local Transformers + PyTorch."""
+        has_tf = importlib.util.find_spec("transformers") is not None
+        has_torch = importlib.util.find_spec("torch") is not None
+        cuda = False
+        if has_torch:
+            try:
+                import torch  # type: ignore
+
+                cuda = bool(torch.cuda.is_available())
+            except Exception:
+                cuda = False
+        return {
+            "transformers_installed": has_tf,
+            "torch_installed": has_torch,
+            "cuda_available": cuda,
+            "chat_model": self.config.transformers_model,
+            "embed_model": self.config.transformers_embed_model,
+        }
+
+    def generate(
+        self,
+        prompt: str,
+        system_prompt: str = "",
+        max_new_tokens: int = 320,
+        model_name: str = "",
+    ) -> str:
+        """Run local text generation with a HuggingFace causal LM."""
+        if not is_transformers_available():
+            raise RuntimeError(
+                "HuggingFace `transformers` is not installed in the current Python environment. "
+                "Run scripts\\setup_python315_ultron.ps1 to install it."
+            )
+        from transformers import pipeline  # type: ignore
+
+        target_model = model_name.strip() or self.config.transformers_model
+        if self._gen_pipe is None or self._gen_model_name != target_model:
+            self._gen_pipe = pipeline(
+                "text-generation",
+                model=target_model,
+                device_map="auto" if self._has_accelerate() else None,
+            )
+            self._gen_model_name = target_model
+
+        full_prompt = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
+        outputs = self._gen_pipe(
+            full_prompt,
+            max_new_tokens=max_new_tokens,
+            do_sample=True,
+            temperature=0.3,
+            return_full_text=False,
+        )
+        if outputs and isinstance(outputs, list):
+            return str(outputs[0].get("generated_text", "")).strip()
+        return ""
+
+    def summarize(self, text: str, max_length: int = 160) -> str:
+        """Summarize text locally using HuggingFace Transformers."""
+        if not is_transformers_available():
+            raise RuntimeError("HuggingFace `transformers` is not installed.")
+        from transformers import pipeline  # type: ignore
+
+        if self._sum_pipe is None:
+            self._sum_pipe = pipeline("summarization")
+        trimmed = text[:3500]
+        res = self._sum_pipe(
+            trimmed, max_length=max_length, min_length=30, do_sample=False
+        )
+        if res and isinstance(res, list):
+            return str(res[0].get("summary_text", "")).strip()
+        return ""
+
+    def embed_texts(self, texts: list[str], model_name: str = "") -> list[list[float]]:
+        """Compute normalized mean-pooled embeddings using PyTorch + Transformers."""
+        if not is_transformers_available():
+            raise RuntimeError("HuggingFace `transformers` + `torch` are required for dense local embeddings.")
+        import torch  # type: ignore
+        from transformers import AutoModel, AutoTokenizer  # type: ignore
+
+        target_model = model_name.strip() or self.config.transformers_embed_model
+        if self._embed_mod is None or self._embed_model_name != target_model:
+            self._embed_tok = AutoTokenizer.from_pretrained(target_model)
+            self._embed_mod = AutoModel.from_pretrained(target_model)
+            self._embed_mod.eval()
+            self._embed_model_name = target_model
+
+        encoded = self._embed_tok(
+            texts, padding=True, truncation=True, max_length=512, return_tensors="pt"
+        )
+        with torch.no_grad():
+            model_out = self._embed_mod(**encoded)
+            token_emb = model_out.last_hidden_state
+            mask = encoded["attention_mask"].unsqueeze(-1).expand(token_emb.size()).float()
+            summed = (token_emb * mask).sum(dim=1)
+            counts = mask.sum(dim=1).clamp(min=1e-9)
+            pooled = summed / counts
+            normalized = torch.nn.functional.normalize(pooled, p=2, dim=1)
+        return normalized.cpu().tolist()
+
+    def transcribe_wav(self, wav_path: str | Path, model_name: str = "") -> str:
+        """Transcribe a WAV audio file locally using a HuggingFace Whisper/ASR model."""
+        if not is_transformers_available():
+            raise RuntimeError("HuggingFace `transformers` is not installed for Whisper ASR.")
+        from transformers import pipeline  # type: ignore
+
+        target = model_name.strip() or "openai/whisper-tiny.en"
+        if self._asr_pipe is None or self._asr_model_name != target:
+            self._asr_pipe = pipeline("automatic-speech-recognition", model=target)
+            self._asr_model_name = target
+        res = self._asr_pipe(str(wav_path))
+        if isinstance(res, dict):
+            return str(res.get("text", "")).strip()
+        return ""
+
+    @staticmethod
+    def _has_accelerate() -> bool:
+        return importlib.util.find_spec("accelerate") is not None
