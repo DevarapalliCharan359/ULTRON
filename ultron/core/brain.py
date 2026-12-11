@@ -18,10 +18,7 @@ from ultron.skills import (
     app_verifier,
     audio_devices,
     data_processor,
-<<<<<<< HEAD
     edge_browser,
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
     email_skill,
     launcher,
     system_updater,
@@ -39,10 +36,7 @@ class BrainResponse:
     speak_text: str = ""
     pending_action: PendingAction | None = None
     artifacts: list[str] = field(default_factory=list)
-<<<<<<< HEAD
     sources: list[str] = field(default_factory=list)
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
 
 class UltronBrain:
@@ -51,7 +45,6 @@ class UltronBrain:
     def __init__(self, config: UltronConfig) -> None:
         self.config = config
         self.butler = AIButler(config)
-<<<<<<< HEAD
         self.session_id = "default"
         self.history: list[dict[str, str]] = []
 
@@ -69,11 +62,6 @@ class UltronBrain:
         ]
 
     def process(self, user_text: str, on_stream_chunk: Any = None) -> BrainResponse:
-=======
-        self.history: list[dict[str, str]] = []
-
-    def process(self, user_text: str) -> BrainResponse:
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         """Process a user query and execute or stage the appropriate skill."""
         text = user_text.strip()
         if not text:
@@ -83,11 +71,7 @@ class UltronBrain:
             )
 
         self.history.append({"role": "user", "content": text})
-<<<<<<< HEAD
         self.butler.memory.log_message("user", text, session_id=self.session_id)
-=======
-        self.butler.memory.log_message("user", text)
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
         if check_command_safety(text) == RiskLevel.BLOCKED:
             msg = "Blocked: that command matches a destructive system operation."
@@ -99,7 +83,6 @@ class UltronBrain:
             res = self._execute_intent(intent, original_text=text)
             return self._finalize(res)
 
-<<<<<<< HEAD
         # 2. LLM structured tool routing (only if a fast LLM or explicit provider is ready)
         llm_intent = None
         if self.butler.llm.has_fast_llm():
@@ -176,29 +159,12 @@ class UltronBrain:
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
                 return self._finalize(BrainResponse(reply=reply, speak_text=speak))
-=======
-        # 2. LLM structured tool routing (Claude / Gemini / OpenAI / Ollama / Transformers)
-        llm_intent = self._try_llm_route(text)
-        if llm_intent is not None and llm_intent.get("action") != "chat":
-            res = self._execute_intent(llm_intent, original_text=text)
-            return self._finalize(res)
-
-        # 3. Conversational AI Butler response enriched with RAG + Memory
-        chat_res = self.butler.chat_with_context(text)
-        if chat_res.get("ok"):
-            reply = str(chat_res["message"])
-            speak = compose_spoken_response(
-                reply, llm_router=self.butler.llm, user_name=self.config.user_name
-            )
-            return self._finalize(BrainResponse(reply=reply, speak_text=speak))
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
         if llm_intent is not None and llm_intent.get("action") == "chat":
             reply = str(llm_intent.get("reply", "Ready for your command."))
             return self._finalize(BrainResponse(reply=reply, speak_text=reply))
 
         # 4. Offline capability fallback
-<<<<<<< HEAD
         reply = (
             "I'm **ULTRON**, online and ready for Windows 11, Web, Audio, Butler, and Multi-LLM operations.\n\n"
             "Try commands like:\n"
@@ -209,50 +175,22 @@ class UltronBrain:
             "- `list audio devices` / `use microphone ...` / `set volume to 40%`\n"
             "- `dark mode` / `light mode` / `power plans` / `flush dns` / `take screenshot`\n"
             "- `list llms` / `use claude` / `ask claude ...` / `ask transformers ...`"
-=======
-        rag_note = ""
-        if chat_res.get("rag_context"):
-            rag_note = f"\n\n**Matching Local RAG Context:**\n{chat_res['rag_context'][:900]}"
-        reply = (
-            "I'm **ULTRON**, online and ready for Windows 11, Web, Audio, Butler, and Multi-LLM operations.\n\n"
-            "Try commands like:\n"
-            "- `daily briefing` / `add task Finish API tests` / `remember that ...`\n"
-            "- `register project C:\\path\\to\\repo` / `index rag C:\\path\\to\\repo` / `build feature ...`\n"
-            "- `search web latest python 3.15 features` / `fetch https://example.com`\n"
-            "- `list audio devices` / `use microphone ...` / `set volume to 40%`\n"
-            "- `dark mode` / `light mode` / `power plans` / `flush dns` / `take screenshot`\n"
-            "- `list llms` / `use claude` / `ask claude ...` / `ask transformers ...`\n"
-            "- `open chrome` / `verify app vscode` / `check updates` / `process data file.csv`"
-            + rag_note
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         )
         return self._finalize(
             BrainResponse(
                 reply=reply,
-<<<<<<< HEAD
                 speak_text="I am Ultron. Ask me any question to surf the web, or give me a Windows 11 command.",
-=======
-                speak_text="I am Ultron. Ask me about your projects, web tasks, Windows settings, audio devices, or AI workflows.",
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
             )
         )
 
     def _finalize(self, res: BrainResponse) -> BrainResponse:
         if not res.speak_text and res.reply:
-<<<<<<< HEAD
             fast_llm = self.butler.llm if self.butler.llm.has_fast_llm() else None
             res.speak_text = compose_spoken_response(
                 res.reply, llm_router=fast_llm, user_name=self.config.user_name
             )
         self.history.append({"role": "assistant", "content": res.reply})
         self.butler.memory.log_message("assistant", res.reply, session_id=self.session_id)
-=======
-            res.speak_text = compose_spoken_response(
-                res.reply, llm_router=self.butler.llm, user_name=self.config.user_name
-            )
-        self.history.append({"role": "assistant", "content": res.reply})
-        self.butler.memory.log_message("assistant", res.reply)
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         return res
 
     def _route_offline_intent(self, text: str) -> dict[str, Any] | None:
@@ -314,13 +252,9 @@ class UltronBrain:
         if ask_prov:
             return {"action": "ask_llm", "provider": ask_prov.group(1).lower(), "prompt": ask_prov.group(2).strip()}
 
-<<<<<<< HEAD
         idx_file = re.search(r"^(?:index\s+(?:file|doc|document|pdf|docx))\s+[\"']?(.+?)[\"']?$", text, re.IGNORECASE)
         if idx_file:
             return {"action": "index_file", "path": idx_file.group(1).strip()}
-
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         idx_rag = re.search(r"^(?:index\s+(?:rag|knowledge|codebase)|rag\s+index)\s+[\"']?(.+?)[\"']?$", text, re.IGNORECASE)
         if idx_rag:
             return {"action": "index_rag", "path": idx_rag.group(1).strip()}
@@ -336,18 +270,13 @@ class UltronBrain:
             return {"action": "run_project_tests"}
 
         build_proj = re.search(
-<<<<<<< HEAD
             r"^(?:build\s+feature|build\s+with\s+agent|agent\s+build|code\s+task|plan\s+and\s+do|agent\s+workflow|workflow)\s+(.+)$",
-=======
-            r"^(?:build\s+feature|build\s+with\s+agent|agent\s+build|code\s+task)\s+(.+)$",
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
             text,
             re.IGNORECASE,
         )
         if build_proj:
             return {"action": "agent_build", "goal": build_proj.group(1).strip()}
 
-<<<<<<< HEAD
         # --- Screen Vision, Media, Brightness, Windows, Files & Hotkey ---
         if re.search(
             r"\b(?:look\s+at|analyze|analyse|inspect|read|explain|describe)\s+(?:my\s+|the\s+)?screen\b|\bwhat\s+is\s+on\s+my\s+screen\b",
@@ -385,9 +314,6 @@ class UltronBrain:
 
         if re.search(r"\b(?:setup|install|enable)\s+(?:autohotkey|ahk|hotkey)\b", low):
             return {"action": "setup_hotkey"}
-
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         # --- Audio Devices & System Volume ---
         if re.search(r"\b(?:list|show)\s+(?:audio\s+devices|microphones|mics|speakers)\b", low):
             return {"action": "list_audio"}
@@ -412,7 +338,6 @@ class UltronBrain:
         if re.search(r"\b(?:unmute\s+(?:system|audio|sound|volume)|unmute)\b", low):
             return {"action": "set_mute", "muted": False}
 
-<<<<<<< HEAD
         # --- Secure Web Access & Edge Profile ---
         edge_prof = re.search(r"^(?:use|set)\s+edge\s+profile\s+[\"']?(.+?)[\"']?$", text, re.IGNORECASE)
         if edge_prof:
@@ -466,10 +391,6 @@ class UltronBrain:
         )
         if open_edge_m:
             return {"action": "open_in_edge", "target": open_edge_m.group(1).strip()}
-
-=======
-        # --- Secure Web Access ---
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         dl_match = re.search(r"^download\s+(https?://\S+)(?:\s+as\s+([^\s]+))?$", text, re.IGNORECASE)
         if dl_match:
             return {"action": "download_url", "url": dl_match.group(1), "filename": dl_match.group(2) or ""}
@@ -635,11 +556,7 @@ class UltronBrain:
                 "**ULTRON Command Reference (AI Butler + Windows 11)**\n"
                 "- **Butler & Work**: `daily briefing`, `register project <path>`, `project status`, `add task <title>`, `list tasks`, `complete task <id>`, `remember that <note>`, `recall <query>`\n"
                 "- **Multi-LLM, Transformers & RAG**: `list llms`, `use claude|gemini|openai|ollama|transformers`, `ask claude <prompt>`, `index rag <folder>`, `rag query <query>`, `build feature <goal>`, `run project tests`\n"
-<<<<<<< HEAD
                 "- **Secure Web & Edge**: `open mrwhoosetheboss channel in youtube`, `open <site> in edge`, `use edge profile <path>`, `search web <query>`, `fetch <url>`, `download <url>`, `web task <instruction>`\n"
-=======
-                "- **Secure Web**: `search web <query>`, `fetch <url>`, `download <url>`, `web task <instruction>`\n"
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
                 "- **Audio & Voice**: `list audio devices`, `use microphone <name|id>`, `use speaker <name|id>`, `get volume`, `set volume to 50%`, `mute` / `unmute`\n"
                 "- **Windows 11 Settings**: `dark mode`, `light mode`, `power plans`, `set power plan <name>`, `network status`, `flush dns`, `list services`, `take screenshot`, `get clipboard`\n"
                 "- **Apps & Data**: `open <app/settings/url>`, `verify app <name>`, `system health`, `check updates`, `install <pkg>`, `check inbox`, `process data <path>`"
@@ -736,14 +653,10 @@ class UltronBrain:
                 return BrainResponse(reply=f"**[{res['provider']} / {res['model']}]**\n\n{res['message']}")
             return BrainResponse(reply=f"LLM request failed ({prov}): {res.get('error')}")
 
-<<<<<<< HEAD
         if action == "index_file":
             p = str(intent.get("path", ""))
             res = self.butler.rag.index_file(p)
             return BrainResponse(reply=res["message"])
-
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         if action == "index_rag":
             target = str(intent.get("path", ""))
             res = self.butler.rag.index_directory(target)
@@ -862,7 +775,6 @@ class UltronBrain:
             )
             return self._confirm_or_run(pending)
 
-<<<<<<< HEAD
         # --- Secure Web Access & Edge Profile ---
         if action == "set_edge_profile":
             new_path = str(intent.get("path", "")).strip()
@@ -894,20 +806,12 @@ class UltronBrain:
             url = hits[0]["url"] if hits and hits[0].get("url") else f"https://www.bing.com/search?q={raw_t.replace(' ', '+')}"
             opened = edge_browser.open_url_in_edge(url, self.config.web)
             return BrainResponse(reply=opened["message"], speak_text=f"Opening {raw_t} in Microsoft Edge.")
-
-=======
-        # --- Secure Web Access (all external web actions gated by confirmation per policy) ---
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         if action == "web_search":
             q = str(intent.get("query", ""))
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
                 title=f"Search web for '{q}'",
-<<<<<<< HEAD
                 description=f"Send TLS-verified search query `{q}` (DuckDuckGo / Bing / Edge fallback).",
-=======
-                description=f"Send TLS-verified search query `{q}` via DuckDuckGo.",
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
                 risk=RiskLevel.CONFIRM,
                 executor=lambda: web_agent.web_search(q, self.config.web),
             )
@@ -1069,7 +973,6 @@ class UltronBrain:
             artifacts = [res["file_path"]] if res.get("file_path") else []
             return BrainResponse(reply=res["message"], artifacts=artifacts)
 
-<<<<<<< HEAD
         if action == "vision_screen":
             shot = win11_settings.capture_screenshot(self.config.output_dir)
             if not shot.get("ok"):
@@ -1146,9 +1049,6 @@ class UltronBrain:
                 executor=lambda: self._run_ahk_installer(script_path),
             )
             return self._confirm_or_run(pending)
-
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
         # --- Original ULTRON skills ---
         if action == "system_health":
             snap = app_verifier.system_health_snapshot()
@@ -1168,16 +1068,12 @@ class UltronBrain:
 
         if action == "open":
             target = str(intent.get("target", "")).strip()
-<<<<<<< HEAD
             res = launcher.open_target(target, web_cfg=self.config.web)
             if not res.get("ok") and "channel" in target.lower():
                 resolved = web_agent.resolve_site_target("youtube", target, self.config.web, prefer_channel=True)
                 if resolved.get("ok") and resolved.get("url"):
                     opened = edge_browser.open_url_in_edge(resolved["url"], self.config.web)
                     return BrainResponse(reply=opened["message"], speak_text=f"Opening {target} in Microsoft Edge.")
-=======
-            res = launcher.open_target(target)
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
             return BrainResponse(reply=res["message"], speak_text=res["message"])
 
         if action == "list_apps":
@@ -1353,11 +1249,8 @@ class UltronBrain:
         system_prompt = (
             "You are ULTRON, an advanced Windows 11 AI Butler. Return ONLY a JSON object with one of these actions: "
             '{"action":"open","target":"..."} | '
-<<<<<<< HEAD
             '{"action":"open_site","site":"youtube|google|github|reddit|wikipedia|bing","query":"...","prefer_channel":true} | '
             '{"action":"open_in_edge","target":"..."} | '
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
             '{"action":"web_search","query":"..."} | '
             '{"action":"fetch_url","url":"..."} | '
             '{"action":"web_task","instruction":"..."} | '
@@ -1376,15 +1269,12 @@ class UltronBrain:
             '{"action":"process_data","path":"..."} | '
             '{"action":"design_win11","topic":"..."} | '
             '{"action":"scaffold_win11","project":"..."} | '
-<<<<<<< HEAD
             '{"action":"vision_screen","prompt":"..."} | '
             '{"action":"media_control","op":"play_pause|next|prev"} | '
             '{"action":"set_brightness","percent":70} | '
             '{"action":"find_files","query":"..."} | '
             '{"action":"organize_downloads"} | '
             '{"action":"edge_history"} | '
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
             '{"action":"chat","reply":"..."}.'
         )
         res = self.butler.llm.generate(
@@ -1393,8 +1283,6 @@ class UltronBrain:
         if not res.ok:
             return None
         return extract_json_object(res.text)
-<<<<<<< HEAD
-
     @staticmethod
     def _run_ahk_installer(script_path: Path) -> dict[str, Any]:
         import subprocess
@@ -1413,5 +1301,3 @@ class UltronBrain:
             "ok": proc.returncode == 0,
             "message": out or ("AutoHotkey Ctrl+Alt+U shortcut installed." if proc.returncode == 0 else "Installer failed."),
         }
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1

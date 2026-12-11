@@ -54,9 +54,16 @@ _RAW_AVATAR_PM: QPixmap | None = None
 def _get_raw_avatar_pixmap() -> QPixmap:
     global _RAW_AVATAR_PM
     if _RAW_AVATAR_PM is None:
+        from pathlib import Path
+
         pm = QPixmap()
+        asset_path = Path(__file__).resolve().with_name("assets") / "ultron_avatar.jpg"
         try:
-            pm.loadFromData(base64.b64decode(ULTRON_AVATAR_B64), "JPG")
+            if asset_path.is_file():
+                pm.load(str(asset_path))
+            if pm.isNull():
+                b64_clean = "".join(ULTRON_AVATAR_B64.split())
+                pm.loadFromData(base64.b64decode(b64_clean), "JPG")
         except Exception:
             pass
         _RAW_AVATAR_PM = pm

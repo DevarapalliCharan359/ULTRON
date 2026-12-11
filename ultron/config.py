@@ -32,7 +32,6 @@ class VoiceConfig:
     """Voice synthesis and recognition settings."""
 
     tts_enabled: bool = True
-<<<<<<< HEAD
     tts_backend: str = "auto"  # auto | system_speech | edge_tts
     edge_tts_voice: str = "en-US-AndrewMultilingualNeural"
     tts_rate: int = 1  # -10 to 10 for System.Speech
@@ -40,12 +39,6 @@ class VoiceConfig:
     stream_speech: bool = True
     voice_name: str = ""  # Empty = system default
     stt_backend: str = "auto"  # auto | system_speech | faster_whisper | transformers_whisper
-=======
-    tts_rate: int = 1  # -10 to 10 for System.Speech
-    use_ssml: bool = True
-    voice_name: str = ""  # Empty = system default
-    stt_backend: str = "auto"  # auto | system_speech | transformers_whisper
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
     whisper_model: str = "openai/whisper-tiny.en"
     listen_timeout_sec: int = 6
     wake_word: str = "ultron"
@@ -83,12 +76,9 @@ class WebConfig:
     enabled: bool = True
     https_only: bool = True
     allow_private_network: bool = False
-<<<<<<< HEAD
     use_edge_profile: bool = True
     edge_profile_path: str = r"C:\Users\DEVARAPALLI CHARAN\AppData\Local\Microsoft\Edge\User Data\Default"
     edge_executable: str = ""
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
     max_response_bytes: int = 5 * 1024 * 1024
     max_download_bytes: int = 100 * 1024 * 1024
     timeout_sec: int = 15
@@ -98,22 +88,15 @@ class WebConfig:
 
 @dataclass
 class ButlerConfig:
-<<<<<<< HEAD
     """AI Butler workspace, memory, tray, hotkey, and project preferences."""
-=======
-    """AI Butler workspace, memory, and project preferences."""
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
     active_project: str = ""
     db_path: str = str(DEFAULT_DB_PATH)
     rag_db_path: str = str(DEFAULT_RAG_DB_PATH)
-<<<<<<< HEAD
     minimize_to_tray: bool = True
     hotkey: str = "Ctrl+Alt+U"
     proactive_alerts: bool = True
     ipc_port: int = 51789
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
 
 @dataclass

@@ -45,11 +45,8 @@ $CorePkgs = @(
     "matplotlib>=3.9.0",
     "openpyxl>=3.1.0",
     "pillow>=11.0.0",
-<<<<<<< HEAD
     "pypdf>=5.0.0",
     "edge-tts>=7.0.0",
-=======
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
     "requests>=2.32.0",
     "beautifulsoup4>=4.12.0",
     "scikit-learn>=1.5.0",
@@ -81,7 +78,6 @@ if (Get-Command ollama -ErrorAction SilentlyContinue) {
     Write-Host "Optional: Install Ollama via 'winget install Ollama.Ollama' for local offline LLMs." -ForegroundColor DarkGray
 }
 
-<<<<<<< HEAD
 # 6. Setup AutoHotkey Ctrl+Alt+U global activation (optional/recommended)
 $AhkSetup = Join-Path $PSScriptRoot "install_ahk_hotkey.ps1"
 if (Test-Path $AhkSetup) {
@@ -97,10 +93,3 @@ Write-Host "Running ULTRON unit tests..." -ForegroundColor Cyan
 & $VenvPy -m unittest discover -s tests -v
 
 Write-Host "`nSetup complete! Launch ULTRON with: .\\run_ultron.bat (or press Ctrl+Alt+U)" -ForegroundColor Green
-=======
-# 6. Run unit tests
-Write-Host "Running ULTRON unit tests..." -ForegroundColor Cyan
-& $VenvPy -m unittest discover -s tests -v
-
-Write-Host "`nSetup complete! Launch ULTRON with: .\\run_ultron.bat" -ForegroundColor Green
->>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
