@@ -19,7 +19,10 @@ from ultron.skills import (
     app_verifier,
     audio_devices,
     data_processor,
+<<<<<<< HEAD
     edge_browser,
+=======
+>>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
     email_skill,
     launcher,
     web_agent,
@@ -50,6 +53,7 @@ class TestWebSecurity(unittest.TestCase):
         ok_file, _, _ = web_agent.validate_url("file:///C:/Windows/win.ini", cfg)
         self.assertFalse(ok_file)
 
+<<<<<<< HEAD
     def test_edge_profile_split_and_search_parsers(self) -> None:
         u_dir, p_dir = edge_browser.split_edge_profile(
             r"C:\Users\DEVARAPALLI CHARAN\AppData\Local\Microsoft\Edge\User Data\Default"
@@ -75,6 +79,8 @@ class TestWebSecurity(unittest.TestCase):
         self.assertEqual(filtered[0]["title"], "Marvel Comics - Wikipedia")
         self.assertEqual(web_agent._extract_topic_from_question("tell me about india"), "india")
 
+=======
+>>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
 class TestAudioAndVoice(unittest.TestCase):
     def test_audio_enumeration_and_rms(self) -> None:
@@ -110,11 +116,14 @@ class TestButlerMemoryAndRAG(unittest.TestCase):
             )
 
             mem = ButlerMemory(tmp_path / "ultron.db")
+<<<<<<< HEAD
             sess = mem.create_session("Alpha Sprint")
             mem.log_message("user", "Hello Alpha", session_id=sess["id"])
             self.assertEqual(len(mem.recent_messages(session_id=sess["id"])), 1)
             self.assertGreaterEqual(len(mem.list_sessions()), 2)
 
+=======
+>>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
             mem.register_project("sample_proj", str(proj_dir), stack="Python")
             task = mem.add_task("Write unit tests", project_name="sample_proj")
             self.assertEqual(task["status"], "pending")
@@ -123,6 +132,7 @@ class TestButlerMemoryAndRAG(unittest.TestCase):
             mem.add_note("Uses SQLite for storage", project_name="sample_proj")
             self.assertEqual(len(mem.search_notes("SQLite")), 1)
 
+<<<<<<< HEAD
             # Minimal DOCX extraction + RAG test
             import zipfile
 
@@ -133,13 +143,18 @@ class TestButlerMemoryAndRAG(unittest.TestCase):
                     '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Phoenix deployment checklist</w:t></w:r></w:p></w:body></w:document>',
                 )
 
+=======
+>>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
             rag = RAGEngine(tmp_path / "rag.db")
             idx_res = rag.index_directory(proj_dir, collection="sample_proj")
             self.assertTrue(idx_res["ok"])
             self.assertGreaterEqual(idx_res["chunks_added"], 1)
+<<<<<<< HEAD
             doc_res = rag.index_file(docx_path, collection="docs")
             self.assertTrue(doc_res["ok"])
             self.assertGreaterEqual(len(rag.query("Phoenix deployment", collection="docs")), 1)
+=======
+>>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
             hits = rag.query("calculate invoice total", collection="sample_proj")
             self.assertGreaterEqual(len(hits), 1)
@@ -170,6 +185,7 @@ class TestLauncherAndWin11Settings(unittest.TestCase):
         self.assertIn("ok", theme)
         plans = win11_settings.list_power_plans()
         self.assertTrue(plans["ok"])
+<<<<<<< HEAD
         wins = win11_settings.list_open_windows(limit=5)
         self.assertTrue(wins["ok"])
 
@@ -189,6 +205,8 @@ class TestLauncherAndWin11Settings(unittest.TestCase):
         txt = ahk_v2.read_text(encoding="utf-8")
         self.assertIn("^!u::", txt)
         self.assertIn("--activate", txt)
+=======
+>>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
 
 class TestDataProcessor(unittest.TestCase):
@@ -286,6 +304,7 @@ class TestEmailAndBrainRouting(unittest.TestCase):
             self.assertIsNone(resp.pending_action)
             self.assertIn("ms-settings:windowsupdate", resp.reply)
 
+<<<<<<< HEAD
     @patch(
         "ultron.skills.edge_browser.open_url_in_edge",
         return_value={"ok": True, "browser": "edge", "url": "https://www.youtube.com/@Mrwhosetheboss", "message": "Opened in Microsoft Edge (Edge profile: `Default`): https://www.youtube.com/@Mrwhosetheboss"},
@@ -411,6 +430,8 @@ class TestEmailAndBrainRouting(unittest.TestCase):
             self.assertFalse(router._is_ollama_up())
             self.assertEqual(mock_sock.call_count, 1)
 
+=======
+>>>>>>> 1430efdfd797682ff3d2eaf9360275e5bef1acc1
 
 if __name__ == "__main__":
     unittest.main()
