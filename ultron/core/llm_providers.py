@@ -1,0 +1,612 @@
+"""Unified Multi-LLM Router for Claude, Gemini, OpenAI-compatible, Ollama, and HuggingFace Transformers."""
+
+from __future__ import annotations
+
+import base64
+import json
+import socket
+import time
+import urllib.parse
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterator
+
+import requests
+
+from ultron.config import AIConfig
+from ultron.core.transformers_engine import TransformersEngine, is_transformers_available
+
+
+@dataclass
+class LLMResult:
+    """Standardized response from an LLM provider."""
+
+    ok: bool
+    provider: str
+    model: str
+    text: str = ""
+    error: str = ""
+
+
+class LLMRouter:
+    """Routes chat, structured planning, and summarization across multiple LLM backends."""
+
+    def __init__(self, config: AIConfig) -> None:
+        self.config = config
+        self.transformers = TransformersEngine(config)
+        self._ollama_cache_ts: float = 0.0
+        self._ollama_cache_up: bool = False
+
+    def available_providers(self) -> list[dict[str, Any]]:
+        """Report readiness of every configured or local LLM backend."""
+        ollama_up = self._is_ollama_up()
+        tf_status = self.transformers.status()
+        return [
+            {
+                "name": "claude",
+                "ready": bool(self.config.anthropic_api_key.strip()),
+                "model": self.config.claude_model,
+            },
+            {
+                "name": "gemini",
+                "ready": bool(self.config.gemini_api_key.strip()),
+                "model": self.config.gemini_model,
+            },
+            {
+                "name": "openai",
+                "ready": bool(self.config.openai_api_key.strip()),
+                "model": self.config.openai_model,
+            },
+            {
+                "name": "ollama",
+                "ready": ollama_up,
+                "model": self.config.ollama_model,
+            },
+            {
+                "name": "transformers",
+                "ready": bool(tf_status["transformers_installed"] and tf_status["torch_installed"]),
+                "model": self.config.transformers_model,
+            },
+        ]
+
+    def has_fast_llm(self) -> bool:
+        """Return True if a cloud LLM key is configured or local Ollama is reachable."""
+        selected = (self.config.provider or "auto").lower().strip()
+        if selected == "offline":
+            return False
+        if selected == "claude":
+            return bool(self.config.anthropic_api_key.strip())
+        if selected == "gemini":
+            return bool(self.config.gemini_api_key.strip())
+        if selected == "openai":
+            return bool(self.config.openai_api_key.strip())
+        if selected == "ollama":
+            return self._is_ollama_up()
+        if selected == "transformers":
+            return is_transformers_available()
+        return (
+            bool(self.config.anthropic_api_key.strip())
+            or bool(self.config.gemini_api_key.strip())
+            or bool(self.config.openai_api_key.strip())
+            or self._is_ollama_up()
+        )
+
+    def generate(
+        self,
+        prompt: str,
+        system_prompt: str = "",
+        provider_override: str = "",
+        temperature: float = 0.2,
+        max_tokens: int = 1200,
+    ) -> LLMResult:
+        """Generate text from the requested or auto-cascaded LLM provider."""
+        selected = (provider_override or self.config.provider or "auto").lower().strip()
+        if selected == "offline":
+            return LLMResult(ok=False, provider="offline", model="", error="AI provider is set to offline.")
+
+        # In 'auto' mode, never auto-download/load heavy local Transformers weights unprompted
+        if selected == "auto":
+            order = ["claude", "gemini", "openai", "ollama"]
+        else:
+            order = [selected]
+
+        errors: list[str] = []
+        for prov in order:
+            res = self._call_single(
+                prov,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                allow_unconfigured_skip=(selected == "auto"),
+            )
+            if res.ok:
+                return res
+            if res.error:
+                errors.append(f"{prov}: {res.error}")
+
+        return LLMResult(
+            ok=False,
+            provider=selected,
+            model="",
+            error=" | ".join(errors) if errors else "No LLM backend available.",
+        )
+
+    def _call_single(
+        self,
+        provider: str,
+        prompt: str,
+        system_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        allow_unconfigured_skip: bool,
+    ) -> LLMResult:
+        if provider == "claude":
+            if not self.config.anthropic_api_key.strip():
+                return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error="" if allow_unconfigured_skip else "Anthropic API key not configured.")
+            return self._call_claude(prompt, system_prompt, temperature, max_tokens)
+
+        if provider == "gemini":
+            if not self.config.gemini_api_key.strip():
+                return LLMResult(ok=False, provider="gemini", model=self.config.gemini_model, error="" if allow_unconfigured_skip else "Gemini API key not configured.")
+            return self._call_gemini(prompt, system_prompt, temperature, max_tokens)
+
+        if provider == "openai":
+            if not self.config.openai_api_key.strip():
+                return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error="" if allow_unconfigured_skip else "OpenAI API key not configured.")
+            return self._call_openai(prompt, system_prompt, temperature, max_tokens)
+
+        if provider == "ollama":
+            return self._call_ollama(prompt, system_prompt, temperature)
+
+        if provider == "transformers":
+            if not is_transformers_available():
+                return LLMResult(
+                    ok=False,
+                    provider="transformers",
+                    model=self.config.transformers_model,
+                    error="" if allow_unconfigured_skip else "HuggingFace `transformers` is not installed.",
+                )
+            try:
+                txt = self.transformers.generate(
+                    prompt, system_prompt=system_prompt, max_new_tokens=min(max_tokens, 512)
+                )
+                return LLMResult(
+                    ok=bool(txt),
+                    provider="transformers",
+                    model=self.config.transformers_model,
+                    text=txt,
+                    error="" if txt else "Empty response from local Transformers model.",
+                )
+            except Exception as exc:
+                return LLMResult(ok=False, provider="transformers", model=self.config.transformers_model, error=str(exc))
+
+        return LLMResult(ok=False, provider=provider, model="", error=f"Unknown provider '{provider}'.")
+
+    def _call_claude(
+        self, prompt: str, system_prompt: str, temperature: float, max_tokens: int
+    ) -> LLMResult:
+        url = "https://api.anthropic.com/v1/messages"
+        headers = {
+            "x-api-key": self.config.anthropic_api_key.strip(),
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        }
+        payload: dict[str, Any] = {
+            "model": self.config.claude_model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if system_prompt:
+            payload["system"] = system_prompt
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=30)
+            if not resp.ok:
+                return LLMResult(
+                    ok=False,
+                    provider="claude",
+                    model=self.config.claude_model,
+                    error=f"HTTP {resp.status_code}: {resp.text[:300]}",
+                )
+            data = resp.json()
+            blocks = data.get("content", [])
+            text = "\n".join(
+                b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
+            ).strip()
+            return LLMResult(ok=bool(text), provider="claude", model=self.config.claude_model, text=text)
+        except Exception as exc:
+            return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error=str(exc))
+
+    def _call_gemini(
+        self, prompt: str, system_prompt: str, temperature: float, max_tokens: int
+    ) -> LLMResult:
+        api_key = self.config.gemini_api_key.strip()
+        model = self.config.gemini_model
+        combined = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
+
+        # Try official google-genai SDK first if installed
+        try:
+            from google import genai  # type: ignore
+
+            client = genai.Client(api_key=api_key)
+            resp = client.models.generate_content(model=model, contents=combined)
+            txt = (resp.text or "").strip()
+            if txt:
+                return LLMResult(ok=True, provider="gemini", model=model, text=txt)
+        except ImportError:
+            pass
+        except Exception as exc:
+            return LLMResult(ok=False, provider="gemini", model=model, error=str(exc))
+
+        # Direct HTTPS REST fallback (works with requests only)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            resp = requests.post(
+                url,
+                params={"key": api_key},
+                json={
+                    "contents": [{"parts": [{"text": combined}]}],
+                    "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+                },
+                timeout=30,
+            )
+            if not resp.ok:
+                return LLMResult(ok=False, provider="gemini", model=model, error=f"HTTP {resp.status_code}: {resp.text[:300]}")
+            data = resp.json()
+            candidates = data.get("candidates", [])
+            if candidates:
+                parts = candidates[0].get("content", {}).get("parts", [])
+                txt = "\n".join(p.get("text", "") for p in parts).strip()
+                return LLMResult(ok=bool(txt), provider="gemini", model=model, text=txt)
+            return LLMResult(ok=False, provider="gemini", model=model, error="No candidates returned.")
+        except Exception as exc:
+            return LLMResult(ok=False, provider="gemini", model=model, error=str(exc))
+
+    def _call_openai(
+        self, prompt: str, system_prompt: str, temperature: float, max_tokens: int
+    ) -> LLMResult:
+        base = self.config.openai_base_url.rstrip("/")
+        url = f"{base}/chat/completions"
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+        try:
+            resp = requests.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {self.config.openai_api_key.strip()}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.config.openai_model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                },
+                timeout=30,
+            )
+            if not resp.ok:
+                return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error=f"HTTP {resp.status_code}: {resp.text[:300]}")
+            data = resp.json()
+            txt = data["choices"][0]["message"]["content"].strip()
+            return LLMResult(ok=bool(txt), provider="openai", model=self.config.openai_model, text=txt)
+        except Exception as exc:
+            return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error=str(exc))
+
+    def _call_ollama(
+        self, prompt: str, system_prompt: str, temperature: float
+    ) -> LLMResult:
+        base = self.config.ollama_url.rstrip("/")
+        try:
+            resp = requests.post(
+                f"{base}/api/generate",
+                json={
+                    "model": self.config.ollama_model,
+                    "prompt": f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt,
+                    "stream": False,
+                    "options": {"temperature": temperature},
+                },
+                timeout=8,
+            )
+            if resp.ok:
+                txt = str(resp.json().get("response", "")).strip()
+                return LLMResult(ok=bool(txt), provider="ollama", model=self.config.ollama_model, text=txt)
+            return LLMResult(ok=False, provider="ollama", model=self.config.ollama_model, error=f"HTTP {resp.status_code}")
+        except Exception as exc:
+            return LLMResult(ok=False, provider="ollama", model=self.config.ollama_model, error=str(exc))
+
+    def _is_ollama_up(self) -> bool:
+        now = time.monotonic()
+        if (now - self._ollama_cache_ts) < 20.0:
+            return self._ollama_cache_up
+        up = False
+        try:
+            parsed = urllib.parse.urlparse(self.config.ollama_url)
+            host = parsed.hostname or "localhost"
+            port = parsed.port or 11434
+            with socket.create_connection((host, port), timeout=0.15):
+                r = requests.get(f"{self.config.ollama_url.rstrip('/')}/api/tags", timeout=0.4)
+                up = bool(r.ok)
+        except Exception:
+            up = False
+        self._ollama_cache_ts = now
+        self._ollama_cache_up = up
+        return up
+
+    def embed_texts(self, texts: list[str]) -> tuple[str, list[list[float]] | None]:
+        """Compute dense embeddings via Ollama or HuggingFace Transformers if available."""
+        if not texts:
+            return ("none", [])
+        if self._is_ollama_up():
+            try:
+                vectors: list[list[float]] = []
+                base = self.config.ollama_url.rstrip("/")
+                for item in texts:
+                    r = requests.post(
+                        f"{base}/api/embeddings",
+                        json={"model": self.config.ollama_model, "prompt": item},
+                        timeout=6,
+                    )
+                    if r.ok and isinstance(r.json().get("embedding"), list):
+                        vectors.append([float(x) for x in r.json()["embedding"]])
+                    else:
+                        vectors = []
+                        break
+                if len(vectors) == len(texts):
+                    return ("ollama", vectors)
+            except Exception:
+                pass
+        if is_transformers_available():
+            try:
+                vecs = self.transformers.embed_texts(texts)
+                return ("transformers", vecs)
+            except Exception:
+                pass
+        return ("tfidf", None)
+
+    def generate_with_image(
+        self,
+        prompt: str,
+        image_path: str | Path,
+        system_prompt: str = "",
+        provider_override: str = "",
+        max_tokens: int = 1000,
+    ) -> LLMResult:
+        """Analyze an image/screenshot using multimodal Claude, Gemini, OpenAI, or Ollama vision."""
+        p = Path(image_path)
+        if not p.is_file():
+            return LLMResult(ok=False, provider="vision", model="", error=f"Image not found: {p}")
+        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        mime = "image/jpeg" if p.suffix.lower() in {".jpg", ".jpeg"} else "image/png"
+
+        selected = (provider_override or self.config.provider or "auto").lower().strip()
+        order = ["claude", "gemini", "openai", "ollama"] if selected == "auto" else [selected]
+
+        for prov in order:
+            if prov == "claude" and self.config.anthropic_api_key.strip():
+                try:
+                    resp = requests.post(
+                        "https://api.anthropic.com/v1/messages",
+                        headers={
+                            "x-api-key": self.config.anthropic_api_key.strip(),
+                            "anthropic-version": "2023-06-01",
+                            "content-type": "application/json",
+                        },
+                        json={
+                            "model": self.config.claude_model,
+                            "max_tokens": max_tokens,
+                            "system": system_prompt or "You are ULTRON vision assistant.",
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": [
+                                        {"type": "image", "source": {"type": "base64", "media_type": mime, "data": b64}},
+                                        {"type": "text", "text": prompt},
+                                    ],
+                                }
+                            ],
+                        },
+                        timeout=35,
+                    )
+                    if resp.ok:
+                        txt = "\n".join(
+                            b.get("text", "") for b in resp.json().get("content", []) if b.get("type") == "text"
+                        ).strip()
+                        if txt:
+                            return LLMResult(ok=True, provider="claude", model=self.config.claude_model, text=txt)
+                except Exception:
+                    pass
+
+            if prov == "gemini" and self.config.gemini_api_key.strip():
+                try:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.config.gemini_model}:generateContent"
+                    resp = requests.post(
+                        url,
+                        params={"key": self.config.gemini_api_key.strip()},
+                        json={
+                            "contents": [
+                                {
+                                    "parts": [
+                                        {"text": f"{system_prompt}\n\n{prompt}".strip()},
+                                        {"inline_data": {"mime_type": mime, "data": b64}},
+                                    ]
+                                }
+                            ]
+                        },
+                        timeout=35,
+                    )
+                    if resp.ok:
+                        cands = resp.json().get("candidates", [])
+                        if cands:
+                            txt = "\n".join(pt.get("text", "") for pt in cands[0].get("content", {}).get("parts", [])).strip()
+                            if txt:
+                                return LLMResult(ok=True, provider="gemini", model=self.config.gemini_model, text=txt)
+                except Exception:
+                    pass
+
+            if prov == "openai" and self.config.openai_api_key.strip():
+                try:
+                    resp = requests.post(
+                        f"{self.config.openai_base_url.rstrip('/')}/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {self.config.openai_api_key.strip()}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "model": self.config.openai_model,
+                            "max_tokens": max_tokens,
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": [
+                                        {"type": "text", "text": f"{system_prompt}\n\n{prompt}".strip()},
+                                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                                    ],
+                                }
+                            ],
+                        },
+                        timeout=35,
+                    )
+                    if resp.ok:
+                        txt = resp.json()["choices"][0]["message"]["content"].strip()
+                        if txt:
+                            return LLMResult(ok=True, provider="openai", model=self.config.openai_model, text=txt)
+                except Exception:
+                    pass
+
+            if prov == "ollama" and self._is_ollama_up():
+                try:
+                    resp = requests.post(
+                        f"{self.config.ollama_url.rstrip('/')}/api/generate",
+                        json={
+                            "model": self.config.ollama_model,
+                            "prompt": f"{system_prompt}\n\n{prompt}".strip(),
+                            "images": [b64],
+                            "stream": False,
+                        },
+                        timeout=25,
+                    )
+                    if resp.ok and resp.json().get("response"):
+                        return LLMResult(ok=True, provider="ollama", model=self.config.ollama_model, text=resp.json()["response"].strip())
+                except Exception:
+                    pass
+
+        return LLMResult(ok=False, provider=selected, model="", error="No multimodal vision backend available.")
+
+    def generate_stream(
+        self,
+        prompt: str,
+        system_prompt: str = "",
+        provider_override: str = "",
+        temperature: float = 0.2,
+        max_tokens: int = 1200,
+    ) -> Iterator[str]:
+        """Yield streamed text chunks from Claude, Gemini, OpenAI, or Ollama when available."""
+        selected = (provider_override or self.config.provider or "auto").lower().strip()
+        order = ["claude", "gemini", "openai", "ollama"] if selected == "auto" else [selected]
+
+        for prov in order:
+            if prov == "claude" and self.config.anthropic_api_key.strip():
+                try:
+                    with requests.post(
+                        "https://api.anthropic.com/v1/messages",
+                        headers={
+                            "x-api-key": self.config.anthropic_api_key.strip(),
+                            "anthropic-version": "2023-06-01",
+                            "content-type": "application/json",
+                        },
+                        json={
+                            "model": self.config.claude_model,
+                            "max_tokens": max_tokens,
+                            "temperature": temperature,
+                            "stream": True,
+                            "system": system_prompt,
+                            "messages": [{"role": "user", "content": prompt}],
+                        },
+                        stream=True,
+                        timeout=30,
+                    ) as r:
+                        if r.ok:
+                            for raw in r.iter_lines(decode_unicode=True):
+                                if raw and raw.startswith("data: "):
+                                    try:
+                                        ev = json.loads(raw[6:])
+                                        if ev.get("type") == "content_block_delta":
+                                            txt = ev.get("delta", {}).get("text", "")
+                                            if txt:
+                                                yield txt
+                                    except ValueError:
+                                        continue
+                            return
+                except Exception:
+                    pass
+
+            if prov == "openai" and self.config.openai_api_key.strip():
+                try:
+                    msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + [{"role": "user", "content": prompt}]
+                    with requests.post(
+                        f"{self.config.openai_base_url.rstrip('/')}/chat/completions",
+                        headers={"Authorization": f"Bearer {self.config.openai_api_key.strip()}", "Content-Type": "application/json"},
+                        json={"model": self.config.openai_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
+                        stream=True,
+                        timeout=30,
+                    ) as r:
+                        if r.ok:
+                            for raw in r.iter_lines(decode_unicode=True):
+                                if raw and raw.startswith("data: ") and raw != "data: [DONE]":
+                                    try:
+                                        ev = json.loads(raw[6:])
+                                        txt = ev["choices"][0].get("delta", {}).get("content", "")
+                                        if txt:
+                                            yield txt
+                                    except (ValueError, KeyError, IndexError):
+                                        continue
+                            return
+                except Exception:
+                    pass
+
+            if prov == "ollama" and self._is_ollama_up():
+                try:
+                    with requests.post(
+                        f"{self.config.ollama_url.rstrip('/')}/api/generate",
+                        json={
+                            "model": self.config.ollama_model,
+                            "prompt": f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt,
+                            "stream": True,
+                            "options": {"temperature": temperature},
+                        },
+                        stream=True,
+                        timeout=25,
+                    ) as r:
+                        if r.ok:
+                            for raw in r.iter_lines(decode_unicode=True):
+                                if raw:
+                                    try:
+                                        txt = json.loads(raw).get("response", "")
+                                        if txt:
+                                            yield txt
+                                    except ValueError:
+                                        continue
+                            return
+                except Exception:
+                    pass
+
+        res = self.generate(prompt, system_prompt=system_prompt, provider_override=provider_override, temperature=temperature, max_tokens=max_tokens)
+        if res.ok and res.text:
+            yield res.text
+
+
+def extract_json_object(raw: str) -> dict[str, Any] | None:
+    """Extract the first JSON object from an LLM response string."""
+    import re
+
+    match = re.search(r"\{.*\}", raw, re.DOTALL)
+    if not match:
+        return None
+    try:
+        obj = json.loads(match.group(0))
+        return obj if isinstance(obj, dict) else None
+    except ValueError:
+        return None

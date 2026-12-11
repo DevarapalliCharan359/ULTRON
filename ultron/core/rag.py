@@ -1,0 +1,331 @@
+"""Local Hybrid RAG Engine backed by SQLite, TF-IDF cosine retrieval, and optional dense embeddings."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import math
+import re
+import sqlite3
+import xml.etree.ElementTree as ET
+import zipfile
+from collections import Counter
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+INDEXABLE_EXTENSIONS = {
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".md", ".txt", ".json",
+    ".yaml", ".yml", ".toml", ".ps1", ".bat", ".html", ".css", ".sql",
+    ".pdf", ".docx",
+}
+SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build", ".mypy_cache"}
+
+
+def extract_document_text(path: Path, raw_bytes: bytes) -> str:
+    """Extract readable text from plain text, PDF, or DOCX files."""
+    ext = path.suffix.lower()
+    if ext == ".pdf":
+        try:
+            from pypdf import PdfReader  # type: ignore
+
+            reader = PdfReader(io.BytesIO(raw_bytes))
+            return "\n".join(page.extract_text() or "" for page in reader.pages)
+        except Exception:
+            return ""
+    if ext == ".docx":
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                xml_bytes = zf.read("word/document.xml")
+            root = ET.fromstring(xml_bytes)
+            texts = [el.text for el in root.iter() if el.tag.endswith("}t") and el.text]
+            return " ".join(texts)
+        except Exception:
+            return ""
+    return raw_bytes.decode("utf-8", errors="replace")
+
+
+def _tokenize(text: str) -> list[str]:
+    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text).replace("_", " ")
+    return re.findall(r"[a-zA-Z0-9]{2,}", expanded.lower())
+
+
+def _chunk_text(text: str, chunk_size: int = 1100, overlap: int = 160) -> list[str]:
+    clean = text.strip()
+    if not clean:
+        return []
+    if len(clean) <= chunk_size:
+        return [clean]
+    chunks: list[str] = []
+    start = 0
+    while start < len(clean):
+        end = min(len(clean), start + chunk_size)
+        chunks.append(clean[start:end])
+        if end == len(clean):
+            break
+        start = max(start + 1, end - overlap)
+    return chunks
+
+
+class RAGEngine:
+    """Local Retrieval-Augmented Generation knowledge store for user projects and docs."""
+
+    def __init__(self, db_path: str | Path, llm_router: Any = None) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.llm_router = llm_router
+        self._init_schema()
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS rag_chunks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    collection TEXT NOT NULL,
+                    source_path TEXT NOT NULL,
+                    file_hash TEXT NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    content TEXT NOT NULL,
+                    embedding_json TEXT DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_rag_collection ON rag_chunks(collection);
+                CREATE INDEX IF NOT EXISTS idx_rag_source ON rag_chunks(source_path);
+                """
+            )
+
+    def index_directory(
+        self,
+        directory: str | Path,
+        collection: str = "",
+        max_files: int = 300,
+    ) -> dict[str, Any]:
+        """Index source code and documentation files from a directory into SQLite."""
+        root = Path(directory).expanduser().resolve()
+        if not root.is_dir():
+            return {"ok": False, "message": f"Directory not found: {root}"}
+
+        coll = collection.strip() or root.name
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        files_scanned = 0
+        files_updated = 0
+        chunks_stored = 0
+
+        with self._connect() as conn:
+            for path in root.rglob("*"):
+                if files_scanned >= max_files:
+                    break
+                if not path.is_file():
+                    continue
+                if any(part in SKIP_DIRS for part in path.parts):
+                    continue
+                if path.suffix.lower() not in INDEXABLE_EXTENSIONS:
+                    continue
+                if path.stat().st_size > 2 * 1024 * 1024:
+                    continue
+
+                files_scanned += 1
+                raw_bytes = path.read_bytes()
+                digest = hashlib.sha256(raw_bytes).hexdigest()
+
+                existing = conn.execute(
+                    "SELECT file_hash FROM rag_chunks WHERE collection = ? AND source_path = ? LIMIT 1",
+                    (coll, str(path)),
+                ).fetchone()
+                if existing and existing["file_hash"] == digest:
+                    continue
+
+                text = extract_document_text(path, raw_bytes)
+                pieces = _chunk_text(text)
+                conn.execute(
+                    "DELETE FROM rag_chunks WHERE collection = ? AND source_path = ?",
+                    (coll, str(path)),
+                )
+
+                embeddings: list[list[float]] | None = None
+                if self.llm_router is not None and pieces:
+                    backend, vecs = self.llm_router.embed_texts(pieces)
+                    if backend in {"ollama", "transformers"} and vecs and len(vecs) == len(pieces):
+                        embeddings = vecs
+
+                for idx, chunk in enumerate(pieces):
+                    emb_str = json.dumps(embeddings[idx]) if embeddings else ""
+                    conn.execute(
+                        """
+                        INSERT INTO rag_chunks (collection, source_path, file_hash, chunk_index, content, embedding_json, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (coll, str(path), digest, idx, chunk, emb_str, now),
+                    )
+                    chunks_stored += 1
+                files_updated += 1
+
+            total = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM rag_chunks WHERE collection = ?", (coll,)
+            ).fetchone()["cnt"]
+
+        return {
+            "ok": True,
+            "collection": coll,
+            "root": str(root),
+            "files_scanned": files_scanned,
+            "files_updated": files_updated,
+            "chunks_added": chunks_stored,
+            "total_chunks_in_collection": total,
+            "message": f"Indexed '{coll}': scanned {files_scanned} files ({files_updated} updated, {chunks_stored} chunks added; {total} total chunks).",
+        }
+
+    def index_file(self, file_path: str | Path, collection: str = "documents") -> dict[str, Any]:
+        """Index a single text, PDF, or DOCX file into RAG."""
+        p = Path(file_path).expanduser().resolve()
+        if not p.is_file():
+            return {"ok": False, "message": f"File not found: {p}"}
+        text = extract_document_text(p, p.read_bytes())
+        if not text.strip():
+            return {"ok": False, "message": f"Could not extract readable text from `{p.name}`."}
+        res = self.add_text_document(str(p), text, collection=collection)
+        res["message"] = f"Indexed `{p.name}` ({res['chunks']} chunks) into RAG collection `{collection}`."
+        return res
+
+    def add_text_document(
+        self, title: str, content: str, collection: str = "notes"
+    ) -> dict[str, Any]:
+        """Index an arbitrary text note or web summary into RAG."""
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        pieces = _chunk_text(content)
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM rag_chunks WHERE collection = ? AND source_path = ?",
+                (collection, title),
+            )
+            for idx, chunk in enumerate(pieces):
+                conn.execute(
+                    """
+                    INSERT INTO rag_chunks (collection, source_path, file_hash, chunk_index, content, embedding_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?, '', ?)
+                    """,
+                    (collection, title, digest, idx, chunk, now),
+                )
+        return {"ok": True, "collection": collection, "chunks": len(pieces), "source": title}
+
+    def stats(self) -> dict[str, Any]:
+        """Return indexed collections and chunk counts."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT collection, COUNT(*) AS chunks, COUNT(DISTINCT source_path) AS files FROM rag_chunks GROUP BY collection"
+            ).fetchall()
+            return {
+                "collections": [dict(r) for r in rows],
+                "total_chunks": sum(r["chunks"] for r in rows),
+            }
+
+    def query(
+        self, query_text: str, top_k: int = 4, collection: str = ""
+    ) -> list[dict[str, Any]]:
+        """Retrieve top-K relevant chunks using dense cosine (if present) + TF-IDF cosine."""
+        with self._connect() as conn:
+            if collection:
+                rows = conn.execute(
+                    "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks WHERE lower(collection) = lower(?)",
+                    (collection.strip(),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks"
+                ).fetchall()
+
+        if not rows:
+            return []
+
+        q_tokens = _tokenize(query_text)
+        if not q_tokens:
+            return []
+
+        # Build corpus TF-IDF in pure Python (always available offline)
+        doc_tokens = [_tokenize(r["content"]) for r in rows]
+        n_docs = len(doc_tokens)
+        df: Counter[str] = Counter()
+        for toks in doc_tokens:
+            df.update(set(toks))
+
+        def tfidf_vec(toks: list[str]) -> dict[str, float]:
+            tf = Counter(toks)
+            total = max(len(toks), 1)
+            vec: dict[str, float] = {}
+            for term, count in tf.items():
+                idf = math.log((n_docs + 1) / (df.get(term, 0) + 1)) + 1.0
+                vec[term] = (count / total) * idf
+            return vec
+
+        q_vec = tfidf_vec(q_tokens)
+        q_norm = math.sqrt(sum(v * v for v in q_vec.values())) or 1.0
+
+        # Optional dense query vector if any chunks have matching embeddings
+        q_dense: list[float] | None = None
+        if self.llm_router is not None and any(r["embedding_json"] for r in rows):
+            _, vecs = self.llm_router.embed_texts([query_text])
+            if vecs and vecs[0]:
+                q_dense = vecs[0]
+
+        scored: list[tuple[float, sqlite3.Row]] = []
+        for row, toks in zip(rows, doc_tokens):
+            d_vec = tfidf_vec(toks)
+            d_norm = math.sqrt(sum(v * v for v in d_vec.values())) or 1.0
+            dot = sum(q_vec[t] * d_vec.get(t, 0.0) for t in q_vec)
+            sparse_sim = dot / (q_norm * d_norm)
+
+            dense_sim = 0.0
+            if q_dense and row["embedding_json"]:
+                try:
+                    c_vec = json.loads(row["embedding_json"])
+                    if len(c_vec) == len(q_dense):
+                        c_norm = math.sqrt(sum(x * x for x in c_vec)) or 1.0
+                        qd_norm = math.sqrt(sum(x * x for x in q_dense)) or 1.0
+                        dense_sim = sum(a * b for a, b in zip(q_dense, c_vec)) / (c_norm * qd_norm)
+                except ValueError:
+                    dense_sim = 0.0
+
+            score = (0.55 * dense_sim + 0.45 * sparse_sim) if q_dense else sparse_sim
+            if score > 0:
+                scored.append((score, row))
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        results: list[dict[str, Any]] = []
+        for score, row in scored[:top_k]:
+            results.append(
+                {
+                    "score": round(score, 4),
+                    "collection": row["collection"],
+                    "source_path": row["source_path"],
+                    "chunk_index": row["chunk_index"],
+                    "content": row["content"],
+                }
+            )
+        return results
+
+    def format_context(self, query_text: str, top_k: int = 4, collection: str = "") -> str:
+        """Format retrieved chunks for injection into an LLM prompt."""
+        hits = self.query(query_text, top_k=top_k, collection=collection)
+        if not hits:
+            return ""
+        blocks = []
+        for i, h in enumerate(hits, 1):
+            blocks.append(
+                f"[{i}] Source: {h['source_path']} (score={h['score']})\n{h['content'][:900]}"
+            )
+        return "\n\n---\n\n".join(blocks)

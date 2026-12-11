@@ -1,0 +1,166 @@
+"""Configuration management for ULTRON."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+CONFIG_DIR = Path.home() / ".ultron"
+CONFIG_PATH = CONFIG_DIR / "config.json"
+DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
+DEFAULT_DB_PATH = CONFIG_DIR / "ultron.db"
+DEFAULT_RAG_DB_PATH = CONFIG_DIR / "rag.db"
+
+
+@dataclass
+class EmailConfig:
+    """SMTP/IMAP configuration for the Email skill."""
+
+    email_address: str = ""
+    app_password: str = ""
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    imap_host: str = "imap.gmail.com"
+    imap_port: int = 993
+
+
+@dataclass
+class VoiceConfig:
+    """Voice synthesis and recognition settings."""
+
+    tts_enabled: bool = True
+    tts_backend: str = "auto"  # auto | system_speech | edge_tts
+    edge_tts_voice: str = "en-US-AndrewMultilingualNeural"
+    tts_rate: int = 1  # -10 to 10 for System.Speech
+    use_ssml: bool = True
+    stream_speech: bool = True
+    voice_name: str = ""  # Empty = system default
+    stt_backend: str = "auto"  # auto | system_speech | faster_whisper | transformers_whisper
+    whisper_model: str = "openai/whisper-tiny.en"
+    listen_timeout_sec: int = 6
+    wake_word: str = "ultron"
+    continuous_listening: bool = False
+    input_device_id: int = -1  # -1 = Windows default microphone
+    input_device_name: str = ""
+    output_device_id: int = -1  # -1 = Windows default speaker
+    output_device_name: str = ""
+
+
+@dataclass
+class AIConfig:
+    """LLM, Transformers, and RAG backend configuration."""
+
+    provider: str = "auto"  # auto | claude | gemini | openai | ollama | transformers | offline
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    anthropic_api_key: str = ""
+    claude_model: str = "claude-sonnet-4-5"
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5-coder:7b"
+    transformers_model: str = "Qwen/Qwen2.5-0.5B-Instruct"
+    transformers_embed_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    use_rag_by_default: bool = True
+    rag_top_k: int = 4
+
+
+@dataclass
+class WebConfig:
+    """Secure internet access controls."""
+
+    enabled: bool = True
+    https_only: bool = True
+    allow_private_network: bool = False
+    use_edge_profile: bool = True
+    edge_profile_path: str = r"C:\Users\DEVARAPALLI CHARAN\AppData\Local\Microsoft\Edge\User Data\Default"
+    edge_executable: str = ""
+    max_response_bytes: int = 5 * 1024 * 1024
+    max_download_bytes: int = 100 * 1024 * 1024
+    timeout_sec: int = 15
+    allowed_domains: list[str] = field(default_factory=list)
+    blocked_domains: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ButlerConfig:
+    """AI Butler workspace, memory, tray, hotkey, and project preferences."""
+
+    active_project: str = ""
+    db_path: str = str(DEFAULT_DB_PATH)
+    rag_db_path: str = str(DEFAULT_RAG_DB_PATH)
+    minimize_to_tray: bool = True
+    hotkey: str = "Ctrl+Alt+U"
+    proactive_alerts: bool = True
+    ipc_port: int = 51789
+
+
+@dataclass
+class UltronConfig:
+    """Root application configuration."""
+
+    user_name: str = "Sir"
+    output_dir: str = str(DEFAULT_OUTPUT_DIR)
+    require_confirmation: bool = True
+    ai: AIConfig = field(default_factory=AIConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
+    email: EmailConfig = field(default_factory=EmailConfig)
+    web: WebConfig = field(default_factory=WebConfig)
+    butler: ButlerConfig = field(default_factory=ButlerConfig)
+
+
+def _merge_dataclass(cls: type, data: Any) -> Any:
+    if not isinstance(data, dict):
+        return cls()
+    valid = {k: v for k, v in data.items() if hasattr(cls, k)}
+    return cls(**valid)
+
+
+def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
+    """Load configuration from JSON and environment variables."""
+    cfg = UltronConfig()
+    if path.exists():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            cfg.user_name = raw.get("user_name", cfg.user_name)
+            cfg.output_dir = raw.get("output_dir", cfg.output_dir)
+            cfg.require_confirmation = raw.get(
+                "require_confirmation", cfg.require_confirmation
+            )
+            cfg.ai = _merge_dataclass(AIConfig, raw.get("ai"))
+            cfg.voice = _merge_dataclass(VoiceConfig, raw.get("voice"))
+            cfg.email = _merge_dataclass(EmailConfig, raw.get("email"))
+            cfg.web = _merge_dataclass(WebConfig, raw.get("web"))
+            cfg.butler = _merge_dataclass(ButlerConfig, raw.get("butler"))
+        except (OSError, ValueError, TypeError):
+            pass
+
+    # Environment overrides
+    env_gemini = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if env_gemini and not cfg.ai.gemini_api_key:
+        cfg.ai.gemini_api_key = env_gemini
+    env_claude = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_API_KEY")
+    if env_claude and not cfg.ai.anthropic_api_key:
+        cfg.ai.anthropic_api_key = env_claude
+    env_openai = os.environ.get("OPENAI_API_KEY")
+    if env_openai and not cfg.ai.openai_api_key:
+        cfg.ai.openai_api_key = env_openai
+    if os.environ.get("ULTRON_EMAIL") and not cfg.email.email_address:
+        cfg.email.email_address = os.environ["ULTRON_EMAIL"]
+    if os.environ.get("ULTRON_EMAIL_PASSWORD") and not cfg.email.app_password:
+        cfg.email.app_password = os.environ["ULTRON_EMAIL_PASSWORD"]
+
+    Path(cfg.output_dir).mkdir(parents=True, exist_ok=True)
+    Path(cfg.butler.db_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(cfg.butler.rag_db_path).parent.mkdir(parents=True, exist_ok=True)
+    return cfg
+
+
+def save_config(cfg: UltronConfig, path: Path = CONFIG_PATH) -> None:
+    """Persist configuration to JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
