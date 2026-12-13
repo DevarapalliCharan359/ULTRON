@@ -495,7 +495,7 @@ class SettingsDialog(QDialog):
         self.cfg.ai.anthropic_api_key = self.claude_key.text().strip()
         self.cfg.ai.claude_model = self.claude_model.text().strip() or "claude-sonnet-4-5"
         self.cfg.ai.gemini_api_key = self.gemini_key.text().strip()
-        self.cfg.ai.gemini_model = self.gemini_model.text().strip() or "gemini-2.5-flash"
+        self.cfg.ai.gemini_model = self.gemini_model.text().strip() or "gemini-3.5-flash-lite"
         self.cfg.ai.openai_api_key = self.openai_key.text().strip()
         self.cfg.ai.openai_base_url = self.openai_base.text().strip() or "https://api.openai.com/v1"
         self.cfg.ai.openai_model = self.openai_model.text().strip() or "gpt-4o-mini"

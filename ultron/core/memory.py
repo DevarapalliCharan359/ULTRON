@@ -338,7 +338,8 @@ class ButlerMemory:
             if due_dt.tzinfo is None:
                 due_dt = due_dt.replace(tzinfo=timezone.utc)
         else:
-            offset = max(1, delay_sec if delay_sec > 0 else interval_sec)
+            raw_off = delay_sec if delay_sec > 0 else interval_sec
+            offset = max(1, min(3650 * 86400, int(raw_off)))
             due_dt = now_dt + timedelta(seconds=offset)
         due_str = due_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         now_str = _utc_now()
@@ -627,7 +628,22 @@ class ButlerMemory:
             vals.append(final_reply[:8000])
         vals.append(run_id)
         with self._connect() as conn:
-            conn.execute(f"UPDATE goal_runs SET {', '.join(fields)} WHERE id = ?", vals)
+            cur = conn.execute(f"UPDATE goal_runs SET {', '.join(fields)} WHERE id = ?", vals)
+            if cur.rowcount == 0:
+                now = _utc_now()
+                conn.execute(
+                    "INSERT INTO goal_runs (id, goal, status, plan_json, steps_json, final_reply, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        run_id,
+                        (final_reply or run_id).splitlines()[0][:240],
+                        status or "completed",
+                        json.dumps(plan or []),
+                        json.dumps(steps or []),
+                        (final_reply or "")[:8000],
+                        now,
+                        now,
+                    ),
+                )
 
     def list_goal_runs(self, limit: int = 15) -> list[dict[str, Any]]:
         with self._connect() as conn:

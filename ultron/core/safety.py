@@ -28,6 +28,7 @@ BLOCKED_PATTERNS = [
     r"\bcipher\s+/w",
     r"\breg\s+delete\s+hklm\\",
     r"\bvssadmin\s+delete\s+shadows\b",
+    r"\brm\s+(?:-[a-z]*[r][a-z]*\b|--recursive\b)[^\n]*(?<!\w)(?:/(?:etc|usr|bin|boot|var|lib)?\*?(?:\s|$)|~/?(?:\s|$)|[a-z]:\\)",
 ]
 
 

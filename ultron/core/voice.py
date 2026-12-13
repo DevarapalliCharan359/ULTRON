@@ -10,6 +10,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -439,6 +440,7 @@ class VoiceEngine:
             if self._stop_continuous.is_set():
                 break
             if not res.ok or not res.text:
+                time.sleep(0.6)
                 continue
             matched, cmd = strip_wake_word(res.text, self.config.wake_word)
             if not matched:

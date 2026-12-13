@@ -490,6 +490,47 @@ class UltronBrain:
         enc_m = re.match(r"^(base64\s+(?:encode|decode)|sha256\s+hash)\s+(.+)$", text.strip(), re.IGNORECASE)
         if enc_m:
             return {"action": "encode_hash", "op": enc_m.group(1).lower(), "payload": enc_m.group(2)}
+        url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", text.strip(), re.IGNORECASE)
+        if url_m:
+            return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
+        if re.match(r"^(?:generate|create|make|new)\s+(?:a\s+|an\s+|random\s+)?uuid(?:\s*v?4)?$|^uuid4?$", low):
+            return {"action": "uuid_gen"}
+        fib_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?(?:(\d+)(?:st|nd|rd|th)?\s+fibonacci(?:\s+number)?|fibonacci(?:\s+of)?\s*\(?\s*(\d+)\s*\)?)\??$",
+            low,
+        )
+        if fib_m:
+            return {"action": "fibonacci", "n": int(fib_m.group(1) or fib_m.group(2))}
+        det_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?(?:determinant\s+of|det)\s*\(?\s*\[\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*,\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*\]\s*\)?\??$",
+            low,
+        )
+        if det_m:
+            return {
+                "action": "matrix_det",
+                "a": det_m.group(1),
+                "b": det_m.group(2),
+                "c": det_m.group(3),
+                "d": det_m.group(4),
+            }
+        disc_m = re.match(r"^(?:what\s+is\s+(?:the\s+)?)?discriminant\s+of\s+([a-z0-9x\^\*\+\-\.\s=]+)\??$", low)
+        if disc_m:
+            return {"action": "discriminant", "expr": disc_m.group(1).strip()}
+        bit_m = re.match(
+            r"^bitwise\s+(?:(not)\s+([+-]?(?:0x[0-9a-f]+|0b[01]+|\d+))|"
+            r"([+-]?(?:0x[0-9a-f]+|0b[01]+|\d+))\s+(and|or|xor|<<|>>|&|\||\^)\s+([+-]?(?:0x[0-9a-f]+|0b[01]+|\d+)))\??$",
+            low,
+        )
+        if bit_m:
+            if bit_m.group(1):
+                return {"action": "bitwise_op", "op": "not", "a": bit_m.group(2), "b": "0"}
+            return {"action": "bitwise_op", "op": bit_m.group(4), "a": bit_m.group(3), "b": bit_m.group(5)}
+        http_m = re.match(
+            r"^(?:what\s+(?:is|does)\s+)?http\s+(?:status(?:\s+code)?\s+)?(\d{3})(?:\s+(?:mean|meaning|status|code|error))?\??$",
+            low,
+        )
+        if http_m:
+            return {"action": "http_status", "code": int(http_m.group(1))}
         set_m = re.match(
             r"^set\s+a\s+has\s+(\d+)\s+items?,?\s*(?:set\s+)?b\s+has\s+(\d+)\s+items?,?\s*(?:and\s+)?intersection\s+is\s+(\d+)(?:,\s*union(?:\s+size)?)?\??$",
             low,
@@ -748,10 +789,10 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational)error|"
+            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational|integrity)error|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
-            r"database\s+is\s+locked|http\s+429|too\s+many\s+requests)",
+            r"database\s+is\s+locked|unique\s+constraint\s+failed|http\s+429|too\s+many\s+requests)",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -1972,7 +2013,54 @@ class UltronBrain:
 
         if action == "get_volume":
             res = audio_devices.get_system_volume()
-            return BrainResponse(reply=res["message"])
+            return BrainResponse(reply=res.get("message", f"System Volume: {res.get('volume_percent', '?')}%"))
+
+        if action == "fibonacci":
+            n = int(intent.get("n", 0))
+            if n < 0 or n > 1000:
+                return BrainResponse(reply="Fibonacci index must be between `0` and `1000` for offline evaluation.")
+            a, b = 0, 1
+            for _ in range(n):
+                a, b = b, a + b
+            return BrainResponse(reply=f"**Fibonacci F({n}):** **`{a}`**")
+
+        if action == "matrix_det":
+            a = float(intent.get("a", 0))
+            b = float(intent.get("b", 0))
+            c = float(intent.get("c", 0))
+            d = float(intent.get("d", 0))
+            det = a * d - b * c
+            fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 6))
+            return BrainResponse(
+                reply=f"**2x2 Determinant (`ad - bc`):** `({fmt_n(a)}*{fmt_n(d)}) - ({fmt_n(b)}*{fmt_n(c)})` = **`{fmt_n(det)}`**"
+            )
+
+        if action == "discriminant":
+            return BrainResponse(reply=self._compute_discriminant(str(intent.get("expr", ""))))
+
+        if action == "bitwise_op":
+            return BrainResponse(
+                reply=self._eval_bitwise_op(
+                    str(intent.get("op", "")),
+                    str(intent.get("a", "0")),
+                    str(intent.get("b", "0")),
+                )
+            )
+
+        if action == "http_status":
+            return BrainResponse(reply=self._lookup_http_status(int(intent.get("code", 0))))
+
+        if action == "uuid_gen":
+            return BrainResponse(reply=f"**Generated UUID v4:** `{uuid.uuid4()}`")
+
+        if action == "url_codec":
+            from urllib.parse import quote, unquote
+
+            op = str(intent.get("op", "url_encode"))
+            payload = str(intent.get("payload", ""))
+            if op == "url_encode":
+                return BrainResponse(reply=f"**URL Encoded:** `{quote(payload, safe='')}`")
+            return BrainResponse(reply=f"**URL Decoded:** `{unquote(payload)}`")
 
         if action == "set_volume":
             self._last_domain = "volume"
@@ -2345,8 +2433,14 @@ class UltronBrain:
             return BrainResponse(reply="**Action Audit Log:**\n" + "\n".join(lines))
 
         if action == "add_reminder":
-            delay_s = max(1, int(intent.get("delay_sec", 60)))
+            try:
+                raw_delay = int(intent.get("delay_sec", 60))
+            except (TypeError, ValueError, OverflowError):
+                raw_delay = 60
+            delay_s = max(1, min(3650 * 86400, raw_delay))
             prompt = str(intent.get("prompt", "")).strip()
+            if check_command_safety(prompt) == RiskLevel.BLOCKED:
+                return BrainResponse(reply=f"Blocked unsafe command in reminder: `{prompt}`")
             rec = self.butler.memory.add_schedule(
                 name=f"Reminder: {prompt[:40]}",
                 prompt=f"reminder notification: {prompt}",
@@ -2359,8 +2453,14 @@ class UltronBrain:
             )
 
         if action == "add_schedule":
-            interval_s = max(5, int(intent.get("interval_sec", 300)))
+            try:
+                raw_interval = int(intent.get("interval_sec", 300))
+            except (TypeError, ValueError, OverflowError):
+                raw_interval = 300
+            interval_s = max(5, min(3650 * 86400, raw_interval))
             prompt = str(intent.get("prompt", "")).strip()
+            if check_command_safety(prompt) == RiskLevel.BLOCKED:
+                return BrainResponse(reply=f"Blocked unsafe command in schedule: `{prompt}`")
             rec = self.butler.memory.add_schedule(
                 name=f"Every {interval_s}s: {prompt[:36]}",
                 prompt=prompt,
@@ -3227,6 +3327,7 @@ class UltronBrain:
             ("unicodeencodeerror", "UnicodeEncodeError", "Output stream cannot encode Unicode characters — configure `encoding='utf-8'` on file/stdout handles."),
             ("nameerror", "NameError", "Variable or symbol referenced before assignment or outside scope — check spelling and import statements."),
             ("timeouterror", "TimeoutError", "Operation exceeded time limit — check network reachability, increase socket/HTTP timeout, or retry with backoff."),
+            ("integrityerror", "IntegrityError", "Database constraint violation (UNIQUE, NOT NULL, or FOREIGN KEY) — check for duplicates before inserting, use `INSERT OR IGNORE` / `ON CONFLICT DO UPDATE` upsert, or validate input."),
             ("sslerror", "SSLError", "TLS handshake/certificate failure — verify system CA bundle (`certifi`), HTTPS URL hostname, and system clock accuracy."),
             ("brokenpipeerror", "BrokenPipeError", "Peer closed the socket/pipe early — handle disconnect cleanly or stop writing once EOF occurs."),
         ]
@@ -3235,6 +3336,114 @@ class UltronBrain:
                 self.butler.memory.record_episode(title, err_text.splitlines()[-1][:160], advice, ok=True)
                 return f"**Traceback Diagnosis (`{title}`):**\n- **Fix**: {advice}{past_note}"
         return f"**Error Analysis:** Check the innermost stack frame and inputs.{past_note or ' Add an LLM key in Settings for deep line-by-line debugging.'}"
+
+    @staticmethod
+    def _compute_discriminant(expr: str) -> str:
+        """Compute the discriminant (b^2 - 4ac) of a single-variable quadratic polynomial."""
+        compact = re.sub(r"\s+", "", expr.lower()).replace("**", "^").split("=", 1)[0]
+        tokens = re.findall(r"[+-]?[^+-]+", compact)
+        if not tokens or "".join(tokens) != compact:
+            return f"Could not parse quadratic `{expr}` (expected form like `2x^2 + 5x + 2`)."
+        a = b = c = 0.0
+        vars_seen: set[str] = set()
+        for tok in tokens:
+            m2 = re.match(r"^([+-]?\d*(?:\.\d+)?)\*?([a-z])\^2$", tok)
+            if m2:
+                raw_c, var = m2.group(1), m2.group(2)
+                vars_seen.add(var)
+                a += 1.0 if raw_c in {"", "+"} else (-1.0 if raw_c == "-" else float(raw_c))
+                continue
+            m1 = re.match(r"^([+-]?\d*(?:\.\d+)?)\*?([a-z])(?:\^1)?$", tok)
+            if m1:
+                raw_c, var = m1.group(1), m1.group(2)
+                vars_seen.add(var)
+                b += 1.0 if raw_c in {"", "+"} else (-1.0 if raw_c == "-" else float(raw_c))
+                continue
+            mc = re.match(r"^([+-]?\d+(?:\.\d+)?)$", tok)
+            if mc:
+                c += float(mc.group(1))
+                continue
+            return f"Could not parse term `{tok}` in quadratic `{expr}`."
+        if len(vars_seen) > 1 or a == 0.0:
+            return f"Quadratic discriminant requires one variable with non-zero `x^2` term (got `{expr}`)."
+        disc = b * b - 4.0 * a * c
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 6))
+        nature = (
+            "two distinct real roots"
+            if disc > 0
+            else ("one repeated real root" if disc == 0 else "two complex conjugate roots")
+        )
+        return f"**Discriminant (`b^2 - 4ac`):** `({fmt_n(b)})^2 - 4*({fmt_n(a)})*({fmt_n(c)})` = **`{fmt_n(disc)}`** ({nature})."
+
+    @staticmethod
+    def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:
+        """Evaluate bitwise integer operations (AND, OR, XOR, NOT, shifts)."""
+        try:
+            a = int(a_raw, 0)
+            b = int(b_raw, 0)
+        except ValueError:
+            return f"Could not parse integer operands `{a_raw}` / `{b_raw}`."
+        op_l = op.lower().strip()
+        if op_l == "not":
+            res = ~a
+            return f"**Bitwise Result:** `~{a}` = **`{res}`** (signed `0b{res & 0xff:08b}` for low 8 bits)"
+        if op_l in {"and", "&"}:
+            res = a & b
+            label = "AND"
+        elif op_l in {"or", "|"}:
+            res = a | b
+            label = "OR"
+        elif op_l in {"xor", "^"}:
+            res = a ^ b
+            label = "XOR"
+        elif op_l == "<<":
+            if b < 0 or b > 1024:
+                return "Bitwise shift count must be between `0` and `1024`."
+            res = a << b
+            label = "<<"
+        elif op_l == ">>":
+            if b < 0 or b > 1024:
+                return "Bitwise shift count must be between `0` and `1024`."
+            res = a >> b
+            label = ">>"
+        else:
+            return f"Unsupported bitwise operator `{op}`."
+        return f"**Bitwise Result:** `{a} {label} {b}` = **`{res}`** (`0b{res:b}`, `0x{res:x}`)"
+
+    @staticmethod
+    def _lookup_http_status(code: int) -> str:
+        """Return standard HTTP status meaning and remediation guidance."""
+        statuses = {
+            200: ("OK", "Request succeeded normally."),
+            201: ("Created", "Resource was successfully created."),
+            204: ("No Content", "Request succeeded with intentionally empty response body."),
+            301: ("Moved Permanently", "Resource permanently relocated; clients should follow and cache new URL."),
+            302: ("Found", "Temporary redirect to another URI."),
+            304: ("Not Modified", "Cached response is still valid (conditional GET ETag/If-Modified-Since match)."),
+            307: ("Temporary Redirect", "Temporary redirect preserving original HTTP method and body."),
+            308: ("Permanent Redirect", "Permanent redirect preserving original HTTP method and body."),
+            400: ("Bad Request", "Malformed syntax, invalid parameters, or schema validation error in request."),
+            401: ("Unauthorized", "Authentication is missing or invalid; provide valid credentials or bearer token."),
+            403: ("Forbidden", "Authenticated identity lacks permission/scope for this resource."),
+            404: ("Not Found", "Requested route or resource does not exist on the server."),
+            405: ("Method Not Allowed", "HTTP verb (GET/POST/etc.) is not supported on this endpoint."),
+            408: ("Request Timeout", "Server timed out waiting for the client request to complete."),
+            409: ("Conflict", "Request conflicts with current resource state (e.g., duplicate key or version mismatch)."),
+            410: ("Gone", "Resource was intentionally removed permanently."),
+            413: ("Content Too Large", "Request payload exceeds server upload size limit."),
+            415: ("Unsupported Media Type", "Content-Type header/payload format is not supported by the endpoint."),
+            422: ("Unprocessable Content", "Syntactically valid payload failed semantic validation rules."),
+            429: ("Too Many Requests", "Rate limit exceeded; honor Retry-After header and back off."),
+            500: ("Internal Server Error", "Unhandled exception or server-side failure; inspect server logs."),
+            501: ("Not Implemented", "Server does not support the requested functionality."),
+            502: ("Bad Gateway", "Reverse proxy or gateway received an invalid response from upstream server."),
+            503: ("Service Unavailable", "Server is temporarily overloaded, down for maintenance, or dependency-unhealthy; retry with backoff."),
+            504: ("Gateway Timeout", "Upstream server failed to respond before the proxy/gateway timeout expired."),
+        }
+        if code in statuses:
+            name, desc = statuses[code]
+            return f"**HTTP {code} {name}:** {desc}"
+        return f"**HTTP {code}:** Unknown or uncommon status code outside standard HTTP core definitions."
 
     @staticmethod
     def _convert_number_base(raw: str, src_base: str, dst_base: str) -> str:

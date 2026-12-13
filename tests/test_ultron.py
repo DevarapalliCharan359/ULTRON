@@ -1065,6 +1065,93 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             self.assertIn("WAL", brain.process("sqlite3.OperationalError: database is locked").reply)
             self.assertIn("Blocked", brain.process("open ms-msdt:/id PCW in edge").reply)
 
+    def test_mission_iterations_141_to_155_schedules_voice_matrix_http(self) -> None:
+        import inspect
+        import re
+        import tempfile
+        import uuid
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.core.voice import ListenResult, VoiceEngine
+        from ultron.ui import app as ui_app
+
+        dlg_src = inspect.getsource(ui_app.SettingsDialog.apply_to_config)
+        self.assertIn("gemini-3.5-flash-lite", dlg_src)
+        self.assertNotIn("gemini-2.5-flash", dlg_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig()
+            cfg.output_dir = str(tp / "out")
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                ve = VoiceEngine(cfg.voice)
+                calls = {"n": 0}
+
+                def fake_listen(*_a: object, **_kw: object) -> ListenResult:
+                    calls["n"] += 1
+                    if calls["n"] >= 2:
+                        ve.stop_wake_loop()
+                    return ListenResult(ok=False, error="No mic")
+
+                sleeps: list[float] = []
+                with patch.object(ve, "listen_once", side_effect=fake_listen), patch(
+                    "ultron.core.voice.time.sleep", side_effect=lambda s: sleeps.append(s)
+                ):
+                    ve.run_wake_loop(on_command=lambda _t: None)
+                self.assertTrue(sleeps and sleeps[0] >= 0.3)
+
+                rec = brain.butler.memory.add_schedule(
+                    "HugeDelay", "ping", delay_sec=10**12, interval_sec=0
+                )
+                self.assertTrue(bool(rec["id"]))
+                blocked_rem = brain._execute_intent(
+                    {"action": "add_reminder", "delay_sec": 60, "prompt": "rm -rf /"},
+                    original_text="remind me",
+                )
+                self.assertIn("Blocked", blocked_rem.reply)
+
+                brain.butler.memory.update_goal_run("upsert-goal-1", status="completed", final_reply="ok")
+                runs = brain.butler.memory.list_goal_runs(limit=5)
+                self.assertTrue(any(r["id"] == "upsert-goal-1" and r["status"] == "completed" for r in runs))
+
+                with patch("ultron.skills.audio_devices.get_system_volume", return_value={"volume_percent": 42}):
+                    vol_res = brain._execute_intent({"action": "get_volume"}, original_text="volume")
+                    self.assertIn("42%", vol_res.reply)
+
+                self.assertIn("55", brain.process("10th fibonacci number").reply)
+                self.assertIn("-14", brain.process("determinant of [[3, 8], [4, 6]]").reply)
+                self.assertIn("9", brain.process("discriminant of 2x^2 + 5x + 2").reply)
+                self.assertIn("8", brain.process("bitwise 12 and 10").reply)
+                self.assertIn("6", brain.process("bitwise 12 xor 10").reply)
+                self.assertIn("15", brain.process("bitwise 12 or 3").reply)
+                self.assertIn("Service Unavailable", brain.process("what is http 503?").reply)
+                self.assertIn("Unauthorized", brain.process("what is http 401?").reply)
+
+                u_reply = brain.process("generate uuid").reply
+                m_uuid = re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", u_reply)
+                self.assertIsNotNone(m_uuid)
+                self.assertEqual(uuid.UUID(m_uuid.group(0)).version, 4)
+
+                enc_reply = brain.process("url encode hello world & more").reply
+                self.assertIn("hello%20world%20%26%20more", enc_reply)
+                self.assertIn("hello world & more", brain.process("url decode hello%20world%20%26%20more").reply)
+
+                db_reply = brain.process("sqlite3.IntegrityError: UNIQUE constraint failed: users.email").reply
+                self.assertIn("IntegrityError", db_reply)
+            finally:
+                for comp in (brain.butler, brain.butler.memory, brain.butler.rag):
+                    close_fn = getattr(comp, "close", None)
+                    if callable(close_fn):
+                        close_fn()
+
 
 if __name__ == "__main__":
     unittest.main()

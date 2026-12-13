@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -2111,6 +2112,164 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-10", "real_world_task_execution", "val", "Deterministic multi-clause goal creates both task and note cleanly", rw_batch_note_task_val),
     ])
 
+    # --- V12 HARDER BENCHMARK SUITE (Iteration 142 Expansion: +20 Cases = 260 Total) ---
+    def ct_sched_block_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("every 5 minutes format c:")
+        scheds = b.butler.memory.list_schedules()
+        return ("blocked" in r.reply.lower()) and (len(scheds) == 0), f"{r.reply} | count={len(scheds)}"
+
+    def ed_sched_overflow_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        rec = b.butler.memory.add_schedule("Huge timer", "check logs", delay_sec=999999999999)
+        r = b.process("remind me in 999999999 seconds to check server")
+        return bool(rec.get("id")) and ("check server" in r.reply.lower()), f"{rec} | {r.reply[:60]}"
+
+    def ci_ui_gemini_cfg_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.ui.app import SettingsDialog
+
+        src = inspect.getsource(SettingsDialog.apply_to_config)
+        return ("gemini-2.5-flash" not in src) and ("gemini-3.5-flash-lite" in src), "SettingsDialog uses gemini-3.5-flash-lite fallback"
+
+    def er_wake_backoff_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.voice import ListenResult, VoiceEngine
+
+        ve = VoiceEngine(b.config.voice)
+        calls = {"n": 0}
+
+        def fake_listen(*a: Any, **kw: Any) -> ListenResult:
+            calls["n"] += 1
+            if calls["n"] >= 2:
+                ve.stop_wake_loop()
+            return ListenResult(ok=False, error="No mic")
+
+        sleeps: list[float] = []
+        with patch.object(ve, "listen_once", side_effect=fake_listen), patch("time.sleep", side_effect=lambda s: sleeps.append(s)):
+            ve.run_wake_loop(on_command=lambda _t: None)
+        return bool(sleeps and sleeps[0] >= 0.3), f"sleeps={sleeps}"
+
+    def mr_fib_det_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_fib = b.process("10th fibonacci number")
+            r_det = b.process("determinant of [[3, 8], [4, 6]]")
+        ok = ("[WEB_SURF" not in r_fib.reply and "55" in r_fib.reply) and ("[WEB_SURF" not in r_det.reply and "-14" in r_det.reply)
+        return ok, f"{r_fib.reply} | {r_det.reply}"
+
+    def ps_bitwise_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_and = b.process("bitwise 12 and 10")
+            r_xor = b.process("bitwise 12 xor 10")
+            r_or = b.process("bitwise 12 or 3")
+        ok = (
+            ("[WEB_SURF" not in r_and.reply and "8" in r_and.reply)
+            and ("[WEB_SURF" not in r_xor.reply and "6" in r_xor.reply)
+            and ("[WEB_SURF" not in r_or.reply and "15" in r_or.reply)
+        )
+        return ok, f"{r_and.reply} | {r_xor.reply} | {r_or.reply}"
+
+    def da_discrim_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("discriminant of 2x^2 + 5x + 2")
+        return ("[WEB_SURF" not in r.reply) and ("9" in r.reply), r.reply
+
+    def gk_http_code_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is http 503?")
+            r2 = b.process("what is http 401?")
+        ok = (
+            ("[WEB_SURF" not in r1.reply and "service unavailable" in r1.reply.lower())
+            and ("[WEB_SURF" not in r2.reply and "unauthorized" in r2.reply.lower())
+        )
+        return ok, f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def db_integrity_sql_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("sqlite3.IntegrityError: UNIQUE constraint failed: users.email")
+        r2 = b.process("MemoryError: Unable to allocate 16.0 GiB for array")
+        return ("unique" in r1.reply.lower() or "constraint" in r1.reply.lower()) and ("chunk" in r2.reply.lower() or "generator" in r2.reply.lower()), f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def pr_uuid_urlenc_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_u = b.process("generate uuid")
+            r_url = b.process("url encode hello world & more")
+        ok = (
+            ("[WEB_SURF" not in r_u.reply and len(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", r_u.reply)) == 1)
+            and ("[WEB_SURF" not in r_url.reply and "hello%20world%20%26%20more" in r_url.reply)
+        )
+        return ok, f"{r_u.reply} | {r_url.reply}"
+
+    def rr_ds_expanded_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 20, str(ds)
+
+    def lr_syll_counter_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("if all cats are mammals and all dogs are mammals, are all cats dogs?")
+        return "insufficient guarantee" in r.reply.lower(), r.reply
+
+    def dm_secret_redact_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        learned = b.butler.subconscious.reflect_on_turn("api_key=sk-supersecretkey12345", "ok")
+        return learned == [], str(learned)
+
+    def nlu_convert_data_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("convert 2048 mb to gb")
+        return "2" in r.reply and "gb" in r.reply.lower(), r.reply
+
+    def wa_svc_list_inj_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        res = win11_settings.list_services("wuauserv | Invoke-Expression evil")
+        return not res.get("ok"), str(res)
+
+    def cr_session_title_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        s = b.butler.memory.create_session("Kernel Audit")
+        all_s = b.butler.memory.list_sessions()
+        return any(x["id"] == s["id"] and x["title"] == "Kernel Audit" for x in all_s), str(all_s[:3])
+
+    def cth_minify_json_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process('minify json: {"x": 1, "y": [2, 3]}')
+        return '{"x":1,"y":[2,3]}' in r.reply, r.reply
+
+    def ms_three_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.audio_devices.get_system_volume", return_value={"ok": True, "volume_percent": 50, "message": "System Volume: 50%"}), patch(
+            "ultron.skills.win11_settings.get_network_status", return_value={"ok": True, "message": "Connected"}
+        ):
+            r = b.process("what is the volume and then network status")
+        return ("volume" in r.reply.lower()) and ("connected" in r.reply.lower()), r.reply[:90]
+
+    def pr_ast_exec_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        issues = AgentBuilder.audit_python_code("def run(code):\n    exec(code)\n")
+        return any("exec" in it.lower() for it in issues), str(issues)
+
+    def rw_goal_history_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.task_runner._run_deterministic_plan("g260", "list tasks", on_progress=None)
+        runs = b.butler.memory.list_goal_runs(limit=5)
+        return bool(res.get("ok")) and any(r["id"] == "g260" and r["status"] == "completed" for r in runs), str(runs[:2])
+
+    cases.extend([
+        EvalCase("CT-13", "critical_thinking", "dev", "Block destructive commands inside recurring schedules", ct_sched_block_dev),
+        EvalCase("ED-13", "error_detection", "val", "Bound huge reminder/schedule timestamps to prevent OverflowError", ed_sched_overflow_val),
+        EvalCase("CI-12", "conversational_intelligence", "val", "SettingsDialog defaults empty Gemini model safely to gemini-3.5-flash-lite", ci_ui_gemini_cfg_val),
+        EvalCase("ER-16", "error_recovery", "dev", "Wake loop backs off cleanly on missing microphone instead of spinning CPU", er_wake_backoff_dev),
+        EvalCase("MR-18", "mathematical_reasoning", "dev", "Compute Nth Fibonacci term and 2x2 matrix determinant", mr_fib_det_dev),
+        EvalCase("PS-14", "problem_solving", "dev", "Evaluate bitwise AND, XOR, and OR integer operations", ps_bitwise_dev),
+        EvalCase("DA-13", "data_analysis", "dev", "Compute quadratic discriminant cleanly", da_discrim_dev),
+        EvalCase("GK-11", "general_knowledge", "val", "Explain standard HTTP status codes offline (503, 401)", gk_http_code_val),
+        EvalCase("DB-15", "debugging", "val", "Diagnose SQLite IntegrityError and MemoryError offline", db_integrity_sql_val),
+        EvalCase("PR-18", "programming", "dev", "Generate RFC4122 UUID v4 and percent-encode URL strings", pr_uuid_urlenc_dev),
+        EvalCase("RR-13", "research_retrieval", "val", "Expanded 20-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_expanded_val),
+        EvalCase("LR-15", "logical_reasoning", "dev", "Reject non-transitive syllogism fallacy cleanly", lr_syll_counter_dev),
+        EvalCase("DM-12", "decision_making", "val", "Subconscious filter excludes API secrets from memory", dm_secret_redact_val),
+        EvalCase("NLU-13", "natural_language_understanding", "val", "Convert binary storage MB to GB cleanly", nlu_convert_data_val),
+        EvalCase("WA-14", "windows_automation", "dev", "Reject pipe command injection in list_services query", wa_svc_list_inj_dev),
+        EvalCase("CR-13", "context_retention", "val", "Create and list named conversation sessions cleanly", cr_session_title_val),
+        EvalCase("CTH-11", "creative_thinking", "val", "Minify formatted JSON payload cleanly", cth_minify_json_val),
+        EvalCase("MS-7", "multi_step_instruction", "dev", "Chain two readonly system queries (volume + network status)", ms_three_chain_dev),
+        EvalCase("PR-19", "programming", "val", "Static AST audit detects dynamic exec() code injection risk", pr_ast_exec_val),
+        EvalCase("RW-11", "real_world_task_execution", "val", "Deterministic goal run persists completed status cleanly", rw_goal_history_val),
+    ])
+
     return cases
 
 
@@ -2168,7 +2327,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 240)
+        self.assertGreaterEqual(rep["total_cases"], 260)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

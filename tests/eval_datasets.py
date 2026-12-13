@@ -21,6 +21,10 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-6", "question": "Compound interest on 2000 at 10% for 2 years", "answer": "#### 2420"},
     {"id": "GSM-7", "question": "Split 180 in ratio 1:2:3", "answer": "#### 30"},
     {"id": "GSM-8", "question": "Weighted average values 70, 90 weights 1, 3", "answer": "#### 85"},
+    {"id": "GSM-9", "question": "Solve 3x + 5 = 20", "answer": "#### 5"},
+    {"id": "GSM-10", "question": "Simple interest on 1500 at 4% for 2 years", "answer": "#### 120"},
+    {"id": "GSM-11", "question": "GCD of 84 and 36", "answer": "#### 12"},
+    {"id": "GSM-12", "question": "Area of triangle base 12 height 5", "answer": "#### 30"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [

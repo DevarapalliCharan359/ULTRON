@@ -1,0 +1,4 @@
+git status
+git add -A
+git commit -m "Harden NLU routing, JSON extraction, Gemini fallback, and autonomous task runner"
+git push origin main
