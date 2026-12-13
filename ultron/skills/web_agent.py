@@ -155,13 +155,22 @@ def _filter_relevant_results(
     ]
     if not terms:
         return results
+    # Cap terms so long multi-line prompts don't demand dozens of keyword hits per snippet
+    dedup_terms: list[str] = []
+    for t in terms:
+        if t not in dedup_terms:
+            dedup_terms.append(t)
+        if len(dedup_terms) >= 8:
+            break
     scored: list[tuple[int, dict[str, str]]] = []
-    min_hits = max(1, (len(terms) + 1) // 2) if require_majority and len(terms) > 1 else 1
+    min_hits = min(3, max(1, (len(dedup_terms) + 1) // 2)) if require_majority and len(dedup_terms) > 1 else 1
     for r in results:
-        hay = f"{r.get('title', '')} {r.get('url', '')} {r.get('snippet', '')}".lower()
-        hits = sum(1 for term in terms if term in hay or term.rstrip("s") in hay)
+        title = r.get("title", "")
+        hay = f"{title} {r.get('url', '')} {r.get('snippet', '')}".lower()
+        hits = sum(1 for term in dedup_terms if term in hay or (len(term) > 4 and term.rstrip("s") in hay))
         if hits >= min_hits:
-            scored.append((hits, r))
+            title_hits = sum(1 for term in dedup_terms if term in title.lower())
+            scored.append((hits + title_hits * 2, r))
     scored.sort(key=lambda item: item[0], reverse=True)
     return [r for _, r in scored]
 
@@ -328,10 +337,17 @@ def web_search(
 
 def _extract_readable_html(raw_html: str, fallback_title: str, max_chars: int) -> tuple[str, str]:
     soup = BeautifulSoup(raw_html, "html.parser")
-    for tag in soup(["script", "style", "noscript", "svg"]):
-        tag.decompose()
     title = soup.title.get_text(" ", strip=True) if soup.title else fallback_title
-    text = re.sub(r"\n{3,}", "\n\n", soup.get_text("\n", strip=True))
+    for tag in soup(["script", "style", "noscript", "svg", "nav", "header", "footer", "aside"]):
+        tag.decompose()
+    root = soup.find("article") or soup.find("main") or soup
+    if root is not soup and len(root.get_text(" ", strip=True)) < 200:
+        root = soup
+    for pre in root.find_all("pre"):
+        code_txt = pre.get_text("\n", strip=False).strip("\n")
+        if code_txt:
+            pre.replace_with(f"\n```\n{code_txt}\n```\n")
+    text = re.sub(r"\n{3,}", "\n\n", root.get_text("\n", strip=True))
     return title, text[:max_chars]
 
 
@@ -614,13 +630,39 @@ def execute_web_task(
 
 
 def _extract_topic_from_question(question: str) -> str:
+    raw = question.strip()
+    if "\n" in raw or len(raw.split()) > 16:
+        # Condense multi-paragraph / coding problems (e.g. LeetCode specs) into a concise search query
+        identifiers = re.findall(r"\b([a-z]+[A-Z][a-zA-Z0-9]+|[a-z]+_[a-zA-Z0-9_]+)\s*\(", raw)
+        first_line = ""
+        for ln in raw.splitlines():
+            clean_ln = ln.strip()
+            if not clean_ln or clean_ln.lower().startswith(("example", "input:", "output:", "explanation:", "constraints:", "note:")):
+                continue
+            first_line = clean_ln
+            break
+        base = first_line or raw.splitlines()[0].strip()
+        base = re.sub(r"\([^)]{0,60}\)", " ", base)
+        words = [w for w in re.findall(r"[a-zA-Z0-9_-]{2,}", base) if w.lower() not in _QUERY_STOPWORDS]
+        key_parts: list[str] = []
+        for ident in identifiers[:2]:
+            if ident not in key_parts:
+                key_parts.append(ident)
+        for w in words:
+            if w.lower() not in {k.lower() for k in key_parts}:
+                key_parts.append(w)
+            if len(key_parts) >= 8:
+                break
+        if key_parts:
+            return " ".join(key_parts)
+
     topic = re.sub(
         r"^(?:can\s+you\s+|please\s+|could\s+you\s+)?(?:tell\s+me\s+(?:about\s+)?|what\s+(?:is|are|was|were)\s+(?:a\s+|an\s+|the\s+)?|who\s+(?:is|are|was|were)\s+|explain\s+(?:the\s+)?|define\s+(?:the\s+)?|meaning\s+of\s+(?:the\s+)?)",
         "",
-        question.strip(),
+        raw,
         flags=re.IGNORECASE,
     )
-    return topic.strip(" ?!.") or question.strip(" ?!.")
+    return topic.strip(" ?!.") or raw.strip(" ?!.")
 
 
 def fetch_wikipedia_summary(topic: str, cfg: WebConfig) -> dict[str, Any]:
@@ -807,13 +849,19 @@ def answer_with_web_surf(
 
     resolved_question = rewrite_followup_query(question, history=history, llm_router=llm_router)
     topic_query = _extract_topic_from_question(resolved_question)
-    search_query = topic_query if topic_query.lower() != resolved_question.strip().lower() else resolved_question
+    is_long_coding = len(resolved_question) > 160 and bool(
+        re.search(r"\b(?:implement|function|algorithm|leetcode|input:|output:|def |class )\b", resolved_question, re.IGNORECASE)
+    )
+    if is_long_coding and "python" not in topic_query.lower():
+        search_query = f"{topic_query} python solution"
+    else:
+        search_query = topic_query if topic_query.lower() != resolved_question.strip().lower() else resolved_question
 
-    # Fetch Wikipedia and fast HTTP search concurrently (no slow Edge browser launch unless needed)
+    # Fetch Wikipedia (for general/factual topics) and fast HTTP search concurrently
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        wiki_fut = pool.submit(fetch_wikipedia_summary, topic_query, cfg)
-        ws_fut = pool.submit(web_search, search_query, cfg, 4, False)
-        wiki = wiki_fut.result()
+        wiki_fut = None if is_long_coding else pool.submit(fetch_wikipedia_summary, topic_query, cfg)
+        ws_fut = pool.submit(web_search, search_query, cfg, 5 if is_long_coding else 4, False)
+        wiki = wiki_fut.result() if wiki_fut is not None else {"ok": False}
         search_res = ws_fut.result()
 
     raw_hits = search_res.get("results", []) if search_res.get("ok") else []
@@ -833,16 +881,25 @@ def answer_with_web_surf(
         desc = f" ({wiki['description']})" if wiki.get("description") else ""
         evidence_blocks.append(f"{wiki['title']}{desc}:\n{wiki['extract']}")
 
-    needs_deep_pages = (not wiki.get("ok")) and (not hits or len(hits[0].get("snippet", "")) < 80)
+    deep_page_loaded = False
+    needs_deep_pages = is_long_coding or ((not wiki.get("ok")) and (not hits or len(hits[0].get("snippet", "")) < 80))
     if needs_deep_pages and hits:
-        for hit in hits[:1]:
+        ordered_hits = list(hits)
+        if is_long_coding:
+            preferred = ("geeksforgeeks", "dev.to", "programiz", "stackoverflow", "realpython", "github")
+            ordered_hits.sort(
+                key=lambda h: 0 if any(d in str(h.get("url", "")).lower() for d in preferred) else 1
+            )
+        for hit in ordered_hits[:2]:
             u = hit.get("url", "")
             if not u or u in sources:
                 continue
-            page = fetch_webpage(u, cfg, max_chars=1800)
+            page = fetch_webpage(u, cfg, max_chars=2600 if is_long_coding else 1800)
             if page.get("ok") and page.get("text"):
                 sources.append(page["url"])
-                evidence_blocks.append(f"{page['title']}:\n{page['text'][:1400]}")
+                evidence_blocks.append(f"{page['title']}:\n{page['text'][:2400]}")
+                deep_page_loaded = True
+                break
             elif hit.get("snippet"):
                 sources.append(u)
                 evidence_blocks.append(hit["snippet"])
@@ -908,7 +965,11 @@ def answer_with_web_surf(
             break
 
     if not wiki.get("ok"):
-        if extra_bullets:
+        if deep_page_loaded and evidence_blocks:
+            snippet = evidence_blocks[0][:2200].strip()
+            parts.append(snippet)
+            speak_summary = snippet[:260]
+        elif extra_bullets:
             lead = extra_bullets[0][2:]
             rest = extra_bullets[1:]
             parts.append(lead + ("\n\n" + "\n".join(rest) if rest else ""))

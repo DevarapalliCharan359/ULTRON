@@ -748,6 +748,28 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             # Unsaved personal question shouldn't pull unrelated subconscious memories
             self.assertIsNone(brain._route_offline_intent("what is my shoe size"))
 
+            # Long LeetCode-style coding problem: condensed topic, no accidental offline hijack, clear LLM routing
+            long_code = (
+                "Implement the myAtoi(string s) function, which converts a string to a 32-bit signed integer.\n"
+                "Example 1:\nInput: s = \"42\"\nOutput: 42\n"
+                "Note: Do not use atoi, int(), or parseInt. Handle dark mode or updates edge strings."
+            )
+            from ultron.skills.web_agent import _extract_topic_from_question
+
+            condensed = _extract_topic_from_question(long_code)
+            self.assertLess(len(condensed), 90)
+            self.assertIn("myAtoi", condensed)
+            self.assertIsNone(brain._route_offline_intent(long_code))
+
+            with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                brain.butler,
+                "chat_with_context",
+                return_value={"ok": True, "message": "def myAtoi(s: str) -> int:\n    return 0"},
+            ) as mock_code_chat:
+                solved = brain.process(long_code)
+                self.assertIn("def myAtoi", solved.reply)
+                mock_code_chat.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

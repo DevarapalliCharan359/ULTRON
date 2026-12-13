@@ -120,9 +120,14 @@ class UltronBrain:
             re.match(
                 r"^(?:how\s+(?:do\s+i|to|can\s+i|does)|what\s+(?:is|are)|why\s+(?:is|are|does|did|won't|can't)|"
                 r"when\s+(?:is|did|was)|where\s+(?:is|do|can)|can\s+you\s+explain|explain(?:\s+how)?|"
-                r"tell\s+me\s+(?:about|how|why)|teach\s+me|write\s+(?:a|an|me)\s+(?:python|code|script|function|program))\b",
+                r"tell\s+me\s+(?:about|how|why)|teach\s+me|implement\b|solve\b|given\s+(?:an?|the)\b|def\s+\w+|class\s+\w+|"
+                r"write\s+(?:a|an|me)\s+(?:python|code|script|function|program))\b",
                 text,
                 re.IGNORECASE,
+            )
+            or (
+                ("\n" in text or len(text) > 220)
+                and re.search(r"\b(?:example\s*1\s*:|input\s*:|output\s*:|constraints\s*:|algorithm)\b", text, re.IGNORECASE)
             )
         )
         has_action_hint = bool(
@@ -258,7 +263,30 @@ class UltronBrain:
             reply = str(llm_intent.get("reply", "Ready for your command."))
             return self._finalize(BrainResponse(reply=reply, speak_text=reply), user_text=text, action_name="chat")
 
-        # 4. Offline capability fallback
+        # 4. Honest diagnostic fallback (never hide LLM / coding errors behind generic welcome text)
+        active_prov = (self.config.ai.provider or "auto").lower().strip()
+        if not self.butler.llm.has_fast_llm() and (len(text.split()) >= 5 or "\n" in text):
+            prov_note = (
+                f"Active AI provider **`{active_prov}`** does not have an API key or local backend ready right now"
+                if active_prov in {"gemini", "claude", "openai", "ollama"}
+                else "No cloud API key (Gemini/Claude/OpenAI) or running Ollama backend is currently active"
+            )
+            reply = (
+                f"I couldn't solve this request yet because {prov_note}, and offline web lookup didn't find a direct solution.\n\n"
+                "**To enable full coding & reasoning answers:**\n"
+                "- Paste your API key in **Settings → AI & RAG** (Gemini, Claude, or OpenAI) and click **Save**, **or**\n"
+                "- Switch Brain to `ollama` (if running locally) or run `use transformers` for local offline HuggingFace generation."
+            )
+            return self._finalize(
+                BrainResponse(
+                    reply=reply,
+                    speak_text="Please configure an AI API key in Settings or switch to a local AI backend so I can solve coding problems directly.",
+                ),
+                user_text=text,
+                action_name="unconfigured_llm",
+                ok=False,
+            )
+
         reply = (
             "I'm **ULTRON**, online and ready for Autonomous Goals, Subconscious Memory, Windows 11, Web, Audio, and Multi-LLM operations.\n\n"
             "Try commands like:\n"
@@ -412,6 +440,13 @@ class UltronBrain:
         )
         if ask_prov:
             return {"action": "ask_llm", "provider": ask_prov.group(1).lower(), "prompt": ask_prov.group(2).strip()}
+
+        # Guard: long multi-line problem statements / coding specs shouldn't accidentally trigger Windows system intents
+        if ("\n" in text or len(text) > 220) and re.search(
+            r"\b(?:implement|solve|algorithm|example\s*1\s*:|input\s*:|output\s*:|return\s+the|given\s+(?:a|an))\b",
+            low,
+        ):
+            return None
 
         idx_file = re.search(r"^(?:index\s+(?:file|doc|document|pdf|docx))\s+[\"']?(.+?)[\"']?$", text, re.IGNORECASE)
         if idx_file:
