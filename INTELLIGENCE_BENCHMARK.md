@@ -27,6 +27,8 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 | **Iterations 104–120** | 2026-12-13 | **107 / 107 (100.0%)** | **113 / 113 (100.0%)** | **220 / 220 (100.0%)** | **113,760.0** | 589.1 | **220 / 220 V10 Pass** + **37 / 37 OK** unit suite + **`16 / 16` Dataset Suite** |
 | **Iteration 122 (V11 Baseline)** | 2026-12-13 | 110 / 116 (94.8%) | 120 / 124 (96.8%) | **230 / 240 (95.8%)** | 130,093.6 | 592.3 | Expanded +20 V11 cases + HumanEval execution (notes dedup, focus_window, dl overwrite, B64/SHA256, sets) |
 | **Iterations 123–140** | 2026-12-13 | **116 / 116 (100.0%)** | **124 / 124 (100.0%)** | **240 / 240 (100.0%)** | **124,707.5** | 589.6 | **240 / 240 V11 Pass** + **38 / 38 OK** unit suite + **`16 / 16` Dataset Suite** (5.4s faster vs V11 baseline) |
+| **Iteration 142 (V12 Baseline)** | 2026-12-13 | 119 / 125 (95.2%) | 130 / 135 (96.3%) | **249 / 260 (95.8%)** | 138,530.4 | 591.6 | Expanded +20 V12 cases + Datasets (`20/20`); surfaced schedule overflow/upsert, SettingsDialog dead model, wake backoff, Fib/det/bitwise/discriminant/HTTP/UUID/URL/IntegrityError |
+| **Iterations 143–160** | 2026-12-13 | **125 / 125 (100.0%)** | **135 / 135 (100.0%)** | **260 / 260 (100.0%)** | 174,123.2 | **494.5** | **260 / 260 V12 Pass** + **39 / 39 OK** unit suite + **`20 / 20` Dataset Suite** (-97 MB RSS vs V12 baseline) |
 
 ## Iteration 0 Category Breakdown
 - **Passed (Dev & Val)**: `general_knowledge`, `logical_reasoning`, `decision_making`, `error_detection`, `multi_step_instruction`, `windows_automation`, `research_retrieval`, `data_analysis`, `creative_thinking`, `real_world_task_execution`.

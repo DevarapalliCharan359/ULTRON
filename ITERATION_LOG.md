@@ -331,3 +331,23 @@
 ## Next Planned Iterations (141+)
 - **Iterations 141–160**: Guard scheduled/recurring automations against destructive commands (`check_command_safety`) and `OverflowError` timestamps (`brain.py` & `memory.py`), audit `voice.py` lines 160–tail (`VoiceEngine.speak`/`listen_once`) and `ui/app.py` (`SettingsDialog`), add bitwise operations / matrix determinants / Fibonacci / HTTP status code reference & SQL syntax diagnostics, expand `eval_datasets.py` + `eval_intelligence.py` to **260 V12 cases**.
 
+## Iterations 141–142 — Schedule/Voice/UI Audit, Expanded Dataset Suite & 260-Case V12 Baseline
+- **Objective**: Audit `voice.py`, `ui/app.py` (`SettingsDialog`), `memory.py` (`add_schedule`, `update_goal_run`), and `brain.py` (`add_reminder`, `add_schedule`); expand `tests/eval_datasets.py` (`16 -> 20` GSM8K/HumanEval items) and `tests/eval_intelligence.py` (`240 -> 260` V12 cases).
+- **Pre-Fix V12 Baseline**: **249 / 260 (95.8%)** (Dev `119/125 = 95.2%`, Val `130/135 = 96.3%`, `138,530.4 ms`, RSS `591.6 MB`), surfacing 11 real issues (`ED-13`, `CI-12`, `ER-16`, `MR-18`, `PS-14`, `DA-13`, `GK-11`, `DB-15`, `PR-18`, `MS-7` mock, `RW-11`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 143–160 — Safety/Overflow Hardening, Wake Backoff, Symbolic/Dev Tools & V12 Verification
+- **Objective**: Resolve every surfaced V12 issue cleanly plus tighten POSIX destructive-command safety (`safety.py`), add regression unit coverage (`tests/test_ultron.py`), and verify the full 260-case V12 suite.
+- **Changes**:
+  - `memory.py`: Capped `add_schedule()` offsets to `1..3650d` preventing `date value out of range`; added `goal_runs` upsert fallback in `update_goal_run()`.
+  - `ui/app.py`: Updated `SettingsDialog` default empty Gemini model fallback from deprecated `gemini-2.5-flash` to `gemini-3.5-flash-lite`.
+  - `voice.py`: Added `time.sleep(0.6)` backoff in `run_wake_loop()` on capture failure/empty audio.
+  - `safety.py`: Blocked destructive POSIX/WSL recursive root deletions (`rm -rf /`, `rm -rf /*`, `rm -rf ~`, `rm -rf c:\`).
+  - `brain.py`: Enforced explicit `RiskLevel.BLOCKED` & capped offset checks inside `add_reminder`/`add_schedule`, guarded `get_volume` against missing `"message"` key, added Fibonacci (`0..1000`), 2x2 matrix determinant, `_compute_discriminant()`, `_eval_bitwise_op()`, `_lookup_http_status()`, RFC4122 UUID v4, URL percent encode/decode, and `IntegrityError` offline diagnostics.
+  - `tests/test_ultron.py`: Added `test_mission_iterations_141_to_155_schedules_voice_matrix_http`.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **20 / 20** (`12/12` GSM8K, `8/8` HumanEval); `eval_intelligence.py`: **260 / 260 (100.0%)** Dev `125/125` + Val `135/135` (`174,123.2 ms`, RSS `494.5 MB`); `unittest`: **39 / 39 OK** (`189.666s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (161+)
+- **Iterations 161–180**: Audit `llm_providers.py` streaming/error paths, `ui/app.py` worker/tray/spotlight shutdown paths, `butler.py` lifecycle/resource cleanup, and `edge_browser.py` automation checks; add general 2x2 system-of-linear-equations solver, regex test/match explainer, CIDR/subnet calculator, and cron expression explainer to `brain.py`; expand `eval_intelligence.py` to **280 V13 cases**.
+
