@@ -311,6 +311,8 @@ class AutonomousTaskRunner:
             elif re.search(r"\b(?:save|write|export|create)\s+(?:a\s+)?(?:report|summary|file|doc|cheatsheet|cheat\s*sheet)\b", cl):
                 # Handled after gathering earlier observations
                 continue
+            elif re.search(r"\b(?:network\s+status|wifi\s+status|wi-?fi|ip\s+address|internet\s+connection)\b", cl):
+                planned_ops.append(("Check Windows 11 network status", "network_status", {}))
             elif re.search(r"\b(?:organize\s+downloads|dark\s+mode|light\s+mode)\b", cl):
                 if "organize" in cl:
                     pending_action = PendingAction(

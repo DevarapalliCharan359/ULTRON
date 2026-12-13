@@ -1,31 +1,38 @@
-# ULTRON — Windows 11 AI Butler, Voice & Multi-LLM Assistant Architecture
+# ULTRON — Autonomous Windows 11 AI Butler Architecture
 
-## 1. High-Level Windows 11 Architecture
+## 1. High-Level Architecture
 
 ```mermaid
 flowchart TD
-    UI["PySide6 Dark HUD / Terminal CLI"] --> Voice["Voice Engine (WinMM Mic/Speaker Routing, System.Speech SSML, Wake-Word, Whisper ASR)"]
-    UI --> Brain["UltronBrain (Hybrid Offline NLU + Multi-LLM Router)"]
+    UI["PySide6 Neural HUD / Spotlight Mode / Tray / CLI"] --> Voice["Voice Engine (WinMM Mic/Speaker, Edge-TTS/System.Speech SSML, Whisper ASR)"]
+    UI --> Brain["UltronBrain (Hybrid NLU, Contradiction Guard, Safe Math/Time, Multi-LLM Router)"]
     Voice <--> Brain
 
-    Brain --> Butler["AI Butler (SQLite Memory, Tasks, Notes, Project Workspaces, Daily Briefing)"]
-    Butler --> RAG["Hybrid RAG Engine (SQLite + Dense Embeddings + TF-IDF Cosine)"]
-    Butler --> Agent["Agentic Project Builder (Antigravity/Claude-style Plan, Edit, Test)"]
-    Brain --> LLMs["Multi-LLM Router (Claude, Gemini, OpenAI-Compat, Ollama, HuggingFace Transformers)"]
+    Brain --> Butler["AI Butler (SQLite Memory, Episodic Recovery, Schedules, Audit/Undo, Projects)"]
+    Brain --> Sub["Subconscious Engine (Habit & Preference Learning, Cognitive Feed, Awareness Pulse)"]
+    Brain --> Auto["AutonomousTaskRunner (Plan -> Act -> Observe -> Verify ReAct & Deterministic Loop)"]
+    Butler --> RAG["Hybrid RAG Engine (SQLite + Cached MiniLM Embeddings + TF-IDF Cosine)"]
+    Butler --> Agent["Agentic Project Builder (Unified Diffs, Patch Edits, Undo, Test Verification)"]
+    Brain --> LLMs["Multi-LLM Router (Claude, Gemini w/ 404 Fallback, OpenAI-Compat, Ollama, Transformers)"]
 
     Brain --> Safety["Safety & Confirmation Gate (SAFE / CONFIRM / BLOCKED)"]
-    Safety --> Skills["Modular Windows 11 & Web Skills"]
+    Safety --> Skills["Modular Windows 11, Edge, & Web Skills"]
 
-    Skills --> S1["Secure Web Agent (HTTPS-only, SSRF guard, Search, Fetch, SHA-256 Download)"]
-    Skills --> S2["Audio Devices (WinMM waveIn/waveOut Enum & Capture/Playback, CoreAudio Volume/Mute)"]
-    Skills --> S3["Win11 Settings & Control (Theme, Power Plans, Lock/Sleep, Wi-Fi/DNS, Services, Processes, Env, Clipboard, Screenshot)"]
-    Skills --> S4["Launcher & App Verifier (Registry, Start Menu, Authenticode, SHA-256, psutil)"]
-    Skills --> S5["System Updater & Email (winget, pip, Windows Update, IMAP/SMTP)"]
-    Skills --> S6["Data Processor & Win11 Architect (pandas/matplotlib, Blueprints & Scaffolds)"]
+    Skills --> S1["Secure Web Agent (HTTPS-only, SSRF Guard, Condensed Coding Search, Bing/DDG, SHA-256 Download)"]
+    Skills --> S2["Edge Browser Controller (Default Profile Launch, History, CDP/Playwright Automation)"]
+    Skills --> S3["Audio Devices (WinMM waveIn/waveOut, CoreAudio Volume/Mute)"]
+    Skills --> S4["Win11 Settings & Control (Theme, Brightness, Power Plans, Lock/Sleep, Wi-Fi/DNS, Services, Processes, Env, Clipboard, Screenshot/OCR)"]
+    Skills --> S5["Launcher, App Verifier & Updater (Registry, Start Menu, Authenticode, SHA-256, winget, pip)"]
+    Skills --> S6["Data Processor, Email & MCP Client (pandas/matplotlib, IMAP/SMTP, JSON-RPC MCP)"]
 ```
 
-## 2. Core Modules
-1. **Interfaces (`ultron/ui/app.py`, `ultron/cli.py`)**: PySide6 dark HUD with multi-tab Settings (`AI & RAG`, `Voice & Audio`, `Safety, Web & Email`), wake-word toggle, connected audio device selectors, confirmation panel, and terminal CLI (`--cli`, `--voice`, `--wake`).
-2. **Voice & Audio (`ultron/core/voice.py`, `ultron/skills/audio_devices.py`)**: Enumerates connected WinMM/PnP microphones and speakers, records/plays via selected device IDs, reads/sets Windows master volume/mute via CoreAudio COM, and synthesizes natural butler speech using W3C SSML or local Whisper ASR.
-3. **AI Butler, Multi-LLM, Transformers & RAG (`ultron/core/butler.py`, `memory.py`, `llm_providers.py`, `transformers_engine.py`, `rag.py`, `agent_builder.py`)**: Persistent SQLite memory for projects, tasks, and notes; hybrid local RAG; Anthropic Claude, Google Gemini, OpenAI-compatible, local Ollama, and local HuggingFace Transformers integration; Antigravity/Claude-style agentic project builder.
-4. **Safety & System/Web Skills (`ultron/core/safety.py`, `web_agent.py`, `win11_settings.py`, `launcher.py`, `app_verifier.py`, `system_updater.py`, `email_skill.py`, `data_processor.py`, `win11_architect.py`)**: Blocks destructive operations and enforces explicit user confirmation for Windows settings changes, web requests, installs, emails, and file scaffolds/edits.
+## 2. Core Subsystems
+
+1. **Interfaces (`ultron/ui/app.py`, `ultron/cli.py`)**: PySide6 3-column Neural Command Center HUD with compact Spotlight toggle, tray persistence (`Ctrl+Alt+U`), live streaming, confirmation cards, collapsible web sources, file drop, and inspector tabs (`Subconscious`, `Goals & Timers`, `Win11 Deck`).
+2. **Cognitive & Memory Architecture (`ultron/core/brain.py`, `memory.py`, `subconscious.py`, `rag.py`)**:
+   - **Short-Term Memory**: Per-session SQLite chat history + in-memory `Brain.history` and turn context tracking.
+   - **Long-Term Memory**: Persistent tasks, notes, projects, DPAPI-encrypted credentials (`secrets.py`), and subconscious user preferences/facts.
+   - **Semantic Memory (`rag.py`)**: SQLite-backed chunks for multi-language codebases (`.py`, `.js`, `.ts`, `.java`, `.c`, `.cpp`, `.ps1`, `.md`, `.pdf`, `.docx`) ranked via cached MiniLM embeddings / Ollama / TF-IDF cosine.
+   - **Episodic Memory**: Action audit/undo log, goal execution history, and error-to-solution episodes (`record_episode` / `find_similar_episodes`).
+3. **Autonomous Execution (`ultron/core/task_runner.py`, `agent_builder.py`)**: ReAct JSON loop and multi-clause deterministic goal planner supporting system diagnostics, web research, file search, Windows controls, RAG queries, MCP tools, and report artifact generation.
+4. **Safety & Evaluation (`ultron/core/safety.py`, `tests/test_ultron.py`, `tests/eval_intelligence.py`)**: Enforces `BLOCKED` / `CONFIRM` / `SAFE` boundaries and tracks progress across 30+ regression tests and a 20-category, 40-case (Dev + Held-Out Validation) intelligence evaluation suite.

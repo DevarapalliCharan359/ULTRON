@@ -117,6 +117,16 @@ class ButlerMemory:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS episodic_memory (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    signature TEXT NOT NULL,
+                    resolution TEXT NOT NULL,
+                    ok INTEGER DEFAULT 1,
+                    hits INTEGER DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             cols = [r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
@@ -527,3 +537,53 @@ class ButlerMemory:
                     d["plan"], d["steps"] = [], []
                 out.append(d)
             return out
+
+    # --- Episodic Error-to-Solution Memory ---
+    def record_episode(
+        self, category: str, signature: str, resolution: str, ok: bool = True
+    ) -> dict[str, Any]:
+        sig = signature.strip()[:400]
+        res_txt = resolution.strip()[:1200]
+        if not sig or not res_txt:
+            return {}
+        now = _utc_now()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM episodic_memory WHERE lower(signature) = lower(?) LIMIT 1", (sig,)
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    "UPDATE episodic_memory SET resolution = ?, ok = ?, hits = hits + 1, updated_at = ? WHERE id = ?",
+                    (res_txt, 1 if ok else 0, now, existing["id"]),
+                )
+                row = conn.execute("SELECT * FROM episodic_memory WHERE id = ?", (existing["id"],)).fetchone()
+                return dict(row) if row else {}
+            cur = conn.execute(
+                """
+                INSERT INTO episodic_memory (category, signature, resolution, ok, hits, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?)
+                """,
+                (category.strip()[:40] or "error", sig, res_txt, 1 if ok else 0, now, now),
+            )
+            row = conn.execute("SELECT * FROM episodic_memory WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row) if row else {}
+
+    def find_similar_episodes(self, query: str, limit: int = 4) -> list[dict[str, Any]]:
+        tokens = [t.lower() for t in query.replace(":", " ").replace("'", " ").split() if len(t) >= 3][:12]
+        with self._connect() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM episodic_memory ORDER BY ok DESC, hits DESC, updated_at DESC LIMIT 100"
+                ).fetchall()
+            ]
+        if not tokens:
+            return rows[:limit]
+        scored: list[tuple[int, dict[str, Any]]] = []
+        for r in rows:
+            hay = f"{r['category']} {r['signature']} {r['resolution']}".lower()
+            overlap = sum(1 for t in tokens if t in hay)
+            if overlap > 0:
+                scored.append((overlap, r))
+        scored.sort(key=lambda item: (item[0], item[1].get("ok", 0)), reverse=True)
+        return [r for _, r in scored[:limit]]

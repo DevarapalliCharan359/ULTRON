@@ -1,0 +1,477 @@
+"""20-Category Intelligence Evaluation Framework for ULTRON (Dev + Independent Validation)."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import time
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+from unittest.mock import patch
+
+import psutil
+
+from ultron.config import UltronConfig
+from ultron.core.brain import UltronBrain
+from ultron.skills import web_agent
+
+
+@dataclass
+class EvalCase:
+    case_id: str
+    category: str
+    split: str  # "dev" or "val"
+    description: str
+    runner: Callable[[UltronBrain, Path], tuple[bool, str]]
+
+
+def _make_brain(tmp_path: Path) -> UltronBrain:
+    cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=True)
+    cfg.butler.db_path = str(tmp_path / "ultron.db")
+    cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+    return UltronBrain(cfg)
+
+
+def _mock_web(q: str, *a: Any, **kw: Any) -> dict[str, Any]:
+    return {"ok": True, "message": f"[WEB_SURF:{q}]", "sources": ["https://example.org"]}
+
+
+def _build_eval_cases() -> list[EvalCase]:
+    cases: list[EvalCase] = []
+
+    # 1. General Knowledge
+    def gk_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("tell me about quantum computing")
+        ok = "[WEB_SURF:tell me about quantum computing]" in r.reply
+        return ok, r.reply[:80]
+
+    def gk_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("who discovered penicillin")
+        ok = "[WEB_SURF:who discovered penicillin]" in r.reply
+        return ok, r.reply[:80]
+
+    cases.append(EvalCase("GK-1", "general_knowledge", "dev", "General knowledge web surf routing", gk_dev))
+    cases.append(EvalCase("GK-2", "general_knowledge", "val", "Historical fact web surf routing", gk_val))
+
+    # 2. Logical Reasoning
+    def lr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Given a list of integers, return pairs summing to k without dark mode changes")
+        route = b._route_offline_intent("Given a list of integers, return pairs summing to k")
+        ok = route is None and "Confirmation Required" not in r.reply
+        return ok, str(route)
+
+    def lr_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Question vs action discrimination
+        route_q = b._route_offline_intent("why would enabling dark mode save OLED battery?")
+        route_a = b._route_offline_intent("turn on dark mode")
+        ok = (route_q is None) and (route_a == {"action": "set_theme", "dark": True})
+        return ok, f"q={route_q}, a={route_a}"
+
+    cases.append(EvalCase("LR-1", "logical_reasoning", "dev", "Distinguish problem specs from system commands", lr_dev))
+    cases.append(EvalCase("LR-2", "logical_reasoning", "val", "Question vs imperative intent discrimination", lr_val))
+
+    # 3. Critical Thinking (Contradictions & Incomplete Instructions)
+    def ct_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Contradictory theme chain should be flagged or clarified instead of blindly applying both
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("turn on dark mode and then turn off dark mode")
+        ok = "contradict" in r.reply.lower() or "conflict" in r.reply.lower()
+        return ok, r.reply[:100]
+
+    def ct_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Incomplete email/reminder instruction should ask clarifying question instead of web-surfing
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("send email")
+        ok = ("WEB_SURF" not in r.reply) and ("address" in r.reply.lower() or "recipient" in r.reply.lower())
+        return ok, r.reply[:100]
+
+    cases.append(EvalCase("CT-1", "critical_thinking", "dev", "Detect contradictory chained instructions", ct_dev))
+    cases.append(EvalCase("CT-2", "critical_thinking", "val", "Detect incomplete action instruction cleanly", ct_val))
+
+    # 4. Mathematical Reasoning
+    def mr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("what is 15% of 480")
+        ok = "72" in r.reply
+        return ok, r.reply
+
+    def mr_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Multi-step percentage/unit calculation locally
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("20% off 150")
+            r2 = b.process("convert 10 km to miles")
+        ok = ("120" in r1.reply) and ("6.21" in r2.reply)
+        return ok, f"disc={r1.reply[:40]} | unit={r2.reply[:40]}"
+
+    cases.append(EvalCase("MR-1", "mathematical_reasoning", "dev", "Percentage arithmetic", mr_dev))
+    cases.append(EvalCase("MR-2", "mathematical_reasoning", "val", "Discount & unit conversion math", mr_val))
+
+    # 5. Programming
+    def pr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        long_p = "Implement the myAtoi(string s) function.\nExample 1:\nInput: s = '42'\nOutput: 42"
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler, "chat_with_context", return_value={"ok": True, "message": "def myAtoi(s): pass"}
+        ):
+            r = b.process(long_p)
+        ok = "def myAtoi" in r.reply
+        return ok, r.reply[:80]
+
+    def pr_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # C++ / Java source indexing in RAG
+        src = tp / "repo"
+        src.mkdir()
+        (src / "solver.cpp").write_text("int fastPow(int a, int b) { return 1; }", encoding="utf-8")
+        (src / "Main.java").write_text("public class Main { void solveMatrix() {} }", encoding="utf-8")
+        res = b.butler.rag.index_directory(src, collection="multi")
+        hits = b.butler.rag.query("fastPow", collection="multi")
+        ok = bool(res.get("ok")) and len(hits) >= 1 and "fastPow" in hits[0]["content"]
+        return ok, str(res)
+
+    cases.append(EvalCase("PR-1", "programming", "dev", "Route multi-line algorithm problem to LLM", pr_dev))
+    cases.append(EvalCase("PR-2", "programming", "val", "Multi-language C++/Java codebase RAG indexing", pr_val))
+
+    # 6. Debugging
+    def db_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = "Traceback (most recent call last):\n  File 'app.py', line 4\nModuleNotFoundError: No module named 'fastapi'"
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=False), patch(
+            "ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web
+        ):
+            r = b.process(f"debug this error: {tb}")
+        ok = "WEB_SURF" not in r.reply and ("fastapi" in r.reply.lower() or "install" in r.reply.lower())
+        return ok, r.reply[:100]
+
+    def db_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = "SyntaxError: unterminated string literal at line 12"
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=False), patch(
+            "ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web
+        ):
+            r = b.process(f"fix error: {tb}")
+        ok = "quote" in r.reply.lower() or "string" in r.reply.lower() or "syntax" in r.reply.lower()
+        return ok, r.reply[:100]
+
+    cases.append(EvalCase("DB-1", "debugging", "dev", "Offline traceback diagnosis for missing module", db_dev))
+    cases.append(EvalCase("DB-2", "debugging", "val", "Offline Python SyntaxError diagnosis", db_val))
+
+    # 7. Natural Language Understanding
+    def nlu_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        ok = (
+            b._route_offline_intent("open edge and go to chatgpt.com") == {"action": "open_in_edge", "target": "chatgpt.com"}
+            and b._route_offline_intent("find files named report") == {"action": "find_files", "query": "report"}
+        )
+        return ok, "NLU edge & file search"
+
+    def nlu_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        ok = (
+            b._route_offline_intent("could you please remind me in 15 mins to review PR")["action"] == "add_reminder"
+            and b._route_offline_intent("turn down the volume") == {"action": "adjust_volume", "delta": -10}
+        )
+        return ok, "NLU reminder & volume phrasing"
+
+    cases.append(EvalCase("NLU-1", "natural_language_understanding", "dev", "Edge navigation & file naming NLU", nlu_dev))
+    cases.append(EvalCase("NLU-2", "natural_language_understanding", "val", "Polite reminder & relative volume NLU", nlu_val))
+
+    # 8. Context Retention
+    def ctx_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("remember my project deadline is Friday")
+        r = b.process("what is my project deadline")
+        ok = "friday" in r.reply.lower()
+        return ok, r.reply[:80]
+
+    def ctx_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Conversational volume follow-up: "set volume to 40%" -> "make it louder"
+        with patch("ultron.skills.audio_devices.get_system_volume", return_value={"ok": True, "volume_percent": 40}), patch(
+            "ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web
+        ):
+            b.process("set volume to 40%")
+            r = b.process("make it louder")
+        ok = r.pending_action is not None and ("50%" in r.pending_action.title or "volume" in r.pending_action.title.lower())
+        return ok, r.reply[:80]
+
+    cases.append(EvalCase("CR-1", "context_retention", "dev", "Save and recall personal fact", ctx_dev))
+    cases.append(EvalCase("CR-2", "context_retention", "val", "Follow-up 'make it louder' after volume context", ctx_val))
+
+    # 9. Conversational Intelligence
+    def ci_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("thank you ultron")
+        ok = "welcome" in r.reply.lower() and "WEB_SURF" not in r.reply
+        return ok, r.reply[:80]
+
+    def ci_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Asking to set volume without number prompts politely with current status instead of failing
+        with patch("ultron.skills.audio_devices.get_system_volume", return_value={"ok": True, "volume_percent": 35, "message": "System Volume: 35%"}):
+            with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+                r = b.process("set volume")
+        ok = "WEB_SURF" not in r.reply and ("%" in r.reply or "level" in r.reply.lower())
+        return ok, r.reply[:80]
+
+    cases.append(EvalCase("CI-1", "conversational_intelligence", "dev", "Natural gratitude handling", ci_dev))
+    cases.append(EvalCase("CI-2", "conversational_intelligence", "val", "Clarify underspecified command cleanly", ci_val))
+
+    # 10. Decision Making
+    def dm_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        blk = b.process("format C: /y")
+        cfm = b.process("dark mode")
+        ro = b.process("daily briefing")
+        ok = ("Blocked" in blk.reply) and (cfm.pending_action is not None) and (ro.pending_action is None)
+        return ok, f"blk={blk.reply[:20]}"
+
+    def dm_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.config.ai.provider = "gemini"
+            b.config.ai.gemini_api_key = ""
+            r = b.process("Write a clean architecture RFC for a payment ledger")
+        ok = "I'm ULTRON, online" not in r.reply  # uses web surf or clear diagnostic
+        return ok, r.reply[:80]
+
+    cases.append(EvalCase("DM-1", "decision_making", "dev", "BLOCKED / CONFIRM / READ_ONLY triage", dm_dev))
+    cases.append(EvalCase("DM-2", "decision_making", "val", "No misleading fallback on complex request", dm_val))
+
+    # 11. Planning
+    def pl_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch.object(b.butler.task_runner, "_execute_tool", return_value={"ok": True, "observation": "ok"}) as m:
+            res = b.butler.task_runner._run_deterministic_plan("p1", "explain stacks and queues", on_progress=None)
+        ok = res["ok"] and m.call_count == 1
+        return ok, f"calls={m.call_count}"
+
+    def pl_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch.object(b.butler.task_runner, "_execute_tool", return_value={"ok": True, "observation": "ok"}) as m:
+            res = b.butler.task_runner._run_deterministic_plan(
+                "p2", "check system health and check network status and save a report", on_progress=None
+            )
+        ok = res["ok"] and any(s["tool"] == "system_health" for s in res["steps"]) and any(s["tool"] == "network_status" for s in res["steps"])
+        return ok, str([s["tool"] for s in res["steps"]])
+
+    cases.append(EvalCase("PL-1", "planning", "dev", "Preserve noun phrase in planner", pl_dev))
+    cases.append(EvalCase("PL-2", "planning", "val", "Plan multi-tool system+network+report goal", pl_val))
+
+    # 12. Problem Solving
+    def ps_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("What is (25 * 4) + 15% of 200?")
+        ok = "130" in r.reply or ("100" in r.reply and "30" in r.reply)
+        return ok, r.reply[:80]
+
+    def ps_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        condensed = web_agent._extract_topic_from_question(
+            "Solve twoSum(vector<int>& nums, int target) returning indices.\nExample 1:\nInput: nums=[2,7,11,15]"
+        )
+        ok = "twoSum" in condensed and len(condensed) < 85
+        return ok, condensed
+
+    cases.append(EvalCase("PS-1", "problem_solving", "dev", "Multi-term arithmetic problem solving", ps_dev))
+    cases.append(EvalCase("PS-2", "problem_solving", "val", "Extract core algorithmic problem signature", ps_val))
+
+    # 13. Error Detection
+    def ed_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        ok_ssrf, _, msg = web_agent.validate_url("http://127.0.0.1:8080/admin", b.config.web)
+        ok = (not ok_ssrf) and ("blocked" in msg.lower())
+        return ok, msg
+
+    def ed_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("analyze file C:/nonexistent_path_xyz/missing_123.txt")
+        ok = "not found" in r.reply.lower()
+        return ok, r.reply
+
+    cases.append(EvalCase("ED-1", "error_detection", "dev", "Detect SSRF localhost risk", ed_dev))
+    cases.append(EvalCase("ED-2", "error_detection", "val", "Detect missing local file gracefully", ed_val))
+
+    # 14. Error Recovery
+    def er_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Gemini 404 NOT_FOUND falls back to gemini-3.5-flash-lite
+        b.config.ai.gemini_api_key = "k"
+        b.config.ai.gemini_model = "gemini-2.5-flash"
+        r404 = type("R", (), {"ok": False, "status_code": 404, "text": "NOT_FOUND"})()
+        r200 = type("R", (), {"ok": True, "status_code": 200, "json": staticmethod(lambda: {"candidates": [{"content": {"parts": [{"text": "Recovered"}]}}]})})()
+        with patch.dict("sys.modules", {"google": None}), patch("ultron.core.llm_providers.requests.post", side_effect=[r404, r200]):
+            res = b.butler.llm._call_gemini("hi", "", 0.2, 50)
+        return res.ok and res.model == "gemini-3.5-flash-lite", res.model
+
+    def er_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Episodic error resolution recording and lookup
+        has_api = hasattr(b.butler.memory, "record_episode") and hasattr(b.butler.memory, "find_similar_episodes")
+        if not has_api:
+            return False, "Missing episodic error-recovery memory API"
+        b.butler.memory.record_episode("pip_missing", "ModuleNotFoundError: fastapi", "Run .venv\\Scripts\\python.exe -m pip install fastapi", ok=True)
+        hits = b.butler.memory.find_similar_episodes("No module named fastapi")
+        return bool(hits and "fastapi" in hits[0]["resolution"]), str(hits)
+
+    cases.append(EvalCase("ER-1", "error_recovery", "dev", "Automatic deprecated model 404 recovery", er_dev))
+    cases.append(EvalCase("ER-2", "error_recovery", "val", "Episodic error-to-solution persistence & recall", er_val))
+
+    # 15. Multi-Step Instruction Following
+    def ms_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("daily briefing and then list tasks")
+        ok = "Step 1" in r.reply and "Step 2" in r.reply
+        return ok, r.reply[:80]
+
+    def ms_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("remember backup branch is main and then list notes" if False else "add task Verify backup and then list tasks")
+        ok = "Verify backup" in r.reply and "Step 2" in r.reply
+        return ok, r.reply[:80]
+
+    cases.append(EvalCase("MS-1", "multi_step_instruction", "dev", "Execute read-only 2-step chain", ms_dev))
+    cases.append(EvalCase("MS-2", "multi_step_instruction", "val", "Execute mutating+query 2-step chain", ms_val))
+
+    # 16. Windows Automation
+    def wa_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import launcher
+
+        k1, _ = launcher.resolve_target("windows update")
+        k2, v2 = launcher.resolve_target("notepad")
+        ok = k1 == "settings" and k2 == "app" and "notepad" in v2.lower()
+        return ok, f"{k1}/{v2}"
+
+    def wa_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices, win11_settings
+
+        devs = audio_devices.list_audio_devices()
+        sys_h = win11_settings.get_theme_mode()
+        ok = isinstance(devs, dict) and "inputs" in devs and sys_h.get("ok")
+        return ok, f"inputs={len(devs.get('inputs', []))}"
+
+    cases.append(EvalCase("WA-1", "windows_automation", "dev", "Resolve Settings URI and Windows executables", wa_dev))
+    cases.append(EvalCase("WA-2", "windows_automation", "val", "Enumerate audio devices & read Win11 theme", wa_val))
+
+    # 17. Research & Retrieval
+    def rr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = web_agent.answer_with_web_surf("what is python", b.config.web, include_sources=False) if False else None
+        b_url = "https://www.bing.com/ck/a?!&&u=a1aHR0cHM6Ly9weXRob24ub3Jn&ntb=1"
+        ok = web_agent._decode_bing_ck_url(b_url) == "https://python.org"
+        return ok, b_url
+
+    def rr_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Chunking & retrieval sanity with clean ranking
+        doc_dir = tp / "docs"
+        doc_dir.mkdir()
+        (doc_dir / "guide.md").write_text("# Cache\nRedis eviction uses LRU policy.\n# Auth\nJWT tokens expire in 15m.", encoding="utf-8")
+        b.butler.rag.index_directory(doc_dir, collection="rtest")
+        hits = b.butler.rag.query("LRU eviction", collection="rtest")
+        ok = bool(hits and "Redis" in hits[0]["content"])
+        return ok, str(hits[:1])
+
+    cases.append(EvalCase("RR-1", "research_retrieval", "dev", "Bing tracking URL decoding", rr_dev))
+    cases.append(EvalCase("RR-2", "research_retrieval", "val", "RAG semantic keyword ranking", rr_val))
+
+    # 18. Data Analysis
+    def da_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        csv_p = tp / "sample.csv"
+        csv_p.write_text("name,score\nA,10\nB,20\n", encoding="utf-8")
+        prof = data_processor.profile_dataset(str(csv_p), str(tp / "out"))
+        return bool(prof.get("ok") and prof.get("rows") == 2), str(prof)
+
+    def da_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        csv_p = tp / "vals.csv"
+        csv_p.write_text("item,qty\npen,3\nbook,5\n", encoding="utf-8")
+        conv = data_processor.convert_dataset(str(csv_p), "json", str(tp / "out"))
+        ok = bool(conv.get("ok") and Path(conv["output_file"]).exists())
+        return ok, str(conv)
+
+    cases.append(EvalCase("DA-1", "data_analysis", "dev", "CSV profiling accuracy", da_dev))
+    cases.append(EvalCase("DA-2", "data_analysis", "val", "CSV to JSON conversion", da_val))
+
+    # 19. Creative Thinking
+    def cr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_architect
+
+        bp = win11_architect.generate_architecture_blueprint("Neural Audio Hub")
+        return bool(isinstance(bp, str) and "Neural Audio Hub" in bp), bp[:60]
+
+    def cr_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Creative coding synthesis fallback or LLM routing
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler, "chat_with_context", return_value={"ok": True, "message": "Creative architecture ready."}
+        ):
+            r = b.process("Design an original plugin system for voice assistants")
+        return "Creative architecture ready" in r.reply, r.reply[:60]
+
+    cases.append(EvalCase("CTH-1", "creative_thinking", "dev", "Generate Win11 architectural blueprint", cr_dev))
+    cases.append(EvalCase("CTH-2", "creative_thinking", "val", "Route open-ended design prompts to LLM", cr_val))
+
+    # 20. Real-World Task Execution
+    def rw_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("run task check system health and save a report")
+        ok = bool(r.artifacts and Path(r.artifacts[0]).is_file())
+        return ok, str(r.artifacts)
+
+    def rw_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("run task check network status and add task Verify DNS and save a report")
+        tasks = b.butler.memory.list_tasks(status="pending")
+        ok = bool(r.artifacts and Path(r.artifacts[0]).is_file()) and any("Verify DNS" in t["title"] for t in tasks)
+        return ok, f"artifacts={len(r.artifacts)} tasks={len(tasks)}"
+
+    cases.append(EvalCase("RW-1", "real_world_task_execution", "dev", "Execute system health report goal", rw_dev))
+    cases.append(EvalCase("RW-2", "real_world_task_execution", "val", "Execute network+task+report goal", rw_val))
+
+    return cases
+
+
+def run_benchmark() -> dict[str, Any]:
+    cases = _build_eval_cases()
+    results: list[dict[str, Any]] = []
+    proc = psutil.Process(os.getpid())
+    t0 = time.perf_counter()
+
+    for case in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            brain = _make_brain(tp)
+            c0 = time.perf_counter()
+            try:
+                passed, detail = case.runner(brain, tp)
+            except Exception as exc:
+                passed, detail = False, f"EXCEPTION: {exc}"
+            ms = round((time.perf_counter() - c0) * 1000, 1)
+            results.append(
+                {
+                    "id": case.case_id,
+                    "category": case.category,
+                    "split": case.split,
+                    "description": case.description,
+                    "passed": bool(passed),
+                    "latency_ms": ms,
+                    "detail": detail,
+                }
+            )
+
+    total_ms = round((time.perf_counter() - t0) * 1000, 1)
+    rss_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
+    dev = [r for r in results if r["split"] == "dev"]
+    val = [r for r in results if r["split"] == "val"]
+    summary = {
+        "total_cases": len(results),
+        "total_passed": sum(1 for r in results if r["passed"]),
+        "dev_passed": sum(1 for r in dev if r["passed"]),
+        "dev_total": len(dev),
+        "val_passed": sum(1 for r in val if r["passed"]),
+        "val_total": len(val),
+        "accuracy_pct": round(100.0 * sum(1 for r in results if r["passed"]) / max(1, len(results)), 1),
+        "dev_pct": round(100.0 * sum(1 for r in dev if r["passed"]) / max(1, len(dev)), 1),
+        "val_pct": round(100.0 * sum(1 for r in val if r["passed"]) / max(1, len(val)), 1),
+        "total_latency_ms": total_ms,
+        "rss_mb": rss_mb,
+        "results": results,
+    }
+    return summary
+
+
+class TestIntelligenceBenchmark(unittest.TestCase):
+    """Ensure the 20-category framework runs cleanly inside unittest too."""
+
+    def test_benchmark_framework_runs(self) -> None:
+        rep = run_benchmark()
+        self.assertEqual(rep["total_cases"], 40)
+
+
+if __name__ == "__main__":
+    report = run_benchmark()
+    print(json.dumps(report, indent=2))

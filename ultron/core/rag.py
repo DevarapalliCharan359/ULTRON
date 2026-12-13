@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 INDEXABLE_EXTENSIONS = {
-    ".py", ".js", ".ts", ".tsx", ".jsx", ".md", ".txt", ".json",
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".cpp", ".cc", ".h", ".hpp",
+    ".cs", ".go", ".rs", ".rb", ".kt", ".swift", ".md", ".txt", ".json",
     ".yaml", ".yml", ".toml", ".ps1", ".bat", ".html", ".css", ".sql",
     ".pdf", ".docx",
 }

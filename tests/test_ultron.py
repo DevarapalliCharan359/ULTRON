@@ -770,6 +770,51 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                 self.assertIn("def myAtoi", solved.reply)
                 mock_code_chat.assert_called_once()
 
+    def test_mission_iterations_1_to_5_intelligence_upgrades(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+
+            # Iter 1: C++ / Java RAG indexing
+            repo_dir = tmp_path / "polyglot"
+            repo_dir.mkdir()
+            (repo_dir / "math.cpp").write_text("long long modPow(long long a, long long b) { return a; }", encoding="utf-8")
+            (repo_dir / "Service.java").write_text("class Service { void handleHealth() {} }", encoding="utf-8")
+            idx = brain.butler.rag.index_directory(repo_dir, collection="poly")
+            self.assertGreaterEqual(idx["files_scanned"], 2)
+            self.assertTrue(any("modPow" in h["content"] for h in brain.butler.rag.query("modPow", collection="poly")))
+
+            # Iter 2: Episodic error recovery & offline traceback diagnosis
+            ep = brain.butler.memory.record_episode("ImportError", "No module named pydantic", "Install pydantic in .venv", ok=True)
+            self.assertTrue(ep)
+            self.assertTrue(any("pydantic" in e["resolution"] for e in brain.butler.memory.find_similar_episodes("pydantic missing")))
+            diag = brain.process("debug ModuleNotFoundError: No module named 'pydantic'")
+            self.assertIn("pip install pydantic", diag.reply)
+
+            # Iter 3: Compound %, discounts, and unit conversions
+            self.assertIn("130", brain.process("What is (25 * 4) + 15% of 200?").reply)
+            self.assertIn("120", brain.process("20% off 150").reply)
+            self.assertIn("6.21", brain.process("convert 10 km to miles").reply)
+            self.assertIn("212", brain.process("convert 100 c to f").reply)
+
+            # Iter 4: Contradiction guard, underspecified clarification, polite phrasing
+            contradict = brain.process("turn on dark mode and then turn off dark mode")
+            self.assertIn("Contradiction", contradict.reply)
+            self.assertIn("email address", brain.process("send email").reply.lower())
+            with patch("ultron.skills.audio_devices.get_system_volume", return_value={"ok": True, "volume_percent": 35, "message": "System Volume: 35%"}):
+                self.assertIn("%", brain.process("set volume").reply)
+            self.assertEqual(brain._route_offline_intent("could you please remind me in 15 mins to review PR")["action"], "add_reminder")
+
+            # Iter 5: Contextual device follow-up & planner network_status tool
+            with patch("ultron.skills.audio_devices.get_system_volume", return_value={"ok": True, "volume_percent": 40}):
+                brain.process("set volume to 40%")
+                louder = brain.process("make it louder")
+                self.assertIsNotNone(louder.pending_action)
+                self.assertIn("50%", louder.pending_action.title)
+
 
 if __name__ == "__main__":
     unittest.main()

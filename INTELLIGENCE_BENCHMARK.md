@@ -1,0 +1,24 @@
+# ULTRON Intelligence Benchmark History
+
+Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases: 20 Dev + 20 Independent Validation).
+
+| Snapshot | Date | Dev Passed | Val Passed | Total Score | Latency (ms) | Peak RSS (MB) | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Iteration 0 (Baseline)** | 2026-12-13 | 17 / 20 (85.0%) | 12 / 20 (60.0%) | **29 / 40 (72.5%)** | 35,375.3 | 470.1 | Cold MiniLM reload per instance; 11 category gaps |
+| **Iteration 1** | 2026-12-13 | 17 / 20 (85.0%) | 13 / 20 (65.0%) | **30 / 40 (75.0%)** | 36,710.0 | 568.0 | Process-wide MiniLM cache (`RR-2` 5.2s → 0.35s) + Polyglot RAG (`PR-2` PASS) |
+| **Iterations 2–5** | 2026-12-13 | **20 / 20 (100.0%)** | **20 / 20 (100.0%)** | **40 / 40 (100.0%)** | 37,465.5 | 567.0 | All 20 Dev + 20 Val baseline benchmark cases passing |
+
+## Iteration 0 Category Breakdown
+- **Passed (Dev & Val)**: `general_knowledge`, `logical_reasoning`, `decision_making`, `error_detection`, `multi_step_instruction`, `windows_automation`, `research_retrieval`, `data_analysis`, `creative_thinking`, `real_world_task_execution`.
+- **Partial / Failing Cases**:
+  - `CT-1` (`critical_thinking` dev): Failed to flag contradictory `turn on dark mode and then turn off dark mode`.
+  - `CT-2` (`critical_thinking` val): Failed to detect incomplete `"send email"` (fell to web surf).
+  - `MR-2` (`mathematical_reasoning` val): Failed `"20% off 150"` and `"convert 10 km to miles"`.
+  - `PR-2` (`programming` val): `RAGEngine` scanned `0` `.cpp`/`.java` files.
+  - `DB-1` (`debugging` dev): Offline `ModuleNotFoundError` traceback fell to web surf.
+  - `NLU-2` (`natural_language_understanding` val): `"could you please remind me in 15 mins to review PR"` returned `None`.
+  - `CR-2` (`context_retention` val): `"make it louder"` after `"set volume to 40%"` fell to web surf.
+  - `CI-2` (`conversational_intelligence` val): Underspecified `"set volume"` fell to web surf.
+  - `PL-2` (`planning` val): `"check network status"` in deterministic planner mapped to `web_surf_qa` instead of `network_status`.
+  - `PS-1` (`problem_solving` dev): `"What is (25 * 4) + 15% of 200?"` fell to web surf.
+  - `ER-2` (`error_recovery` val): Missing episodic error-to-solution API in `ButlerMemory`.

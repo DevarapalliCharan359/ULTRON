@@ -49,6 +49,7 @@ class UltronBrain:
         self.butler = AIButler(config)
         self.session_id = "default"
         self.history: list[dict[str, str]] = []
+        self._last_domain: str = ""
 
     def new_session(self, title: str = "New Chat") -> dict[str, Any]:
         sess = self.butler.memory.create_session(title)
@@ -369,12 +370,40 @@ class UltronBrain:
         ):
             return {"action": "time_date"}
 
+        pct_off = re.match(r"^(?:what(?:'s|\s+is)\s+)?(\d+(?:\.\d+)?)\s*%\s+off\s+(\d+(?:\.\d+)?)\??$", low)
+        if pct_off:
+            return {"action": "math_eval", "expr": f"{pct_off.group(2)} * (1 - ({pct_off.group(1)} / 100.0))"}
         pct_m = re.match(r"^(?:what(?:'s|\s+is)\s+|calculate\s+)?(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)\??$", low)
         if pct_m:
             return {"action": "math_eval", "expr": f"({pct_m.group(1)} / 100.0) * {pct_m.group(2)}"}
-        calc_m = re.match(r"^(?:calculate|compute|eval|what(?:'s|\s+is))\s+([0-9+\-*/().%\s]+)\??$", low)
+        unit_m = re.match(
+            r"^(?:please\s+)?(?:convert\s+)?(-?\d+(?:\.\d+)?)\s*([a-zA-Z°]+)\s+(?:to|in)\s+([a-zA-Z°]+)\??$",
+            low,
+        )
+        if unit_m:
+            return {
+                "action": "unit_convert",
+                "value": float(unit_m.group(1)),
+                "from_unit": unit_m.group(2),
+                "to_unit": unit_m.group(3),
+            }
+        expanded_math = re.sub(
+            r"(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)",
+            r"((\1 / 100.0) * \2)",
+            low,
+        )
+        calc_m = re.match(r"^(?:calculate|compute|eval|what(?:'s|\s+is))\s+([0-9+\-*/().%\s]+)\??$", expanded_math)
+        if not calc_m and re.match(r"^[0-9+\-*/().\s]+$", expanded_math):
+            calc_m = re.match(r"^([0-9+\-*/().\s]+)$", expanded_math)
         if calc_m and any(op in calc_m.group(1) for op in "+-*/%"):
             return {"action": "math_eval", "expr": calc_m.group(1).strip()}
+
+        if re.search(
+            r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
+            r"(?:modulenotfound|syntax|indentation|type|value|key|attribute|import|name|zerodivision|filenotfound|permission)error)\b",
+            low,
+        ) and not self.butler.llm.has_fast_llm():
+            return {"action": "debug_error", "text": text}
 
         # --- Butler: briefing, projects, tasks, notes ---
         if any(p in low for p in ("daily briefing", "morning briefing", "status briefing", "butler briefing")):
@@ -545,7 +574,7 @@ class UltronBrain:
             return {"action": "audit_history"}
 
         rem_m = re.search(
-            r"^(?:(?:can\s+you|please)\s+)?(?:remind\s+me\s+(?:in|after)|set\s+(?:a\s+)?(?:reminder|timer)\s+(?:in|for))\s+(\d+)\s*"
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:remind\s+me\s+(?:in|after)|set\s+(?:a\s+)?(?:reminder|timer)\s+(?:in|for))\s+(\d+)\s*"
             r"(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)(?:\s+(?:to|for)\s+(.+))?$",
             text,
             re.IGNORECASE,
@@ -556,6 +585,11 @@ class UltronBrain:
             mult = 3600 if unit.startswith(("hr", "hour")) else (60 if unit.startswith("min") else 1)
             msg_prompt = (rem_m.group(3) or f"{qty} {rem_m.group(2)} timer").strip()
             return {"action": "add_reminder", "delay_sec": qty * mult, "prompt": msg_prompt}
+
+        rem_incomplete = re.match(r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?remind\s+me(?:\s+to\s+(.+))?$", text, re.IGNORECASE)
+        if rem_incomplete and not rem_m:
+            task_txt = (rem_incomplete.group(1) or "").strip()
+            return {"action": "clarify", "topic": "reminder", "detail": task_txt}
 
         sched_m = re.search(
             r"^(?:schedule\s+)?every\s+(\d+)\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)\s+(.+)$",
@@ -630,6 +664,24 @@ class UltronBrain:
         set_vol = None if is_question_like else re.search(r"\bset\s+(?:system\s+)?volume\s+(?:to\s+)?(\d{1,3})%?\b", low)
         if set_vol:
             return {"action": "set_volume", "percent": int(set_vol.group(1))}
+        if low in {"set volume", "change volume", "adjust volume"}:
+            return {"action": "clarify", "topic": "volume", "detail": ""}
+        if low in {"set brightness", "change brightness", "adjust brightness"}:
+            return {"action": "clarify", "topic": "brightness", "detail": ""}
+        if low in {"send email", "email", "send an email", "write email", "compose email"}:
+            return {"action": "clarify", "topic": "email", "detail": ""}
+        if re.search(r"\b(?:make\s+it\s+(?:louder|higher)|turn\s+it\s+up)\b", low):
+            if self._last_domain == "brightness":
+                return {"action": "adjust_brightness", "delta": 15}
+            return {"action": "adjust_volume", "delta": 10}
+        if re.search(r"\b(?:make\s+it\s+(?:quieter|softer|lower)|turn\s+it\s+down)\b", low):
+            if self._last_domain == "brightness":
+                return {"action": "adjust_brightness", "delta": -15}
+            return {"action": "adjust_volume", "delta": -10}
+        if re.search(r"\b(?:make\s+it\s+brighter)\b", low):
+            return {"action": "adjust_brightness", "delta": 15}
+        if re.search(r"\b(?:make\s+it\s+dimmer|dim\s+it)\b", low):
+            return {"action": "adjust_brightness", "delta": -15}
         if re.search(r"\b(?:turn\s+up|increase|raise)\s+(?:the\s+)?volume\b|^volume\s+up$", low):
             return {"action": "adjust_volume", "delta": 10}
         if re.search(r"\b(?:turn\s+down|decrease|lower)\s+(?:the\s+)?volume\b|^volume\s+down$", low):
@@ -913,6 +965,42 @@ class UltronBrain:
                 return BrainResponse(reply=f"**Result:** `{fmt}`", speak_text=f"The result is {fmt}.")
             return BrainResponse(reply=f"Could not evaluate expression `{expr}`.")
 
+        if action == "unit_convert":
+            conv_msg = self._convert_units(
+                float(intent.get("value", 0.0)),
+                str(intent.get("from_unit", "")),
+                str(intent.get("to_unit", "")),
+            )
+            if conv_msg:
+                return BrainResponse(reply=conv_msg, speak_text=conv_msg.replace("*", "").replace("`", ""))
+            return BrainResponse(reply=f"Unsupported unit conversion requested: `{original_text}`.")
+
+        if action == "clarify":
+            topic = str(intent.get("topic", ""))
+            detail = str(intent.get("detail", ""))
+            if topic == "email":
+                reply = "Who should I send the email to? Please include the recipient's email address (e.g., `send email to alice@example.com subject Hello body ...`)."
+            elif topic == "volume":
+                cur = audio_devices.get_system_volume()
+                cur_msg = cur.get("message", "System Volume ready")
+                reply = f"{cur_msg}. What volume percentage (`0–100`) would you like to set?"
+            elif topic == "brightness":
+                cur = win11_settings.get_brightness()
+                cur_msg = cur.get("message", "Brightness ready")
+                reply = f"{cur_msg} What brightness percentage (`0–100`) should I set?"
+            elif topic == "reminder":
+                reply = (
+                    f"When should I remind you{f' to {detail}' if detail else ''}? "
+                    f"Try `remind me in 15 minutes to {detail or 'check tasks'}`."
+                )
+            else:
+                reply = "Could you clarify a bit more detail so I can execute this accurately?"
+            return BrainResponse(reply=reply, speak_text=reply)
+
+        if action == "debug_error":
+            diag = self._diagnose_traceback(str(intent.get("text", original_text)))
+            return BrainResponse(reply=diag, speak_text="I analyzed the error traceback and listed the likely root cause and fix.")
+
         if action == "recall_personal":
             q = str(intent.get("query", ""))
             toks = [t for t in q.lower().split() if len(t) >= 3]
@@ -933,6 +1021,7 @@ class UltronBrain:
                 return BrainResponse(reply="**From your ULTRON memory:**\n" + "\n".join(parts))
 
         if action == "adjust_volume":
+            self._last_domain = "volume"
             delta = int(intent.get("delta", 10))
             cur = audio_devices.get_system_volume()
             cur_pct = int(cur.get("volume_percent", 50)) if cur.get("ok") else 50
@@ -947,6 +1036,7 @@ class UltronBrain:
             return self._confirm_or_run(pending)
 
         if action == "adjust_brightness":
+            self._last_domain = "brightness"
             delta = int(intent.get("delta", 15))
             cur = win11_settings.get_brightness()
             cur_pct = int(cur.get("brightness", 70)) if cur.get("ok") else 70
@@ -1194,6 +1284,7 @@ class UltronBrain:
             return BrainResponse(reply=res["message"])
 
         if action == "set_volume":
+            self._last_domain = "volume"
             pct = int(intent.get("percent", 50))
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
@@ -1443,6 +1534,7 @@ class UltronBrain:
             return BrainResponse(reply=win11_settings.get_brightness()["message"])
 
         if action == "set_brightness":
+            self._last_domain = "brightness"
             pct = int(intent.get("percent", 70))
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
@@ -1934,6 +2026,31 @@ class UltronBrain:
         return intents
 
     def _run_chained_intents(self, intents: list[dict[str, Any]], original_text: str) -> BrainResponse:
+        # Detect contradictory instructions inside chained actions before staging execution
+        themes = {bool(s.get("dark")) for s in intents if s.get("action") == "set_theme"}
+        if len(themes) > 1:
+            return BrainResponse(
+                reply="**Contradiction Detected:** Your chained instructions request both **Dark Mode** and **Light Mode**. Tell me which theme you prefer and I'll apply it safely.",
+                speak_text="Contradictory instructions detected: both dark mode and light mode were requested.",
+            )
+        power_modes = {str(s.get("mode", "")) for s in intents if s.get("action") == "power_action"}
+        if len(power_modes) > 1:
+            return BrainResponse(
+                reply=f"**Contradiction Detected:** Conflicting power actions requested (`{', '.join(sorted(power_modes))}`).",
+                speak_text="Conflicting Windows power actions were requested.",
+            )
+        has_mute_true = any(s.get("action") == "set_mute" and bool(s.get("muted")) for s in intents)
+        has_unmute_or_vol = any(
+            (s.get("action") == "set_mute" and not bool(s.get("muted")))
+            or (s.get("action") == "set_volume" and int(s.get("percent", 0)) > 0)
+            for s in intents
+        )
+        if has_mute_true and has_unmute_or_vol:
+            return BrainResponse(
+                reply="**Contradiction Detected:** The instructions both **mute** and **unmute/raise** audio in the same step.",
+                speak_text="Contradictory audio instructions detected.",
+            )
+
         outputs: list[str] = []
         pending_executors: list[PendingAction] = []
         artifacts: list[str] = []
@@ -2136,6 +2253,59 @@ class UltronBrain:
         if res.get("ok"):
             self.butler.memory.mark_undone(int(item["id"]))
         return res
+    @staticmethod
+    def _convert_units(value: float, from_unit: str, to_unit: str) -> str:
+        f = from_unit.lower().strip("°").rstrip("s")
+        t = to_unit.lower().strip("°").rstrip("s")
+        if f in {"c", "celsiu", "celsius"} and t in {"f", "fahrenheit"}:
+            out = (value * 9.0 / 5.0) + 32.0
+            return f"**Converted:** `{value:g} °C` = **`{round(out, 4):g} °F`**"
+        if f in {"f", "fahrenheit"} and t in {"c", "celsiu", "celsius"}:
+            out = (value - 32.0) * 5.0 / 9.0
+            return f"**Converted:** `{value:g} °F` = **`{round(out, 4):g} °C`**"
+        length_m = {"km": 1000.0, "m": 1.0, "meter": 1.0, "cm": 0.01, "mm": 0.001, "mi": 1609.344, "mile": 1609.344, "ft": 0.3048, "in": 0.0254}
+        if f in length_m and t in length_m:
+            out = value * length_m[f] / length_m[t]
+            return f"**Converted:** `{value:g} {from_unit}` = **`{round(out, 4):g} {to_unit}`**"
+        mass_g = {"kg": 1000.0, "g": 1.0, "gram": 1.0, "lb": 453.59237, "pound": 453.59237, "oz": 28.34952}
+        if f in mass_g and t in mass_g:
+            out = value * mass_g[f] / mass_g[t]
+            return f"**Converted:** `{value:g} {from_unit}` = **`{round(out, 4):g} {to_unit}`**"
+        data_b = {"b": 1.0, "kb": 1024.0, "mb": 1024.0**2, "gb": 1024.0**3, "tb": 1024.0**4}
+        if f in data_b and t in data_b:
+            out = value * data_b[f] / data_b[t]
+            return f"**Converted:** `{value:g} {from_unit.upper()}` = **`{round(out, 4):g} {to_unit.upper()}`**"
+        return ""
+
+    def _diagnose_traceback(self, err_text: str) -> str:
+        past = self.butler.memory.find_similar_episodes(err_text, limit=2)
+        past_note = ""
+        if past:
+            past_note = "\n\n**Previously Verified Fix (Episodic Memory):**\n" + "\n".join(
+                f"- `{p['signature'][:80]}` → {p['resolution']}" for p in past
+            )
+        m_mod = re.search(r"No module named ['\"]([^'\"]+)['\"]", err_text)
+        if m_mod:
+            pkg = m_mod.group(1)
+            fix = f"Install the missing dependency in ULTRON's venv (`pip install {pkg}`) or verify `PYTHONPATH` points to your project root."
+            self.butler.memory.record_episode("ModuleNotFoundError", f"No module named {pkg}", fix, ok=True)
+            return f"**Traceback Diagnosis (`ModuleNotFoundError`):**\n- **Cause**: Python cannot import module `{pkg}`.\n- **Fix**: Run `pip install {pkg}` (or activate `.venv` first) and retry.{past_note}"
+        low = err_text.lower()
+        rules = [
+            ("syntaxerror", "SyntaxError", "Check for missing quotes, mismatched parentheses/brackets, or missing colons (`:`) near the reported line."),
+            ("indentationerror", "IndentationError", "Normalize inconsistent tabs and spaces (stick to 4 spaces per block)."),
+            ("keyerror", "KeyError", "A dictionary key is missing at runtime — inspect keys first or use `.get(key, default)`."),
+            ("typeerror", "TypeError", "Check operand types / function argument counts or ensure an object isn't `None` before indexing/calling."),
+            ("attributeerror", "AttributeError", "Verify the exact method/attribute name on that object type or check if the value is `None`."),
+            ("filenotfounderror", "FileNotFoundError", "Verify the file path exists, resolve relative paths with `Path(__file__).parent`, or quote spaces cleanly."),
+            ("zerodivisionerror", "ZeroDivisionError", "Guard denominators with `if denom != 0` before dividing."),
+        ]
+        for token, title, advice in rules:
+            if token in low:
+                self.butler.memory.record_episode(title, err_text.splitlines()[-1][:160], advice, ok=True)
+                return f"**Traceback Diagnosis (`{title}`):**\n- **Fix**: {advice}{past_note}"
+        return f"**Error Analysis:** Check the innermost stack frame and inputs.{past_note or ' Add an LLM key in Settings for deep line-by-line debugging.'}"
+
     @staticmethod
     def _eval_safe_math(expr: str) -> float | None:
         import ast

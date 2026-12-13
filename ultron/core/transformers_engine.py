@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import threading
 from pathlib import Path
 from typing import Any
 
 from ultron.config import AIConfig
+
+_CACHE_LOCK = threading.Lock()
+_EMBED_CACHE: dict[str, tuple[Any, Any]] = {}
 
 
 def is_transformers_available() -> bool:
@@ -111,10 +115,13 @@ class TransformersEngine:
         from transformers import AutoModel, AutoTokenizer  # type: ignore
 
         target_model = model_name.strip() or self.config.transformers_embed_model
-        if self._embed_mod is None or self._embed_model_name != target_model:
-            self._embed_tok = AutoTokenizer.from_pretrained(target_model)
-            self._embed_mod = AutoModel.from_pretrained(target_model)
-            self._embed_mod.eval()
+        with _CACHE_LOCK:
+            if target_model not in _EMBED_CACHE:
+                tok = AutoTokenizer.from_pretrained(target_model)
+                mod = AutoModel.from_pretrained(target_model)
+                mod.eval()
+                _EMBED_CACHE[target_model] = (tok, mod)
+            self._embed_tok, self._embed_mod = _EMBED_CACHE[target_model]
             self._embed_model_name = target_model
 
         encoded = self._embed_tok(

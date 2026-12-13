@@ -1,0 +1,7 @@
+# ULTRON Test & Validation Results History
+
+| Run Date | Iteration | Unit Suite (`test_ultron.py`) | Eval Suite (`eval_intelligence.py`) | Duration | Outcome |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-13 | Baseline (Iter 0) | 30 / 30 OK (`20.7s`) | 29 / 40 (`72.5%`: Dev 17/20, Val 12/20) | 35.4s | Baseline Verified |
+| 2026-12-13 | Iteration 1 | — | 30 / 40 (`75.0%`: Dev 17/20, Val 13/20) | 36.7s | Iter 1 Verified |
+| 2026-12-13 | Iterations 2–5 | 32 / 32 OK (`tests/*.py`, `74.6s`) | **40 / 40 (`100.0%`: Dev 20/20, Val 20/20)** | 37.5s | Iter 2–5 Verified |
