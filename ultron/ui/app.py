@@ -176,6 +176,17 @@ def _render_markdown_html(text: str) -> str:
     safe = re.sub(r"\*\*([^\*\n]+)\*\*", r'<b style="color:#f8fafc;">\1</b>', safe)
     safe = re.sub(r"(?<!\*)\*([^\*\n]+)\*(?!\*)", r'<i style="color:#94a3b8;">\1</i>', safe)
     safe = re.sub(r"(?m)^(\s*)[-*]\s+", r'\1<span style="color:#38bdf8;">•</span> ', safe)
+
+    md_links: list[str] = []
+
+    def _stash_md_link(m: re.Match[str]) -> str:
+        lbl, href = m.group(1), m.group(2)
+        tag = f'<a href="{href}" style="color:#38bdf8;">{lbl}</a>'
+        tok = f"@@ULTRON_LINK_{len(md_links)}@@"
+        md_links.append(tag)
+        return tok
+
+    safe = re.sub(r"\[([^\]\n]+)\]\((https?://[^\s<>\")]+)\)", _stash_md_link, safe)
     safe = re.sub(
         r"(https?://[^\s<\"']+)",
         lambda m: (
@@ -185,6 +196,8 @@ def _render_markdown_html(text: str) -> str:
         ),
         safe,
     )
+    for idx, link_html in enumerate(md_links):
+        safe = safe.replace(f"@@ULTRON_LINK_{idx}@@", link_html)
     safe = safe.replace("\n", "<br>")
     for idx, block_html in enumerate(code_blocks):
         safe = safe.replace(f"@@ULTRON_CODE_{idx}@@", block_html)
@@ -1191,8 +1204,9 @@ class UltronWindow(QMainWindow):
         try:
             cpu = psutil.cpu_percent(interval=None)
             ram = psutil.virtual_memory().percent
-            disk_gb = round(psutil.disk_usage("C:\\").free / (1024**3), 1)
-            self.telemetry_pill.setText(f"CPU {cpu:.0f}% • RAM {ram:.0f}% • C: {disk_gb}GB")
+            sys_drive = (os.environ.get("SystemDrive", "C:") + "\\") if os.name == "nt" else "/"
+            disk_gb = round(psutil.disk_usage(sys_drive).free / (1024**3), 1)
+            self.telemetry_pill.setText(f"CPU {cpu:.0f}% • RAM {ram:.0f}% • Disk: {disk_gb}GB")
         except Exception:
             pass
 

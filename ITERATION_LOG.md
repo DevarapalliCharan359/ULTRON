@@ -249,3 +249,27 @@
 ## Next Planned Iterations (71+)
 - **Iterations 71–85**: Harden `audio_devices.py` (COM state parsing, WAV validation), audit `ui/app.py` (XSS/HTML escaping in chat bubbles, thread error handling, responsive UI state), `edge_browser.py` & `system_updater.py`, add reproducible offline coding/math dataset evaluators (`HumanEval`/AST + `GSM8K`-style pipelines), and expand benchmark to **180 V8 cases**.
 
+## Iterations 71–72 — UI/Audio/Edge/LLM Audit & 180-Case V8 Baseline
+- **Objective**: Audit `ui/app.py`, `audio_devices.py`, `edge_browser.py`, `llm_providers.py`, `safety.py`, and `agent_builder.py`; expand `eval_intelligence.py` to 180 V8 cases.
+- **Pre-Fix V8 Baseline**: **165 / 180 (91.7%)** (Dev `79/88`, Val `86/92`, `123,161.2 ms`, RSS `584.6 MB`), exposing real gaps in Markdown links (`CI-8`), audio `NaN`/WAV crashes (`ED-9`, `ER-11`), Edge port/history (`WA-9`), LLM null content & Gemini key query params (`CT-8`), AST security (`PR-12`), geometric vs degenerate cubic sequences (`LR-11` where `2, 6, 18, 54` yielded `130` instead of `162`), geometry/rate math (`PS-10`, `MR-14`, `GK-7`), network tracebacks (`DB-11`), and polite stat prefixes (`NLU-9`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 73–80 — UI, Audio, Edge, LLMRouter, Safety, AST Security & Sequence/Math Fixes
+- **Objective**: Resolve all surfaced V8 bugs and strengthen AST security & discrete math accuracy.
+- **Changes**:
+  - `ui/app.py`: Fixed `[Label](url)` rendering in `_render_markdown_html` and dynamic drive telemetry.
+  - `audio_devices.py`: Guarded `get_system_volume` against `NaN`, `play_wav_to_device` against corrupt WAV headers, and `record_wav_from_device` against `0s` / invalid sample rates.
+  - `edge_browser.py`: Enforced CDP port bounds (`1..65535`) and `User Data\Default\History` fallback.
+  - `llm_providers.py`: Enforced `http`/`https` base URL checks, moved Gemini API key from query `params` to `x-goog-api-key` header, and guarded null OpenAI/Claude/Gemini content.
+  - `safety.py` & `agent_builder.py`: Stripped quotes in `check_command_safety`, flagged PowerShell `-EncodedCommand` as `CONFIRM`, and added `eval`/`exec`/`shell=True`/swallowed-`pass` AST checks.
+  - `brain.py`: Fixed geometric vs cubic precedence & degree-3 sample count (`len(d3) >= 2`) in `_extrapolate_sequence()`, added `stdev`/`variance`/`min`/`max`/`range`/`product`, hypotenuse/Euclidean distance, modulo/speed, leap-year logic, and connection/TLS error diagnostics.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 81–85 — V8 Unit Tests, Full 180-Case Verification & Tracking Sync
+- **Objective**: Add regression unit tests (`tests/test_ultron.py`), verify full V8 benchmark + regression suite, update tracking docs, and save local Git checkpoint.
+- **Verification**: `eval_intelligence.py`: **180 / 180 (100.0%)** Dev `88/88` + Val `92/92` (`112,592.2 ms`, RSS `576.2 MB`, **10.6s faster** than V8 baseline); `unittest`: **35 / 35 OK** (`125.180s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (86+)
+- **Iterations 86–100**: Audit `system_updater.py` (winget flag injection & empty query rejection), `mcp_client.py` (`result: None` TypeErrors & JSON-RPC error checks), `transformers_engine.py` (empty `embed_texts([])` guard), `rag.py` (DOCX safety / query edge cases), and `web_agent.py` (query & download hardening); integrate standalone offline GSM8K-pattern & HumanEval-pattern validation suite (`eval_datasets.py`), and expand `eval_intelligence.py` to the **200-Case V9 Milestone**.
+

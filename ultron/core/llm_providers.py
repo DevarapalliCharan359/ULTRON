@@ -257,7 +257,13 @@ class LLMRouter:
             text = "\n".join(
                 b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
             ).strip()
-            return LLMResult(ok=bool(text), provider="claude", model=self.config.claude_model, text=text)
+            return LLMResult(
+                ok=bool(text),
+                provider="claude",
+                model=self.config.claude_model,
+                text=text,
+                error="" if text else "Empty response content from Claude.",
+            )
         except Exception as exc:
             return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error=str(exc))
 
@@ -302,12 +308,12 @@ class LLMRouter:
                     continue
                 return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
 
-            # Direct HTTPS REST fallback (works with requests only)
+            # Direct HTTPS REST fallback (passes key via header rather than URL query string)
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
             try:
                 resp = requests.post(
                     url,
-                    params={"key": api_key},
+                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                     json={
                         "contents": [{"parts": [{"text": combined}]}],
                         "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
@@ -322,15 +328,29 @@ class LLMRouter:
                 data = resp.json()
                 candidates = data.get("candidates", [])
                 if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    txt = "\n".join(p.get("text", "") for p in parts).strip()
-                    return LLMResult(ok=bool(txt), provider="gemini", model=candidate_model, text=txt)
+                    parts = (candidates[0].get("content") or {}).get("parts") or []
+                    txt = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
+                    return LLMResult(
+                        ok=bool(txt),
+                        provider="gemini",
+                        model=candidate_model,
+                        text=txt,
+                        error="" if txt else "Empty response text from Gemini.",
+                    )
                 last_err = "No candidates returned."
             except Exception as exc:
                 last_err = str(exc)
                 return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
 
         return LLMResult(ok=False, provider="gemini", model=model, error=last_err or "Gemini request failed.")
+
+    @staticmethod
+    def _validate_http_base(url: str) -> str | None:
+        cleaned = url.strip().rstrip("/")
+        parsed = urllib.parse.urlparse(cleaned)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+            return None
+        return cleaned
 
     def _call_openai(
         self,
@@ -340,7 +360,9 @@ class LLMRouter:
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
-        base = self.config.openai_base_url.rstrip("/")
+        base = self._validate_http_base(self.config.openai_base_url)
+        if not base:
+            return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error="Invalid OpenAI base URL scheme (requires http:// or https://).")
         url = f"{base}/chat/completions"
         msg_list = [{"role": "system", "content": system_prompt}] if system_prompt else []
         msg_list.extend(messages or [{"role": "user", "content": prompt}])
@@ -362,8 +384,16 @@ class LLMRouter:
             if not resp.ok:
                 return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error=f"HTTP {resp.status_code}: {resp.text[:300]}")
             data = resp.json()
-            txt = data["choices"][0]["message"]["content"].strip()
-            return LLMResult(ok=bool(txt), provider="openai", model=self.config.openai_model, text=txt)
+            choices = data.get("choices") or []
+            msg_obj = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
+            txt = str(msg_obj.get("content") or "").strip()
+            return LLMResult(
+                ok=bool(txt),
+                provider="openai",
+                model=self.config.openai_model,
+                text=txt,
+                error="" if txt else "Empty response content from OpenAI.",
+            )
         except Exception as exc:
             return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error=str(exc))
 
@@ -374,7 +404,9 @@ class LLMRouter:
         temperature: float,
         messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
-        base = self.config.ollama_url.rstrip("/")
+        base = self._validate_http_base(self.config.ollama_url)
+        if not base:
+            return LLMResult(ok=False, provider="ollama", model=self.config.ollama_model, error="Invalid Ollama URL scheme (requires http:// or https://).")
         body_prompt = (
             "\n".join(f"{m.get('role', 'user').title()}: {m.get('content', '')}" for m in messages)
             if messages
@@ -392,8 +424,14 @@ class LLMRouter:
                 timeout=8,
             )
             if resp.ok:
-                txt = str(resp.json().get("response", "")).strip()
-                return LLMResult(ok=bool(txt), provider="ollama", model=self.config.ollama_model, text=txt)
+                txt = str(resp.json().get("response") or "").strip()
+                return LLMResult(
+                    ok=bool(txt),
+                    provider="ollama",
+                    model=self.config.ollama_model,
+                    text=txt,
+                    error="" if txt else "Empty response text from Ollama.",
+                )
             return LLMResult(ok=False, provider="ollama", model=self.config.ollama_model, error=f"HTTP {resp.status_code}")
         except Exception as exc:
             return LLMResult(ok=False, provider="ollama", model=self.config.ollama_model, error=str(exc))

@@ -279,8 +279,17 @@ class AgentBuilder:
                         issues.append(
                             f"Mutable default argument in function `{node.name}` at line {node.lineno}; use `None` instead."
                         )
-            elif isinstance(node, ast.ExceptHandler) and node.type is None:
-                issues.append(f"Bare `except:` clause at line {node.lineno}; catch specific exceptions.")
+            elif isinstance(node, ast.ExceptHandler):
+                if node.type is None:
+                    issues.append(f"Bare `except:` clause at line {node.lineno}; catch specific exceptions.")
+                if len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                    issues.append(f"Swallowed exception (`pass` inside except) at line {node.lineno}; log or handle explicitly.")
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
+                    issues.append(f"Security risk: dynamic `{node.func.id}()` call at line {node.lineno}; avoid arbitrary code execution.")
+                for kw in node.keywords:
+                    if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                        issues.append(f"Security risk: `shell=True` subprocess call at line {node.lineno}; pass an argument list instead.")
         return issues
 
     @staticmethod

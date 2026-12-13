@@ -459,15 +459,50 @@ class UltronBrain:
         if re.search(r"\b(?:summarize|summary\s+of)\s+(?:our\s+|this\s+)?(?:conversation|chat|session)\b", low):
             return {"action": "summarize_conversation"}
 
-        # Statistical list math, factorial, primality, and rate * duration word math
+        # Statistical list math, factorial, primality, leap years, geometry, and rate word math
         stat_m = re.match(
-            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?(average|mean|sum|median)\s+of\s+([0-9.,\s-]+)\??$",
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+|compute\s+)?(average|mean|sum|median|standard\s+deviation|stdev|std|variance|range|min|minimum|max|maximum|product)\s+of\s+([0-9.,\s-]+)\??$",
             low,
         )
         if stat_m:
             nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", stat_m.group(2))]
             if nums:
                 return {"action": "stat_eval", "op": stat_m.group(1), "nums": nums}
+        hypot_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?hypotenuse\s+of\s+(?:a\s+)?(?:right\s+triangle\s+)?(?:with\s+)?sides?\s+(\d+(?:\.\d+)?)\s*(?:and|,)\s*(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if hypot_m:
+            a_s, b_s = hypot_m.group(1), hypot_m.group(2)
+            return {"action": "math_eval", "expr": f"sqrt(({a_s})**2 + ({b_s})**2)"}
+        dist_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?distance\s+between\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)\s+and\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)\??$",
+            low,
+        )
+        if dist_m:
+            x1, y1, x2, y2 = dist_m.group(1), dist_m.group(2), dist_m.group(3), dist_m.group(4)
+            return {"action": "math_eval", "expr": f"sqrt((({x2}) - ({x1}))**2 + (({y2}) - ({y1}))**2)"}
+        mod_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?remainder\s+(?:of|when)\s+(\d+)\s+(?:is\s+)?divided\s+by\s+(\d+)\??$",
+            low,
+        )
+        if mod_m and int(mod_m.group(2)) != 0:
+            return {"action": "math_eval", "expr": f"{mod_m.group(1)} % {mod_m.group(2)}"}
+        speed_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?(?:average\s+)?speed\s+(?:for\s+|if\s+distance\s+is\s+)?(\d+(?:\.\d+)?)\s*([a-z]+)\s+in\s+(\d+(?:\.\d+)?)\s*([a-z]+)\??$",
+            low,
+        )
+        if speed_m and float(speed_m.group(3)) > 0:
+            return {
+                "action": "speed_eval",
+                "distance": float(speed_m.group(1)),
+                "d_unit": speed_m.group(2),
+                "time": float(speed_m.group(3)),
+                "t_unit": speed_m.group(4),
+            }
+        leap_m = re.match(r"^is\s+(\d{1,5})\s+(?:a\s+)?leap\s+year\??$", low)
+        if leap_m:
+            return {"action": "leap_year_check", "year": int(leap_m.group(1))}
         fact_m = re.match(r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?factorial\s+of\s+(\d{1,3})\??$", low)
         if fact_m:
             n_val = int(fact_m.group(1))
@@ -617,7 +652,7 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode)error|"
+            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|connectionrefused|timeout|ssl|os|brokenpipe)error|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b)",
             low,
@@ -1301,20 +1336,54 @@ class UltronBrain:
             )
 
         if action == "stat_eval":
-            op = str(intent.get("op", "sum"))
+            import math
+
+            op = str(intent.get("op", "sum")).strip()
             nums = [float(x) for x in intent.get("nums", [])]
             if not nums:
                 return BrainResponse(reply="Provide numbers to calculate.")
-            if op in {"average", "mean"}:
+            norm_op = op.replace("  ", " ")
+            if norm_op in {"average", "mean"}:
                 val = sum(nums) / len(nums)
-            elif op == "median":
+            elif norm_op == "median":
                 s_nums = sorted(nums)
                 mid = len(s_nums) // 2
                 val = s_nums[mid] if len(s_nums) % 2 == 1 else (s_nums[mid - 1] + s_nums[mid]) / 2.0
+            elif norm_op in {"standard deviation", "stdev", "std", "variance"}:
+                mu = sum(nums) / len(nums)
+                var = sum((x - mu) ** 2 for x in nums) / len(nums)
+                val = var if norm_op == "variance" else math.sqrt(var)
+            elif norm_op in {"min", "minimum"}:
+                val = min(nums)
+            elif norm_op in {"max", "maximum"}:
+                val = max(nums)
+            elif norm_op == "range":
+                val = max(nums) - min(nums)
+            elif norm_op == "product":
+                val = math.prod(nums)
             else:
                 val = sum(nums)
-            fmt = int(val) if val.is_integer() else round(val, 6)
+            fmt = int(val) if float(val).is_integer() else round(val, 6)
             return BrainResponse(reply=f"**{op.title()} Result:** `{fmt}`", speak_text=f"The {op} is {fmt}.")
+
+        if action == "speed_eval":
+            dist = float(intent.get("distance", 0.0))
+            tm = float(intent.get("time", 1.0))
+            spd = dist / tm if tm > 0 else 0.0
+            fmt = int(spd) if spd.is_integer() else round(spd, 4)
+            du, tu = str(intent.get("d_unit", "units")), str(intent.get("t_unit", "time")).rstrip("s")
+            return BrainResponse(
+                reply=f"**Average Speed:** `{fmt} {du}/{tu}`",
+                speak_text=f"The average speed is {fmt} {du} per {tu}.",
+            )
+
+        if action == "leap_year_check":
+            y = int(intent.get("year", 0))
+            is_leap = (y % 4 == 0 and y % 100 != 0) or (y % 400 == 0)
+            if is_leap:
+                return BrainResponse(reply=f"**Yes** — `{y}` is a leap year.", speak_text=f"Yes, {y} is a leap year.")
+            reason = "divisible by 100 but not 400" if (y % 100 == 0 and y % 400 != 0) else "not divisible by 4"
+            return BrainResponse(reply=f"**No** — `{y}` is not a leap year ({reason}).", speak_text=f"No, {y} is not a leap year.")
 
         if action == "factorial_eval":
             import math
@@ -2905,6 +2974,10 @@ class UltronBrain:
             ("ts2339", "TypeScript TS2339", "Property does not exist on type — add the field to the `interface`/`type` declaration or narrow the type."),
             ("ts2322", "TypeScript TS2322", "Type mismatch assignment — ensure the assigned value matches the declared interface/union type."),
             ("enoent", "ENOENT File Error", "Target path does not exist — verify working directory and path existence before filesystem I/O."),
+            ("connectionrefusederror", "ConnectionRefusedError", "Target service/port refused the connection — verify the daemon is running, listening on that host/port, and unblocked by firewall."),
+            ("timeouterror", "TimeoutError", "Operation exceeded time limit — check network reachability, increase socket/HTTP timeout, or retry with backoff."),
+            ("sslerror", "SSLError", "TLS handshake/certificate failure — verify system CA bundle (`certifi`), HTTPS URL hostname, and system clock accuracy."),
+            ("brokenpipeerror", "BrokenPipeError", "Peer closed the socket/pipe early — handle disconnect cleanly or stop writing once EOF occurs."),
         ]
         for token, title, advice in rules:
             if token in low:
@@ -2932,7 +3005,7 @@ class UltronBrain:
 
     @staticmethod
     def _extrapolate_sequence(nums: list[float]) -> str:
-        """Extrapolate the next term of an arithmetic, geometric, quadratic, or cubic progression."""
+        """Extrapolate the next term of an arithmetic, quadratic, geometric, or cubic progression."""
         if len(nums) < 3:
             return "Provide at least 3 terms to identify the sequence pattern."
         d1 = [nums[i + 1] - nums[i] for i in range(len(nums) - 1)]
@@ -2940,24 +3013,25 @@ class UltronBrain:
             nxt = nums[-1] + d1[0]
             fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
             return f"**Arithmetic Sequence** (step `{d1[0]:g}`): Next term is **`{fmt}`**."
-        if len(d1) >= 2:
+        if len(d1) >= 3:
             d2 = [d1[i + 1] - d1[i] for i in range(len(d1) - 1)]
             if all(abs(x - d2[0]) < 1e-9 for x in d2):
                 nxt = nums[-1] + d1[-1] + d2[0]
                 fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
                 return f"**Quadratic Sequence** (2nd diff `{d2[0]:g}`): Next term is **`{fmt}`**."
-            if len(d2) >= 2:
-                d3 = [d2[i + 1] - d2[i] for i in range(len(d2) - 1)]
-                if all(abs(x - d3[0]) < 1e-9 for x in d3):
-                    nxt = nums[-1] + d1[-1] + d2[-1] + d3[0]
-                    fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
-                    return f"**Cubic Sequence** (3rd diff `{d3[0]:g}`): Next term is **`{fmt}`**."
         if all(abs(x) > 1e-9 for x in nums[:-1]):
             ratios = [nums[i + 1] / nums[i] for i in range(len(nums) - 1)]
             if all(abs(r - ratios[0]) < 1e-9 for r in ratios):
                 nxt = nums[-1] * ratios[0]
                 fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
                 return f"**Geometric Sequence** (ratio `{ratios[0]:g}`): Next term is **`{fmt}`**."
+        if len(d1) >= 4:
+            d2 = [d1[i + 1] - d1[i] for i in range(len(d1) - 1)]
+            d3 = [d2[i + 1] - d2[i] for i in range(len(d2) - 1)]
+            if len(d3) >= 2 and all(abs(x - d3[0]) < 1e-9 for x in d3):
+                nxt = nums[-1] + d1[-1] + d2[-1] + d3[0]
+                fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
+                return f"**Cubic Sequence** (3rd diff `{d3[0]:g}`): Next term is **`{fmt}`**."
         return "Could not identify a constant polynomial or geometric pattern in that sequence."
 
     @staticmethod

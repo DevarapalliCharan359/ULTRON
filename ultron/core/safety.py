@@ -44,11 +44,15 @@ class PendingAction:
 
 
 def check_command_safety(text: str) -> RiskLevel:
-    """Return BLOCKED if a raw command string matches destructive system patterns."""
+    """Return BLOCKED for destructive commands and CONFIRM for obfuscated encoded shells."""
     lowered = text.lower()
-    for pattern in BLOCKED_PATTERNS:
-        if re.search(pattern, lowered):
-            return RiskLevel.BLOCKED
+    unquoted = lowered.replace("'", "").replace('"', "")
+    for candidate in (lowered, unquoted):
+        for pattern in BLOCKED_PATTERNS:
+            if re.search(pattern, candidate):
+                return RiskLevel.BLOCKED
+    if re.search(r"\b(?:powershell|pwsh)\b[^\n]*\s-(?:encodedcommand|enc)\b", unquoted):
+        return RiskLevel.CONFIRM
     return RiskLevel.SAFE
 
 

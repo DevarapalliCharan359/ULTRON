@@ -162,6 +162,10 @@ def record_wav_from_device(
     """Capture 16-bit mono PCM audio from a specific Windows waveIn device ID to a WAV file."""
     if not _is_windows():
         return {"ok": False, "message": "WinMM recording is only supported on Windows."}
+    if duration_sec <= 0:
+        return {"ok": False, "message": "Recording duration must be greater than 0 seconds."}
+    if sample_rate < 8000:
+        return {"ok": False, "message": "Sample rate must be at least 8000 Hz."}
 
     winmm = ctypes.windll.winmm
     fmt = WAVEFORMATEX(
@@ -238,12 +242,17 @@ def play_wav_to_device(wav_path: str | Path, device_id: int = -1) -> dict[str, A
     if not p.is_file():
         return {"ok": False, "message": f"WAV file not found: {p}"}
 
-    with wave.open(str(p), "rb") as wf:
-        channels = wf.getnchannels()
-        sampwidth = wf.getsampwidth()
-        framerate = wf.getframerate()
-        frames = wf.readframes(wf.getnframes())
+    try:
+        with wave.open(str(p), "rb") as wf:
+            channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            frames = wf.readframes(wf.getnframes())
+    except (wave.Error, OSError, EOFError) as exc:
+        return {"ok": False, "message": f"Invalid or unreadable WAV file '{p.name}': {exc}"}
 
+    if channels <= 0 or sampwidth <= 0 or framerate <= 0:
+        return {"ok": False, "message": f"Invalid WAV stream metadata in '{p.name}'."}
     if not frames:
         return {"ok": True, "message": "Empty audio."}
 
@@ -371,12 +380,20 @@ def get_system_volume() -> dict[str, Any]:
     ok, out = _run_audio_ps("[UltronAudio]::GetState()")
     if not ok or "|" not in out:
         return {"ok": False, "message": f"Could not query system audio state: {out}"}
-    lvl, mute = out.split("|", 1)
+    lvl_raw, mute = out.strip().split("|", 1)
+    try:
+        lvl_f = float(lvl_raw.strip())
+    except ValueError:
+        return {"ok": False, "message": f"Malformed system volume output: '{out}'"}
+    if not math.isfinite(lvl_f):
+        return {"ok": False, "message": f"Non-finite system volume reported: '{out}'"}
+    lvl_i = max(0, min(100, int(round(lvl_f))))
+    mute_clean = mute.strip().lower() == "true"
     return {
         "ok": True,
-        "volume_percent": int(lvl),
-        "muted": mute.lower() == "true",
-        "message": f"System Volume: {lvl}% ({'Muted' if mute.lower() == 'true' else 'Active'})",
+        "volume_percent": lvl_i,
+        "muted": mute_clean,
+        "message": f"System Volume: {lvl_i}% ({'Muted' if mute_clean else 'Active'})",
     }
 
 

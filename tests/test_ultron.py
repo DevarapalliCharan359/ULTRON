@@ -917,6 +917,40 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             self.assertIn("42", brain.process("next number in sequence 2, 6, 12, 20, 30").reply)
             self.assertIn("TS2339", brain.process("error TS2339: Property 'x' does not exist on type 'Y'").reply)
 
+    def test_mission_iterations_71_to_80_ui_audio_edge_llm_logic(self) -> None:
+        from ultron.ui.app import _render_markdown_html
+
+        rendered = _render_markdown_html("Check [Spec](https://example.com/a?x=1&y=2).")
+        self.assertIn('href="https://example.com/a?x=1&amp;y=2"', rendered)
+        self.assertIn(">Spec</a>", rendered)
+        self.assertNotIn("[Spec](", rendered)
+
+        with patch("ultron.skills.audio_devices._run_audio_ps", return_value=(True, "NaN|false")):
+            self.assertFalse(audio_devices.get_system_volume()["ok"])
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            bad_wav = tp / "bad.wav"
+            bad_wav.write_bytes(b"BAD")
+            self.assertFalse(audio_devices.play_wav_to_device(bad_wav)["ok"])
+            self.assertFalse(audio_devices.record_wav_from_device(tp / "z.wav", duration_sec=0.0)["ok"])
+            self.assertFalse(edge_browser.list_edge_tabs_cdp(port=70000)["ok"])
+
+            cfg = UltronConfig(output_dir=str(tp / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tp / "ultron.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            brain = UltronBrain(cfg)
+            brain.butler.llm.config.openai_base_url = "ftp://bad-host"
+            self.assertFalse(brain.butler.llm._call_openai("hi", "", 0.1, 20).ok)
+            issues = AgentBuilder.audit_python_code("import subprocess\ndef x():\n    try:\n        subprocess.run('dir', shell=True)\n        return eval('1')\n    except Exception:\n        pass\n")
+            self.assertGreaterEqual(len(issues), 3)
+            self.assertIn("162", brain.process("next number in sequence 2, 6, 18, 54").reply)
+            self.assertIn("5", brain.process("hypotenuse of right triangle sides 3 and 4").reply)
+            self.assertIn("Yes", brain.process("is 2024 a leap year?").reply)
+            self.assertIn("No", brain.process("is 1900 a leap year?").reply)
+            self.assertIn("2", brain.process("standard deviation of 2, 4, 4, 4, 5, 5, 7, 9").reply)
+            self.assertEqual(check_command_safety("powershell -EncodedCommand VwBy"), RiskLevel.CONFIRM)
+            self.assertEqual(check_command_safety("Remove-Item 'C:\\Windows\\System32' -Recurse"), RiskLevel.BLOCKED)
+
 
 if __name__ == "__main__":
     unittest.main()

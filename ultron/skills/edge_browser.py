@@ -167,8 +167,11 @@ def read_edge_history(web_cfg: WebConfig, limit: int = 12) -> dict[str, Any]:
     """Safely read recent browsing history from the configured Microsoft Edge profile."""
     import sqlite3
 
+    safe_limit = max(1, min(100, int(limit)))
     prof = Path(os.path.expandvars(os.path.expanduser(web_cfg.edge_profile_path.strip())))
     hist_db = prof / "History"
+    if not hist_db.is_file() and (prof / "Default" / "History").is_file():
+        hist_db = prof / "Default" / "History"
     if not hist_db.is_file():
         return {"ok": False, "items": [], "message": f"Edge History database not found at `{hist_db}`."}
 
@@ -181,7 +184,7 @@ def read_edge_history(web_cfg: WebConfig, limit: int = 12) -> dict[str, Any]:
         try:
             rows = conn.execute(
                 "SELECT url, title, visit_count FROM urls WHERE title != '' ORDER BY last_visit_time DESC LIMIT ?",
-                (limit,),
+                (safe_limit,),
             ).fetchall()
         finally:
             conn.close()
@@ -205,7 +208,14 @@ def list_edge_tabs_cdp(port: int = 9222) -> dict[str, Any]:
     import requests
 
     try:
-        r = requests.get(f"http://127.0.0.1:{int(port)}/json/list", timeout=1.5)
+        port_i = int(port)
+    except (TypeError, ValueError):
+        return {"ok": False, "tabs": [], "message": f"Invalid CDP port '{port}'."}
+    if not (1 <= port_i <= 65535):
+        return {"ok": False, "tabs": [], "message": f"Invalid CDP port {port_i}; must be between 1 and 65535."}
+
+    try:
+        r = requests.get(f"http://127.0.0.1:{port_i}/json/list", timeout=1.5)
         if not r.ok:
             return {"ok": False, "tabs": [], "message": f"Edge CDP returned HTTP {r.status_code}."}
         raw = r.json()
@@ -269,6 +279,12 @@ def automate_edge_action(
     ok, safe_url, err = validate_url(target_url, web_cfg)
     if not ok:
         return {"ok": False, "message": err}
+    try:
+        port_i = int(cdp_port)
+    except (TypeError, ValueError):
+        return {"ok": False, "url": safe_url, "message": f"Invalid CDP port '{cdp_port}'."}
+    if not (1 <= port_i <= 65535):
+        return {"ok": False, "url": safe_url, "message": f"Invalid CDP port {port_i}; must be between 1 and 65535."}
 
     try:
         from playwright.sync_api import sync_playwright  # type: ignore
@@ -277,7 +293,7 @@ def automate_edge_action(
             browser = None
             close_browser = False
             try:
-                browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{int(cdp_port)}")
+                browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{port_i}")
                 ctx = browser.contexts[0] if browser.contexts else browser.new_context()
                 page = ctx.new_page()
             except Exception:

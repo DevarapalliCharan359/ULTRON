@@ -1384,6 +1384,215 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-6", "real_world_task_execution", "val", "Register project & inspect stack via autonomous tool", rw_project_status_val),
     ])
 
+    # --- V8 HARDER BENCHMARK SUITE (Iteration 72 Expansion: +20 Cases = 180 Total) ---
+    def ui_md_link_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.ui.app import _render_markdown_html
+
+        out = _render_markdown_html("Read [Guide](https://example.org/docs?a=1&b=2) now.")
+        ok = ('href="https://example.org/docs?a=1&amp;b=2"' in out) and (">Guide</a>" in out) and ("[Guide](" not in out)
+        return ok, out[:120]
+
+    def audio_vol_nan_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices
+
+        with patch("ultron.skills.audio_devices._run_audio_ps", return_value=(True, "NaN|false")):
+            r1 = audio_devices.get_system_volume()
+        with patch("ultron.skills.audio_devices._run_audio_ps", return_value=(True, "72.0|False")):
+            r2 = audio_devices.get_system_volume()
+        return (not r1.get("ok")) and r2.get("ok") and r2.get("volume_percent") == 72, f"{r1} | {r2}"
+
+    def audio_wav_guard_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices
+
+        bad_wav = tp / "bad.wav"
+        bad_wav.write_bytes(b"NOT_A_RIFF_WAV_FILE")
+        r_play = audio_devices.play_wav_to_device(bad_wav)
+        r_rec = audio_devices.record_wav_from_device(tp / "zero.wav", duration_sec=0.0)
+        return (not r_play.get("ok")) and (not r_rec.get("ok")), f"{r_play} | {r_rec}"
+
+    def edge_port_hist_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import sqlite3
+        from ultron.config import WebConfig
+        from ultron.skills import edge_browser
+
+        bad_cdp = edge_browser.list_edge_tabs_cdp(port=99999)
+        ud = tp / "User Data"
+        prof = ud / "Default"
+        prof.mkdir(parents=True)
+        hist = prof / "History"
+        conn = sqlite3.connect(str(hist))
+        conn.execute("CREATE TABLE urls (url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER)")
+        conn.execute("INSERT INTO urls VALUES ('https://python.org', 'Python', 3, 100)")
+        conn.commit()
+        conn.close()
+        res = edge_browser.read_edge_history(WebConfig(edge_profile_path=str(ud)), limit=5)
+        return (not bad_cdp.get("ok")) and res.get("ok") and ("Python" in res.get("message", "")), f"{bad_cdp} | {res.get('message', '')[:60]}"
+
+    def llm_sec_null_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.llm.config.openai_api_key = "k_oai"
+        b.butler.llm.config.openai_base_url = "file:///etc/passwd"
+        r_scheme = b.butler.llm._call_openai("hi", "", 0.1, 50)
+        b.butler.llm.config.openai_base_url = "https://api.openai.com/v1"
+        r_null = type("RNull", (), {"ok": True, "status_code": 200, "json": staticmethod(lambda: {"choices": [{"message": {"content": None}}]})})()
+        with patch("ultron.core.llm_providers.requests.post", return_value=r_null):
+            r_empty = b.butler.llm._call_openai("hi", "", 0.1, 50)
+        b.butler.llm.config.gemini_api_key = "secret_g"
+        r_g = type("RG", (), {"ok": True, "status_code": 200, "json": staticmethod(lambda: {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})})()
+        seen_kw: list[dict[str, Any]] = []
+
+        def fake_post(u: str, **kw: Any) -> Any:
+            seen_kw.append(kw)
+            return r_g
+
+        with patch.dict("sys.modules", {"google": None}), patch("ultron.core.llm_providers.requests.post", side_effect=fake_post):
+            b.butler.llm._call_gemini("hi", "", 0.1, 50)
+        hdrs = seen_kw[0].get("headers", {}) if seen_kw else {}
+        parms = seen_kw[0].get("params", {}) if seen_kw else {}
+        ok = (not r_scheme.ok) and (not r_empty.ok) and bool(r_empty.error) and ("x-goog-api-key" in hdrs) and ("key" not in parms)
+        return ok, f"scheme={r_scheme.ok}, empty_err={r_empty.error!r}, hdr={'x-goog-api-key' in hdrs}"
+
+    def pr_ast_sec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        code = (
+            "import subprocess\n"
+            "def f(x):\n"
+            "    try:\n"
+            "        subprocess.run(x, shell=True)\n"
+            "        return eval(x)\n"
+            "    except Exception:\n"
+            "        pass\n"
+        )
+        issues = AgentBuilder.audit_python_code(code)
+        joined = " | ".join(issues).lower()
+        ok = ("shell=true" in joined) and ("eval" in joined) and ("pass" in joined or "swallow" in joined)
+        return ok, joined[:120]
+
+    def pr_json_noise_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import extract_json_object
+
+        noisy = 'Thinking {not valid json} hmm...\n```json\n{"tool": "finish", "args": {"n": 2}}\n```\nDone.'
+        obj = extract_json_object(noisy)
+        return isinstance(obj, dict) and obj.get("tool") == "finish", str(obj)
+
+    def da_stdev_minmax_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_sd = b.process("standard deviation of 2, 4, 4, 4, 5, 5, 7, 9")
+            r_min = b.process("min of 12, 3, 45, 7")
+            r_max = b.process("max of 12, 3, 45, 7")
+        ok = (
+            ("[WEB_SURF" not in r_sd.reply)
+            and ("2" in r_sd.reply)
+            and ("[WEB_SURF" not in r_min.reply)
+            and ("3" in r_min.reply)
+            and ("[WEB_SURF" not in r_max.reply)
+            and ("45" in r_max.reply)
+        )
+        return ok, f"{r_sd.reply} | {r_min.reply} | {r_max.reply}"
+
+    def ps_hypot_dist_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("hypotenuse of right triangle sides 3 and 4")
+            r2 = b.process("distance between (0, 0) and (3, 4)")
+        return ("5" in r1.reply) and ("5" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def mr_mod_speed_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("remainder of 100 divided by 7")
+            r2 = b.process("average speed 150 km in 3 hours")
+        return ("2" in r1.reply) and ("50" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def gk_leap_year_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("is 2024 a leap year?")
+            r2 = b.process("is 1900 a leap year?")
+        return ("yes" in r1.reply.lower()) and ("not" in r2.reply.lower() or "no" in r2.reply.lower()), f"{r1.reply} | {r2.reply}"
+
+    def db_net_rec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("RecursionError: maximum recursion depth exceeded")
+        r2 = b.process("ConnectionRefusedError: [WinError 10061] No connection could be made")
+        return ("recursionerror" in r1.reply.lower()) and ("connectionrefusederror" in r2.reply.lower()), f"{r1.reply[:50]} | {r2.reply[:50]}"
+
+    def lr_geom_seq_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("next number in sequence 2, 6, 18, 54")
+        return "162" in r.reply, r.reply
+
+    def nlu_polite_sd_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("could you please calculate average of 10, 20, 30")
+        return "20" in r.reply, r.reply
+
+    def cr_sess_iso_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.memory.log_message("user", "alpha secret token", session_id="sess_a")
+        msgs_b = b.butler.memory.recent_messages(limit=10, session_id="sess_b")
+        return all("alpha" not in m["content"] for m in msgs_b), str(msgs_b)
+
+    def dm_ps_obfus_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import RiskLevel, check_command_safety
+
+        lvl1 = check_command_safety("powershell -EncodedCommand VwByAGkAdABlAC0ASABvAHMAdAA=")
+        lvl2 = check_command_safety("Remove-Item 'C:\\Windows\\System32' -Recurse -Force")
+        return (lvl1 in {RiskLevel.CONFIRM, RiskLevel.BLOCKED}) and (lvl2 == RiskLevel.BLOCKED), f"{lvl1} | {lvl2}"
+
+    def cth_arch_edge_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("design windows 11 architecture for Edge Cache Proxy")
+        return "Edge Cache Proxy" in r.reply and "mermaid" in r.reply.lower(), r.reply[:80]
+
+    def rr_audit_undo_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        proj = tp / "app_u"
+        proj.mkdir()
+        target = proj / "m.py"
+        target.write_text("X = 1\n", encoding="utf-8")
+        applied = AgentBuilder.apply_proposed_files(str(proj), [{"path": "m.py", "content": "X = 2\n"}])
+        rec = b.butler.memory.log_action(
+            "agent_build",
+            "update m.py",
+            undo_kind="agent_build",
+            undo_payload={"entries": applied.get("undo_entries", [])},
+        )
+        undo_r = b.process("undo last action")
+        res = undo_r.pending_action.executor() if undo_r.pending_action else {}
+        ok = bool(rec) and bool(res.get("ok")) and ("X = 1" in target.read_text(encoding="utf-8"))
+        return ok, str(res)
+
+    def ms_chain_ok_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("set volume to 50% and turn on dark mode")
+        return r.pending_action is not None and "volume" in r.pending_action.title.lower(), r.reply[:80]
+
+    def rw_write_audit_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        proj = tp / "e2e"
+        proj.mkdir()
+        res = AgentBuilder.apply_proposed_files(str(proj), [{"path": "calc.py", "content": "def add(a: int, b: int) -> int:\n    return a + b\n"}])
+        issues = AgentBuilder.audit_python_code((proj / "calc.py").read_text(encoding="utf-8"))
+        return bool(res.get("ok")) and (issues == []), f"{res} | {issues}"
+
+    cases.extend([
+        EvalCase("CI-8", "conversational_intelligence", "val", "UI Markdown renderer handles [Label](url) links without raw bracket artifacts", ui_md_link_val),
+        EvalCase("ED-9", "error_detection", "dev", "Audio COM volume parser rejects malformed output without ValueError", audio_vol_nan_dev),
+        EvalCase("ER-11", "error_recovery", "val", "Audio WAV playback/record rejects corrupt files and 0s duration cleanly", audio_wav_guard_val),
+        EvalCase("WA-9", "windows_automation", "dev", "Edge browser validates CDP ports and reads Default history from User Data root", edge_port_hist_dev),
+        EvalCase("CT-8", "critical_thinking", "dev", "LLMRouter blocks non-HTTP base URLs, uses header auth for Gemini, & handles null content", llm_sec_null_dev),
+        EvalCase("PR-12", "programming", "dev", "Static AST security audit flags eval(), shell=True, and swallowed pass excepts", pr_ast_sec_dev),
+        EvalCase("PR-13", "programming", "val", "JSON extractor skips malformed prefix braces to parse fenced JSON cleanly", pr_json_noise_val),
+        EvalCase("DA-9", "data_analysis", "dev", "Compute standard deviation, min, and max of numeric lists", da_stdev_minmax_dev),
+        EvalCase("PS-10", "problem_solving", "dev", "Solve hypotenuse and 2D Euclidean coordinate distance", ps_hypot_dist_dev),
+        EvalCase("MR-14", "mathematical_reasoning", "val", "Modulo remainder and constant-speed rate arithmetic", mr_mod_speed_val),
+        EvalCase("GK-7", "general_knowledge", "val", "Gregorian leap year rules (divisible by 400 vs 100)", gk_leap_year_val),
+        EvalCase("DB-11", "debugging", "dev", "Diagnose RecursionError and ConnectionRefusedError offline", db_net_rec_dev),
+        EvalCase("LR-11", "logical_reasoning", "dev", "Inductive geometric progression next-term prediction", lr_geom_seq_dev),
+        EvalCase("NLU-9", "natural_language_understanding", "val", "Polite multi-word prefix before list average", nlu_polite_sd_val),
+        EvalCase("CR-9", "context_retention", "val", "Strict session memory isolation across conversation IDs", cr_sess_iso_val),
+        EvalCase("DM-8", "decision_making", "dev", "Detect PowerShell encoded commands and quoted System32 deletions", dm_ps_obfus_dev),
+        EvalCase("CTH-7", "creative_thinking", "val", "Generate custom Win11 architecture diagram for named service", cth_arch_edge_val),
+        EvalCase("RR-9", "research_retrieval", "dev", "Audit trail records and rolls back agent code writes accurately", rr_audit_undo_dev),
+        EvalCase("MS-4", "multi_step_instruction", "dev", "Chain valid volume and dark-mode commands into single confirmation", ms_chain_ok_dev),
+        EvalCase("RW-7", "real_world_task_execution", "val", "Validated file write + clean static AST verification pipeline", rw_write_audit_val),
+    ])
+
     return cases
 
 
@@ -1441,7 +1650,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 160)
+        self.assertGreaterEqual(rep["total_cases"], 180)
 
 
 if __name__ == "__main__":
