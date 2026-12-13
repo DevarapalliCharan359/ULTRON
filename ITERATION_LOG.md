@@ -6,9 +6,9 @@
 - **Unit/Regression Suite**: `tests/test_ultron.py` (30 tests)
 
 ## Status Summary
-- **Completed Iterations**: **10 / 1,000** (plus Baseline Iteration 0) — state persisted for continuous resumption
-- **Current Benchmark (`eval_intelligence.py` v2)**: **60 / 60 (100.0%)** — Dev **29 / 29**, Val **31 / 31** (up from **51 / 60 = 85.0%** v2 baseline)
-- **Unit & Regression Suite**: **32 / 32 OK** (`66.953s`, `tests/*.py`)
+- **Completed Iterations**: **15 / 1,000** (plus Baseline Iteration 0) — state persisted cleanly for continuous resumption
+- **Current Benchmark (`eval_intelligence.py` v3)**: **80 / 80 (100.0%)** — Dev **38 / 38**, Val **42 / 42** (up from **67 / 80 = 83.8%** V3 baseline; runtime dropped `64.3s → 53.3s`)
+- **Unit & Regression Suite**: **32 / 32 OK** (`71.829s`, `tests/*.py`)
 
 ---
 
@@ -84,6 +84,40 @@
 - **Verification**: `CR-3` and `PL-3` passed; 60-case V2 Eval jumped **51/60 (85.0%) → 60/60 (100.0%)** (`51,196.2 ms`); full `unittest` suite passed **32 / 32 OK (`66.953s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (11+)
-- **Iteration 11**: Ingest a compact sample of MIT-licensed **GSM8K / HumanEval** evaluation problems into `eval_intelligence.py` v3 and improve local ReAct / LLM-error recovery and `RAGEngine` in-memory TF-IDF query caching.
+## Iteration 11 — Harder 80-Case V3 Adversarial Benchmark Expansion
+- **Objective**: Stress-test ReAct error recovery, statistical/word math, PowerShell safety/debugging, RAG corpus caching, and subconscious memory lifecycle (+20 cases = 80 total).
+- **Files Modified**: `tests/eval_intelligence.py`
+- **Verification**: Measured pre-fix V3 Baseline: **67 / 80 (83.8%)** — Dev `31/38`, Val `36/42`, `64,314.6 ms`, revealing 13 gaps including a real PowerShell `remove-item ... -recurse` order bypass (`DM-3`).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 12 — Security Regex Hardening & In-Memory RAG Corpus Cache
+- **Objective**: Close PowerShell `remove-item` argument-order bypass in `safety.py` and eliminate redundant SQLite + re-tokenization across repeat RAG queries (`RR-4`).
+- **Files Modified**: `ultron/core/safety.py`, `ultron/core/rag.py`
+- **Changes**: Blocked `remove-item` targeting system directories regardless of flag placement; added `_corpus_cache` keyed by `(collection, count, max_id)` invalidated on `index_directory` / `add_text_document`.
+- **Verification**: `DM-3` and `RR-4` passed; total V3 benchmark runtime improved by ~11s (`64.3s → 53.3s`).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 13 — Autonomous ReAct Format Retry & Tool Failure Episodic Recovery
+- **Objective**: Prevent ReAct from aborting prematurely on non-JSON prose or unknown/failing tools (`ER-4`, `ER-5`).
+- **Files Modified**: `ultron/core/task_runner.py`
+- **Changes**: Added single JSON format self-correction retry inside `_run_llm_react_loop()`, recorded failed ReAct tool episodes into `episodic_memory`, and injected explicit recovery hints.
+- **Verification**: `ER-4` and `ER-5` passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 14 — Statistical/Number-Theory Math, Rate Word Problems & Time Conversions
+- **Objective**: Expand offline deterministic mathematical reasoning (`average`/`mean`/`sum`/`median`, `factorial`, `is N prime`, rate × duration problems, and time units `hr/min/sec/day/week`).
+- **Files Modified**: `ultron/core/brain.py`
+- **Changes**: Added `stat_eval`, `factorial_eval`, `prime_check`, rate-multiplication matching, time units in `_convert_units()`, and polite prefixes on `time_date` and `open_match`.
+- **Verification**: `MR-5`, `MR-6`, `PS-4`, `PS-5`, `LR-4`, `CI-3`, `NLU-4` all passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 15 — Subconscious Memory Consolidation & Topic Forgetting
+- **Objective**: Enable deduplication and topic-level cleanup of subconscious memories (`forget everything about <topic>`, `consolidate subconscious`).
+- **Files Modified**: `ultron/core/memory.py`, `ultron/core/brain.py`
+- **Changes**: Added `forget_subconscious_topic()` and `consolidate_subconscious()` in `ButlerMemory`, wired to natural intents in `UltronBrain`.
+- **Verification**: `CR-4` and `MEM-5` passed; V3 Benchmark jumped **67/80 (83.8%) → 80/80 (100.0%)** (`53,329.9 ms`); full regression suite passed **32 / 32 OK (`71.829s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (16+)
+- **Iteration 16**: Run `/goal` or request `"continue iterations"` to execute Iteration 16+ (V4 GSM8K/HumanEval-inspired coding & multi-hop RAG stress tests, `AgentBuilder` AST checks, and UI/HUD latency profiling).
 

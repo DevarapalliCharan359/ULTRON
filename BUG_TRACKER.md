@@ -13,3 +13,8 @@
 | BUG-009 | Eval `RAG-3` | `rag.py` | `_chunk_text()` sliced code files mid-function regardless of `def`/`class`/section boundaries | Fixed & Verified | Iter 8 |
 | BUG-010 | Eval `MR-3`/`MR-4`/`DB-3`/`DB-4` | `brain.py` | Missing `%` delta, `sqrt`/`^` math, and JS/Java/C++/PowerShell offline traceback rules | Fixed & Verified | Iter 9 |
 | BUG-011 | Eval `CR-3`/`PL-3` | `brain.py`, `task_runner.py` | No task pronoun completion (`complete it`) and `diagnose slow pc` fell to web surf | Fixed & Verified | Iter 10 |
+| BUG-012 | Eval `DM-3` | `safety.py` | `remove-item C:\Windows\System32 -recurse` bypassed regex expecting `-recurse` before path | Fixed & Verified | Iter 12 |
+| BUG-013 | Eval `RR-4` | `rag.py` | Repeated RAG queries re-read and re-tokenized all chunks on every query | Fixed & Verified | Iter 12 |
+| BUG-014 | Eval `ER-4`/`ER-5` | `task_runner.py` | ReAct aborted on 1 non-JSON response and didn't record tool failures to `episodic_memory` | Fixed & Verified | Iter 13 |
+| BUG-015 | Eval `MR-5`/`MR-6`/`PS-4`/`PS-5`/`LR-4`/`CI-3`/`NLU-4` | `brain.py` | Missing list stats/factorial/prime/rate-math, time unit conversions, and polite open/time prefixes | Fixed & Verified | Iter 14 |
+| BUG-016 | Eval `CR-4`/`MEM-5` | `memory.py`, `brain.py` | No normalized memory consolidation or topic-based subconscious forget command | Fixed & Verified | Iter 15 |

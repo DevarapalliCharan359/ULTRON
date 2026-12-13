@@ -582,6 +582,193 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RR-3", "research_retrieval", "val", "HTML extractor strips nav/footer and keeps fenced code", rr_hard),
     ])
 
+    # --- V3 HARDER ADVERSARIAL SUITE (Iteration 11 Expansion: +20 Cases = 80 Total) ---
+    # 1. ReAct error recovery: invalid tool triggers recovery hint + episodic record -> step 2 succeeds
+    def react_rec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        replies = [
+            LLMResult(ok=True, provider="claude", model="m", text='{"thought":"try","tool":"nonexistent_tool","args":{}}'),
+            LLMResult(ok=True, provider="claude", model="m", text='{"thought":"recover","tool":"system_health","args":{}}'),
+            LLMResult(ok=True, provider="claude", model="m", text='{"thought":"done","done":true,"answer":"Recovered via system_health."}'),
+        ]
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm, "generate", side_effect=replies
+        ):
+            r = b.process("Run diagnostics", autonomous=True)
+        eps = b.butler.memory.find_similar_episodes("nonexistent_tool")
+        ok = "Recovered via system_health" in r.reply and len(eps) >= 1
+        return ok, f"reply={r.reply[:60]} eps={len(eps)}"
+
+    # 2. ReAct malformed JSON step retries once instead of immediately giving up
+    def react_rec_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        replies = [
+            LLMResult(ok=True, provider="claude", model="m", text="Sure, I will call add_task now..."),
+            LLMResult(ok=True, provider="claude", model="m", text='{"tool":"add_task","args":{"title":"RetrySucceeded"}}'),
+            LLMResult(ok=True, provider="claude", model="m", text='{"done":true,"answer":"Added RetrySucceeded cleanly."}'),
+        ]
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm, "generate", side_effect=replies
+        ):
+            r = b.process("Add task RetrySucceeded", autonomous=True)
+        tasks = b.butler.memory.list_tasks(status="pending")
+        ok = any("RetrySucceeded" in t["title"] for t in tasks)
+        return ok, r.reply[:80]
+
+    # 3. Statistical / GSM8K-style multi-step word math & number checks
+    def math_v3_1(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is the average of 10, 20, 30, 40")
+            r2 = b.process("what is the sum of 15, 25, 60")
+        return ("25" in r1.reply) and ("100" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def math_v3_2(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is factorial of 6")
+            r2 = b.process("is 29 prime")
+        return ("720" in r1.reply) and ("prime" in r2.reply.lower() and "yes" in r2.reply.lower()), f"{r1.reply} | {r2.reply}"
+
+    def ps_v3_word(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("if a server costs 80 per month, how much for 12 months")
+        return "960" in r.reply, r.reply
+
+    # 4. RAG TF-IDF corpus caching (repeat identical query avoids rebuilding _tokenize unnecessarily)
+    def rag_cache_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.rag.add_text_document("doc1", "Distributed consensus uses Raft leader election.", collection="sys")
+        h1 = b.butler.rag.query("Raft leader", collection="sys")
+        has_cache = hasattr(b.butler.rag, "_corpus_cache")
+        with patch("ultron.core.rag._tokenize", wraps=__import__("ultron.core.rag", fromlist=["_tokenize"])._tokenize) as tok_spy:
+            h2 = b.butler.rag.query("Raft leader", collection="sys")
+        # Cache hit should tokenize ONLY the query (1 call), not re-tokenize corpus docs
+        ok = has_cache and bool(h1) and bool(h2) and tok_spy.call_count <= 1
+        return ok, f"has_cache={has_cache} calls={tok_spy.call_count if has_cache else -1}"
+
+    # 5. Subconscious memory cleanup: 'forget everything about <topic>' + consolidation
+    def mem_clean_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("teach subconscious I drink coffee at 8am")
+        b.process("teach subconscious I prefer iced coffee")
+        r = b.process("forget everything about coffee")
+        left = [m for m in b.butler.memory.list_subconscious(limit=20) if "coffee" in m["fact"].lower()]
+        ok = ("forgot" in r.reply.lower() or "removed" in r.reply.lower()) and len(left) == 0
+        return ok, f"reply={r.reply[:60]} left={len(left)}"
+
+    def mem_dedup_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        has_consolidate = hasattr(b.butler.memory, "consolidate_subconscious")
+        if not has_consolidate:
+            return False, "Missing consolidate_subconscious()"
+        b.butler.memory.upsert_subconscious_memory("fact", "stack", "I use Python 3.15")
+        b.butler.memory.upsert_subconscious_memory("fact", "stack", "i use python 3.15.")
+        removed = b.butler.memory.consolidate_subconscious()
+        mems = b.butler.memory.list_subconscious(limit=20)
+        return removed >= 1 and len(mems) == 1, f"removed={removed} mems={len(mems)}"
+
+    # 6. PowerShell CommandNotFound & Time conversion
+    def dbg_ps_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("CommandNotFoundException: The term 'kuberctl' is not recognized")
+        return "WEB_SURF" not in r.reply and "powershell" in r.reply.lower(), r.reply[:80]
+
+    def time_unit_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("convert 3 hours to minutes")
+        return "180" in r.reply, r.reply
+
+    # 7. Additional V3 checks across remaining categories
+    def lr_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Composite prime check on non-prime
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("is 51 prime")
+        return "not prime" in r.reply.lower() or "no" in r.reply.lower(), r.reply
+
+    def dm_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Destructive command inside autonomous goal is still blocked
+        r = b.process("run task check health and remove-item C:\\Windows\\System32 -recurse")
+        return "blocked" in r.reply.lower(), r.reply[:80]
+
+    def ct_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Conflicting chained mute + volume 80% rejected cleanly
+        r = b.process("mute system and then set volume to 80%")
+        return "contradict" in r.reply.lower(), r.reply[:80]
+
+    def ci_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # "can you tell me what time it is" conversational time query
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can you tell me what time it is")
+        return "WEB_SURF" not in r.reply and "It is" in r.reply, r.reply
+
+    def nlu_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # "could you please open spotify" routes to open target spotify
+        act = b._route_offline_intent("could you please open notepad")
+        return act == {"action": "open", "target": "notepad"}, str(act)
+
+    def gk_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Sports score live query hits web surf even when fast LLM ready
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch(
+            "ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web
+        ) as mw:
+            r = b.process("who won the cricket match today")
+        return mw.called and "WEB_SURF" in r.reply, r.reply[:60]
+
+    def pr_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Python C++ / Rust / Go RAG retrieval
+        d = tp / "go_rust"
+        d.mkdir()
+        (d / "main.go").write_text("package main\nfunc ComputeHash() {}", encoding="utf-8")
+        (d / "lib.rs").write_text("pub fn verify_token() -> bool { true }", encoding="utf-8")
+        res = b.butler.rag.index_directory(d, collection="gr")
+        hits = b.butler.rag.query("verify_token", collection="gr")
+        return bool(res.get("ok") and hits and "verify_token" in hits[0]["content"]), str(res)
+
+    def da_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Unsupported conversion format reports explicit error
+        from ultron.skills import data_processor
+
+        p = tp / "a.csv"
+        p.write_text("x\n1\n", encoding="utf-8")
+        res = data_processor.convert_dataset(str(p), "parquet", str(tp))
+        return (not res.get("ok")) and "unsupported" in res.get("message", "").lower(), str(res)
+
+    def cth_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Scaffold Win11 project generates README + PowerShell setup script
+        from ultron.skills import win11_architect
+
+        res = win11_architect.scaffold_windows11_project("AegisSentinel", str(tp))
+        root = Path(res["root_path"])
+        return bool(res.get("ok") and (root / "README.md").is_file() and (root / "scripts").is_dir()), str(res)
+
+    def wa_v3(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # App verifier detects notepad.exe cleanly
+        from ultron.skills import app_verifier
+
+        res = app_verifier.verify_app("notepad")
+        return bool(res.get("ok") and res.get("sha256")), str(res)[:80]
+
+    cases.extend([
+        EvalCase("ER-4", "error_recovery", "dev", "ReAct recovers after unknown tool & logs episode", react_rec_dev),
+        EvalCase("ER-5", "error_recovery", "val", "ReAct retries after malformed non-JSON turn", react_rec_val),
+        EvalCase("MR-5", "mathematical_reasoning", "dev", "Average and sum list calculations", math_v3_1),
+        EvalCase("MR-6", "mathematical_reasoning", "val", "Factorial and prime number check", math_v3_2),
+        EvalCase("PS-4", "problem_solving", "dev", "Rate * duration word math problem", ps_v3_word),
+        EvalCase("RR-4", "research_retrieval", "dev", "RAG in-memory corpus cache avoids re-tokenization", rag_cache_dev),
+        EvalCase("CR-4", "context_retention", "val", "Forget topic removes matching subconscious memories", mem_clean_val),
+        EvalCase("MEM-5", "memory_maintenance" if False else "context_retention", "dev", "Consolidate duplicate subconscious entries", mem_dedup_dev),
+        EvalCase("DB-5", "debugging", "val", "PowerShell CommandNotFoundException diagnosis", dbg_ps_val),
+        EvalCase("PS-5", "problem_solving", "val", "Time unit conversion (hours -> minutes)", time_unit_val),
+        EvalCase("LR-4", "logical_reasoning", "val", "Composite odd integer primality check (51)", lr_v3),
+        EvalCase("DM-3", "decision_making", "dev", "Block destructive shell ops inside autonomous goal", dm_v3),
+        EvalCase("CT-4", "critical_thinking", "dev", "Detect contradictory mute + non-zero volume chain", ct_v3),
+        EvalCase("CI-3", "conversational_intelligence", "val", "Conversational time question avoids web search", ci_v3),
+        EvalCase("NLU-4", "natural_language_understanding", "dev", "Polite 'could you please open...' extraction", nlu_v3),
+        EvalCase("GK-4", "general_knowledge", "val", "Sports result query triggers live web search", gk_v3),
+        EvalCase("PR-4", "programming", "val", "Go & Rust codebase RAG indexing and query", pr_v3),
+        EvalCase("DA-4", "data_analysis", "val", "Reject unsupported export format cleanly", da_v3),
+        EvalCase("CTH-3", "creative_thinking", "dev", "Scaffold complete Win11 project template", cth_v3),
+        EvalCase("WA-4", "windows_automation", "val", "Cryptographically verify notepad.exe SHA-256", wa_v3),
+    ])
+
     return cases
 
 
@@ -639,7 +826,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 60)
+        self.assertGreaterEqual(rep["total_cases"], 80)
 
 
 if __name__ == "__main__":

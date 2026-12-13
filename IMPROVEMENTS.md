@@ -17,3 +17,8 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 - **Iteration 8**: Code- and Markdown-boundary-aware RAG chunk splitting (`def`/`class`/`function`/headings) in `_chunk_text()` (`rag.py`).
 - **Iteration 9**: Percentage increase/decrease math, safe `sqrt()` + `^` exponents (`_eval_safe_math`), and polyglot JS/Java/C++/PowerShell error diagnosis (`_diagnose_traceback`) in `brain.py`.
 - **Iteration 10**: Task pronoun context (`self._last_task_ref` → `complete it`), `slow pc` diagnosis planning in `task_runner.py`, and vetted public dataset documentation in `DATASETS.md`.
+- **Iteration 11**: Expanded `eval_intelligence.py` from 60 to 80 cases (+20 V3 stress challenges across ReAct recovery, stats, memory cleanup, and safety).
+- **Iteration 12**: Hardened PowerShell `remove-item` argument-order safety rules (`safety.py`) + added in-memory `_corpus_cache` to `RAGEngine.query()` (`rag.py`).
+- **Iteration 13**: ReAct JSON self-correction retry + episodic tool-failure learning in `_run_llm_react_loop()` (`task_runner.py`).
+- **Iteration 14**: Average/sum/median/factorial/primality/rate-word math, time unit conversions (`_convert_units`), and polite time/app prefixes (`brain.py`).
+- **Iteration 15**: Normalized subconscious deduplication (`consolidate_subconscious`) and topic forgetting (`forget_subconscious_topic`) in `memory.py` + `brain.py`.

@@ -162,6 +162,7 @@ class AutonomousTaskRunner:
         artifacts: list[str] = []
         sources: list[str] = []
         seen_calls: set[str] = set()
+        json_retries = 0
         final_answer = ""
 
         for idx in range(1, max_steps + 1):
@@ -171,6 +172,12 @@ class AutonomousTaskRunner:
                 break
             parsed = extract_json_object(res.text)
             if not parsed:
+                if json_retries < 1 and idx < max_steps:
+                    json_retries += 1
+                    scratchpad.append(
+                        f"Step {idx} Format Error: Response was not valid JSON. Output ONLY one JSON object with 'tool' or 'done'."
+                    )
+                    continue
                 final_answer = res.text.strip()
                 break
 
@@ -207,15 +214,26 @@ class AutonomousTaskRunner:
 
             tool_out = self._execute_tool(tool_name, args)
             obs = str(tool_out.get("observation") or tool_out.get("message") or "")
-            step_rec["status"] = "done" if tool_out.get("ok", True) else "error"
+            ok_step = bool(tool_out.get("ok", True))
+            step_rec["status"] = "done" if ok_step else "error"
             step_rec["summary"] = obs[:260]
             artifacts.extend(tool_out.get("artifacts") or [])
             for src in tool_out.get("sources") or []:
                 if src not in sources:
                     sources.append(src)
 
+            recovery_hint = ""
+            if not ok_step:
+                self.memory.record_episode(
+                    "react_tool_error",
+                    f"{tool_name}: {obs[:140]}",
+                    f"Tool '{tool_name}' failed; select a valid alternative tool from TOOL_CATALOG_PROMPT or fix args.",
+                    ok=False,
+                )
+                recovery_hint = "\nRecovery Hint: The previous tool failed. Pick a valid tool from TOOL_CATALOG_PROMPT or adjust arguments."
+
             scratchpad.append(
-                f"Step {idx} Thought: {thought}\nCalled: {tool_name}({json.dumps(args)})\nObservation:\n{obs[:1800]}"
+                f"Step {idx} Thought: {thought}\nCalled: {tool_name}({json.dumps(args)})\nObservation:\n{obs[:1800]}{recovery_hint}"
             )
             self._emit_progress(on_progress, run_id, goal, "running", plan, steps)
 

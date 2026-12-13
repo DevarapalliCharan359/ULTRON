@@ -366,10 +366,41 @@ class UltronBrain:
                 return {"action": "smalltalk", "kind": "identity"}
             return {"action": "help"}
 
-        if re.search(r"^(?:what\s+(?:time\s+is\s+it|is\s+the\s+(?:current\s+)?time)|current\s+time)\??$", low) or re.search(
-            r"^(?:what(?:'s|\s+is)\s+(?:today'?s\s+)?date|current\s+date)\??$", low
+        if re.search(
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+)?)?(?:what\s+(?:time\s+is\s+it|is\s+the\s+(?:current\s+)?time|time\s+it\s+is)|current\s+time)\??$",
+            low,
+        ) or re.search(
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+)?)?(?:what(?:'s|\s+is)\s+(?:today'?s\s+)?date|current\s+date)\??$",
+            low,
         ):
             return {"action": "time_date"}
+
+        # Statistical list math, factorial, primality, and rate * duration word math
+        stat_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?(average|mean|sum|median)\s+of\s+([0-9.,\s-]+)\??$",
+            low,
+        )
+        if stat_m:
+            nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", stat_m.group(2))]
+            if nums:
+                return {"action": "stat_eval", "op": stat_m.group(1), "nums": nums}
+        fact_m = re.match(r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?factorial\s+of\s+(\d{1,3})\??$", low)
+        if fact_m:
+            n_val = int(fact_m.group(1))
+            if n_val <= 170:
+                return {"action": "factorial_eval", "n": n_val}
+        prime_m = re.match(r"^is\s+(\d{1,12})\s+(?:a\s+)?prime(?:\s+number)?\??$", low)
+        if prime_m:
+            return {"action": "prime_check", "n": int(prime_m.group(1))}
+        rate_m = re.search(
+            r"\bcosts?\s+\$?(\d+(?:\.\d+)?)\s+per\s+([a-z]+)\b.*\bfor\s+(\d+(?:\.\d+)?)\s+([a-z]+)\b",
+            low,
+        )
+        if rate_m:
+            u1 = rate_m.group(2).rstrip("s")
+            u2 = rate_m.group(4).rstrip("s")
+            if u1 == u2:
+                return {"action": "math_eval", "expr": f"{rate_m.group(1)} * {rate_m.group(3)}"}
 
         pct_delta = re.match(
             r"^(?:what(?:'s|\s+is)\s+)?(increase|decrease|reduce|raise)\s+(\d+(?:\.\d+)?)\s+by\s+(\d+(?:\.\d+)?)%\??$",
@@ -578,6 +609,15 @@ class UltronBrain:
         forget_sub = re.search(r"^forget\s+subconscious\s+#?(\d+)$", low)
         if forget_sub:
             return {"action": "subconscious_forget", "id": int(forget_sub.group(1))}
+        forget_topic = re.search(
+            r"^(?:please\s+)?forget\s+(?:everything\s+about|all\s+about|memories?\s+(?:about|for)|about)\s+(.+)$",
+            text,
+            re.IGNORECASE,
+        )
+        if forget_topic:
+            return {"action": "subconscious_forget_topic", "topic": forget_topic.group(1).strip()}
+        if re.search(r"\b(?:consolidate|cleanup|deduplicate)\s+(?:subconscious|memories?)\b", low):
+            return {"action": "subconscious_consolidate"}
         if re.search(r"\b(?:list\s+goal\s+runs|goal\s+history|autonomous\s+history)\b", low):
             return {"action": "list_goal_runs"}
 
@@ -926,7 +966,11 @@ class UltronBrain:
         if upgrade_pkg:
             return {"action": "upgrade_package", "target": upgrade_pkg.group(1).strip()}
 
-        open_match = re.search(r"^(?:please\s+)?(?:open|launch|start|run)\s+(.+)$", text, re.IGNORECASE)
+        open_match = re.search(
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:open|launch|start|run)\s+(.+)$",
+            text,
+            re.IGNORECASE,
+        )
         if open_match:
             target = open_match.group(1).strip()
             if not re.search(r"\b(?:a\s+python|python\s+(?:script|code|loop|program)|script\s+to|function\s+to|learning)\b", target, re.IGNORECASE):
@@ -978,6 +1022,44 @@ class UltronBrain:
                 fmt = int(val) if isinstance(val, float) and val.is_integer() else round(val, 6)
                 return BrainResponse(reply=f"**Result:** `{fmt}`", speak_text=f"The result is {fmt}.")
             return BrainResponse(reply=f"Could not evaluate expression `{expr}`.")
+
+        if action == "stat_eval":
+            op = str(intent.get("op", "sum"))
+            nums = [float(x) for x in intent.get("nums", [])]
+            if not nums:
+                return BrainResponse(reply="Provide numbers to calculate.")
+            if op in {"average", "mean"}:
+                val = sum(nums) / len(nums)
+            elif op == "median":
+                s_nums = sorted(nums)
+                mid = len(s_nums) // 2
+                val = s_nums[mid] if len(s_nums) % 2 == 1 else (s_nums[mid - 1] + s_nums[mid]) / 2.0
+            else:
+                val = sum(nums)
+            fmt = int(val) if val.is_integer() else round(val, 6)
+            return BrainResponse(reply=f"**{op.title()} Result:** `{fmt}`", speak_text=f"The {op} is {fmt}.")
+
+        if action == "factorial_eval":
+            import math
+
+            n_val = int(intent.get("n", 0))
+            res_f = math.factorial(n_val)
+            return BrainResponse(reply=f"**Result:** `{n_val}! = {res_f}`", speak_text=f"Factorial of {n_val} is {res_f}.")
+
+        if action == "prime_check":
+            n_val = int(intent.get("n", 0))
+            if n_val < 2:
+                return BrainResponse(reply=f"**No**, `{n_val}` is not prime.")
+            divisor = None
+            d = 2
+            while d * d <= n_val:
+                if n_val % d == 0:
+                    divisor = d
+                    break
+                d += 1 if d == 2 else 2
+            if divisor is None:
+                return BrainResponse(reply=f"**Yes**, `{n_val}` is a **prime number**.", speak_text=f"Yes, {n_val} is prime.")
+            return BrainResponse(reply=f"**No**, `{n_val}` is **not prime** (divisible by `{divisor}`).", speak_text=f"No, {n_val} is not prime.")
 
         if action == "unit_convert":
             conv_msg = self._convert_units(
@@ -1616,6 +1698,19 @@ class UltronBrain:
             mid = int(intent.get("id", 0))
             ok = self.butler.memory.forget_subconscious(mid)
             return BrainResponse(reply=f"Forgot subconscious memory **#{mid}**." if ok else f"Memory #{mid} not found.")
+
+        if action == "subconscious_forget_topic":
+            topic = str(intent.get("topic", "")).strip()
+            cnt = self.butler.memory.forget_subconscious_topic(topic)
+            return BrainResponse(
+                reply=f"Forgot **{cnt}** subconscious memory entry/entries matching `{topic}`."
+                if cnt
+                else f"No saved subconscious memories matched `{topic}`."
+            )
+
+        if action == "subconscious_consolidate":
+            removed = self.butler.memory.consolidate_subconscious()
+            return BrainResponse(reply=f"Consolidated subconscious memory (removed **{removed}** redundant duplicate(s)).")
 
         if action == "list_goal_runs":
             runs = self.butler.memory.list_goal_runs(limit=12)
@@ -2290,6 +2385,10 @@ class UltronBrain:
         if f in data_b and t in data_b:
             out = value * data_b[f] / data_b[t]
             return f"**Converted:** `{value:g} {from_unit.upper()}` = **`{round(out, 4):g} {to_unit.upper()}`**"
+        time_s = {"sec": 1.0, "second": 1.0, "min": 60.0, "minute": 60.0, "hr": 3600.0, "hour": 3600.0, "day": 86400.0, "week": 604800.0}
+        if f in time_s and t in time_s:
+            out = value * time_s[f] / time_s[t]
+            return f"**Converted:** `{value:g} {from_unit}` = **`{round(out, 4):g} {to_unit}`**"
         return ""
 
     def _diagnose_traceback(self, err_text: str) -> str:

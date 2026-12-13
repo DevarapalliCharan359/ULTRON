@@ -97,6 +97,7 @@ class RAGEngine:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.llm_router = llm_router
+        self._corpus_cache: dict[str, tuple[tuple[int, int], list[sqlite3.Row], list[list[str]], Counter[str]]] = {}
         self._init_schema()
 
     @contextmanager
@@ -199,6 +200,9 @@ class RAGEngine:
                 "SELECT COUNT(*) AS cnt FROM rag_chunks WHERE collection = ?", (coll,)
             ).fetchone()["cnt"]
 
+        if files_updated > 0:
+            self._corpus_cache.clear()
+
         return {
             "ok": True,
             "collection": coll,
@@ -242,6 +246,7 @@ class RAGEngine:
                     """,
                     (collection, title, digest, idx, chunk, now),
                 )
+        self._corpus_cache.clear()
         return {"ok": True, "collection": collection, "chunks": len(pieces), "source": title}
 
     def stats(self) -> dict[str, Any]:
@@ -259,30 +264,44 @@ class RAGEngine:
         self, query_text: str, top_k: int = 4, collection: str = ""
     ) -> list[dict[str, Any]]:
         """Retrieve top-K relevant chunks using dense cosine (if present) + TF-IDF cosine."""
-        with self._connect() as conn:
-            if collection:
-                rows = conn.execute(
-                    "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks WHERE lower(collection) = lower(?)",
-                    (collection.strip(),),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks"
-                ).fetchall()
-
-        if not rows:
-            return []
-
         q_tokens = _tokenize(query_text)
         if not q_tokens:
             return []
 
+        coll_key = collection.strip().lower()
+        with self._connect() as conn:
+            if collection:
+                stat = conn.execute(
+                    "SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS mx FROM rag_chunks WHERE lower(collection) = lower(?)",
+                    (collection.strip(),),
+                ).fetchone()
+            else:
+                stat = conn.execute("SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS mx FROM rag_chunks").fetchone()
+            sig = (int(stat["cnt"]), int(stat["mx"])) if stat else (0, 0)
+            cached = self._corpus_cache.get(coll_key)
+            if cached and cached[0] == sig:
+                rows, doc_tokens, df = cached[1], cached[2], cached[3]
+            else:
+                if collection:
+                    rows = conn.execute(
+                        "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks WHERE lower(collection) = lower(?)",
+                        (collection.strip(),),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks"
+                    ).fetchall()
+                doc_tokens = [_tokenize(r["content"]) for r in rows]
+                df = Counter()
+                for toks in doc_tokens:
+                    df.update(set(toks))
+                self._corpus_cache[coll_key] = (sig, rows, doc_tokens, df)
+
+        if not rows:
+            return []
+
         # Build corpus TF-IDF in pure Python (always available offline)
-        doc_tokens = [_tokenize(r["content"]) for r in rows]
         n_docs = len(doc_tokens)
-        df: Counter[str] = Counter()
-        for toks in doc_tokens:
-            df.update(set(toks))
 
         def tfidf_vec(toks: list[str]) -> dict[str, float]:
             tf = Counter(toks)

@@ -494,6 +494,44 @@ class ButlerMemory:
             cur = conn.execute("DELETE FROM subconscious_memories WHERE id = ?", (int(mem_id),))
             return cur.rowcount > 0
 
+    def forget_subconscious_topic(self, query: str) -> int:
+        q = query.strip().lower()
+        if not q:
+            return 0
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM subconscious_memories WHERE lower(topic) LIKE ? OR lower(fact) LIKE ?",
+                (f"%{q}%", f"%{q}%"),
+            )
+            return cur.rowcount
+
+    def consolidate_subconscious(self) -> int:
+        """Deduplicate normalized redundant subconscious memories, keeping strongest confidence/hits."""
+        import re
+
+        with self._connect() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM subconscious_memories ORDER BY hits DESC, confidence DESC, updated_at DESC, id DESC"
+                ).fetchall()
+            ]
+            seen: dict[str, int] = {}
+            to_delete: list[int] = []
+            for r in rows:
+                norm = re.sub(r"[\s.!?]+$", "", str(r.get("fact", "")).lower()).strip()
+                norm = re.sub(r"\s+", " ", norm)
+                if not norm:
+                    to_delete.append(int(r["id"]))
+                    continue
+                if norm in seen:
+                    to_delete.append(int(r["id"]))
+                else:
+                    seen[norm] = int(r["id"])
+            for mid in to_delete:
+                conn.execute("DELETE FROM subconscious_memories WHERE id = ?", (mid,))
+            return len(to_delete)
+
     def log_subconscious_event(self, category: str, message: str) -> None:
         now = _utc_now()
         with self._connect() as conn:

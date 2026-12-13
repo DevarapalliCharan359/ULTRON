@@ -22,6 +22,7 @@ BLOCKED_PATTERNS = [
     r"\bdel\s+/[sqf]+\s+[a-z]:\\",
     r"\brd\s+/s\s+/q\s+[a-z]:\\",
     r"remove-item\s+.*-recurse.*[a-z]:\\(windows|users|program files)",
+    r"remove-item\s+.*[a-z]:\\(windows|users|program files)\b.*(-recurse|-force)",
     r"\bbcdedit\b",
     r"\bdiskpart\b",
     r"\bcipher\s+/w",
