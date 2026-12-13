@@ -563,7 +563,7 @@ class AutonomousTaskRunner:
             if tool_name == "open_app":
                 from ultron.skills import launcher
 
-                res = launcher.launch_target(str(args.get("target", "")), self.config.web)
+                res = launcher.open_target(str(args.get("target", "")), self.config.web)
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
 
             if tool_name == "set_volume":

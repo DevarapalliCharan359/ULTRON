@@ -704,6 +704,50 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                 self.assertTrue(det["ok"])
                 self.assertEqual(mock_exec.call_count, 1)
 
+    def test_natural_chat_math_time_reminders_and_memory_recall(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+
+            # Small talk, time, math
+            self.assertIn("welcome", brain.process("thanks").reply.lower())
+            self.assertIn("It is", brain.process("what time is it").reply)
+            self.assertIn("72", brain.process("what is 15% of 480").reply)
+            self.assertIn("4465", brain.process("calculate 235 * 19").reply)
+
+            # Natural reminder & timer syntax
+            r1 = brain.process("can you set a reminder for 5 minutes to drink water")
+            self.assertIn("drink water", r1.reply)
+            r2 = brain.process("set a timer for 5 minutes")
+            self.assertIn("timer", r2.reply.lower())
+
+            # Natural Edge navigation, file search, relative volume/brightness, dark mode off
+            self.assertEqual(
+                brain._route_offline_intent("open edge and go to chatgpt.com"),
+                {"action": "open_in_edge", "target": "chatgpt.com"},
+            )
+            self.assertEqual(
+                brain._route_offline_intent("find files named report"),
+                {"action": "find_files", "query": "report"},
+            )
+            self.assertEqual(brain._route_offline_intent("turn up the volume"), {"action": "adjust_volume", "delta": 10})
+            self.assertEqual(brain._route_offline_intent("turn off dark mode"), {"action": "set_theme", "dark": False})
+            self.assertEqual(brain._route_offline_intent("what's on my screen")["action"], "vision_screen")
+            self.assertEqual(brain._route_offline_intent("take a screenshot and explain it")["action"], "vision_screen")
+            self.assertEqual(brain._route_offline_intent("switch to auto"), {"action": "set_llm", "provider": "auto"})
+            self.assertEqual(brain._route_offline_intent("what model are you using"), {"action": "list_llms"})
+
+            # Personal memory save & natural recall
+            brain.process("remember my favorite color is blue")
+            rec = brain.process("what is my favorite color")
+            self.assertIn("blue", rec.reply.lower())
+
+            # Unsaved personal question shouldn't pull unrelated subconscious memories
+            self.assertIsNone(brain._route_offline_intent("what is my shoe size"))
+
 
 if __name__ == "__main__":
     unittest.main()

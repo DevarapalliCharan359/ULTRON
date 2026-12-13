@@ -160,7 +160,7 @@ def resolve_target(target: str) -> tuple[str, str]:
     if lowered in COMMON_WEBSITES:
         return ("url", COMMON_WEBSITES[lowered])
 
-    if re.match(r"^[a-z0-9.-]+\.(com|org|net|io|dev|ai|in|edu|gov)(/.*)?$", lowered):
+    if re.match(r"^[a-z0-9.-]+\.(com|org|net|io|dev|ai|in|edu|gov|app|tv|me|gg|co|uk|de|fr|info|biz|us|ca|au|xyz)(/.*)?$", lowered):
         return ("url", f"https://{raw}")
 
     expanded = os.path.expandvars(os.path.expanduser(raw))

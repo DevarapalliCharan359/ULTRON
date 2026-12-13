@@ -1,4 +1,4 @@
-git commit -m "Harden NLU routing, JSON extraction, Gemini fallback, and autonomous task runner""""Unified Multi-LLM Router for Claude, Gemini, OpenAI-compatible, Ollama, and HuggingFace Transformers."""
+"""Unified Multi-LLM Router for Claude, Gemini, OpenAI-compatible, Ollama, and HuggingFace Transformers."""
 
 from __future__ import annotations
 

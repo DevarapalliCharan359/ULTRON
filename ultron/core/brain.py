@@ -323,8 +323,30 @@ class UltronBrain:
             )
         )
 
-        if low in {"help", "commands", "what can you do", "who are you", "hi", "hello", "hey ultron", "ultron"}:
+        if re.match(r"^(?:hi|hello|hey|hey\s+ultron|ultron|good\s+(?:morning|afternoon|evening)|how\s+are\s+you)\b[!?. ]*$", low):
+            if low in {"hi", "hello", "hey ultron", "ultron"}:
+                return {"action": "help"}
+            return {"action": "smalltalk", "kind": "greet"}
+
+        if re.match(r"^(?:thanks|thank\s+you)(?:\s+ultron)?[!?. ]*$", low):
+            return {"action": "smalltalk", "kind": "thanks"}
+
+        if low in {"help", "commands", "what can you do", "who are you", "who made you"}:
+            if low == "who made you":
+                return {"action": "smalltalk", "kind": "identity"}
             return {"action": "help"}
+
+        if re.search(r"^(?:what\s+(?:time\s+is\s+it|is\s+the\s+(?:current\s+)?time)|current\s+time)\??$", low) or re.search(
+            r"^(?:what(?:'s|\s+is)\s+(?:today'?s\s+)?date|current\s+date)\??$", low
+        ):
+            return {"action": "time_date"}
+
+        pct_m = re.match(r"^(?:what(?:'s|\s+is)\s+|calculate\s+)?(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)\??$", low)
+        if pct_m:
+            return {"action": "math_eval", "expr": f"({pct_m.group(1)} / 100.0) * {pct_m.group(2)}"}
+        calc_m = re.match(r"^(?:calculate|compute|eval|what(?:'s|\s+is))\s+([0-9+\-*/().%\s]+)\??$", low)
+        if calc_m and any(op in calc_m.group(1) for op in "+-*/%"):
+            return {"action": "math_eval", "expr": calc_m.group(1).strip()}
 
         # --- Butler: briefing, projects, tasks, notes ---
         if any(p in low for p in ("daily briefing", "morning briefing", "status briefing", "butler briefing")):
@@ -368,11 +390,16 @@ class UltronBrain:
             return {"action": "recall_notes", "query": (recall.group(1) or "").strip()}
 
         # --- Multi-LLM, Transformers, RAG, Agentic Builder ---
-        if re.search(r"\b(?:list|show|check)\s+(?:llms|models|providers|ai\s+backends)\b", low):
+        if re.search(r"\b(?:list|show|check)\s+(?:llms|models|providers|ai\s+backends)\b", low) or re.search(
+            r"^(?:what|which)\s+(?:ai\s+)?(?:model|provider|llm)\s+(?:are\s+you|is\s+ultron)\s+using\??$", low
+        ):
             return {"action": "list_llms"}
 
+        if low in {"clear chat", "new chat", "reset chat", "start new chat"}:
+            return {"action": "new_chat"}
+
         use_llm = re.search(
-            r"^(?:use|switch\s+(?:ai|llm)\s+to)\s+(auto|claude|gemini|openai|ollama|transformers|offline)$",
+            r"^(?:use|switch\s+(?:(?:ai|llm)\s+)?to)\s+(auto|claude|gemini|openai|ollama|transformers|offline)$",
             low,
         )
         if use_llm:
@@ -413,7 +440,9 @@ class UltronBrain:
 
         # --- Screen Vision, Media, Brightness, Windows, Files & Hotkey ---
         if re.search(
-            r"\b(?:look\s+at|analyze|analyse|inspect|read|explain|describe)\s+(?:my\s+|the\s+)?screen\b|\bwhat\s+is\s+on\s+my\s+screen\b",
+            r"\b(?:look\s+at|analyze|analyse|inspect|read|explain|describe)\s+(?:my\s+|the\s+)?screen\b"
+            r"|\bwhat(?:'s|s|\s+is)\s+on\s+my\s+screen\b"
+            r"|\b(?:take\s+a\s+screenshot|capture\s+screen|screenshot)\s+and\s+(?:explain|analyze|analyse|describe|read)\b",
             low,
         ):
             return {"action": "vision_screen", "prompt": text}
@@ -430,6 +459,10 @@ class UltronBrain:
         set_bright = re.search(r"\bset\s+(?:screen\s+)?brightness\s+(?:to\s+)?(\d{1,3})%?\b", low)
         if set_bright:
             return {"action": "set_brightness", "percent": int(set_bright.group(1))}
+        if re.search(r"\b(?:increase|turn\s+up|raise)\s+(?:the\s+)?(?:screen\s+)?brightness\b|^brightness\s+up$", low):
+            return {"action": "adjust_brightness", "delta": 15}
+        if re.search(r"\b(?:decrease|turn\s+down|lower|dim)\s+(?:the\s+)?(?:screen\s+)?brightness\b|^brightness\s+down$", low):
+            return {"action": "adjust_brightness", "delta": -15}
 
         if re.search(r"\b(?:list|show)\s+(?:open\s+)?windows\b", low):
             return {"action": "list_windows"}
@@ -437,7 +470,7 @@ class UltronBrain:
         if focus_win:
             return {"action": "focus_window", "query": focus_win.group(1).strip()}
 
-        find_file = re.search(r"^(?:find|search|locate)\s+files?\s+(.+)$", text, re.IGNORECASE)
+        find_file = re.search(r"^(?:find|search|locate)\s+files?\s+(?:(?:named|called|matching|like)\s+)?(.+)$", text, re.IGNORECASE)
         if find_file:
             return {"action": "find_files", "query": find_file.group(1).strip()}
         if re.search(r"\borganize\s+downloads\b", low):
@@ -471,13 +504,14 @@ class UltronBrain:
             return {"action": "list_goal_runs"}
 
         # --- Undo, Audit History, Schedules/Reminders, Clipboard, File Analysis, VS Code, Edge CDP & MCP ---
-        if low in {"undo", "undo last action", "undo last"} or re.search(r"^undo\s+(?:the\s+)?last\s+action$", low):
+        if low in {"undo", "undo that", "undo last action", "undo last"} or re.search(r"^undo\s+(?:the\s+)?last\s+action$", low):
             return {"action": "undo_last"}
         if re.search(r"\b(?:action\s+history|audit\s+log|undo\s+history)\b", low):
             return {"action": "audit_history"}
 
         rem_m = re.search(
-            r"^(?:remind\s+me\s+in|set\s+reminder\s+in)\s+(\d+)\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)\s+(?:to\s+)?(.+)$",
+            r"^(?:(?:can\s+you|please)\s+)?(?:remind\s+me\s+(?:in|after)|set\s+(?:a\s+)?(?:reminder|timer)\s+(?:in|for))\s+(\d+)\s*"
+            r"(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)(?:\s+(?:to|for)\s+(.+))?$",
             text,
             re.IGNORECASE,
         )
@@ -485,7 +519,8 @@ class UltronBrain:
             qty = int(rem_m.group(1))
             unit = rem_m.group(2).lower()
             mult = 3600 if unit.startswith(("hr", "hour")) else (60 if unit.startswith("min") else 1)
-            return {"action": "add_reminder", "delay_sec": qty * mult, "prompt": rem_m.group(3).strip()}
+            msg_prompt = (rem_m.group(3) or f"{qty} {rem_m.group(2)} timer").strip()
+            return {"action": "add_reminder", "delay_sec": qty * mult, "prompt": msg_prompt}
 
         sched_m = re.search(
             r"^(?:schedule\s+)?every\s+(\d+)\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)\s+(.+)$",
@@ -560,6 +595,10 @@ class UltronBrain:
         set_vol = None if is_question_like else re.search(r"\bset\s+(?:system\s+)?volume\s+(?:to\s+)?(\d{1,3})%?\b", low)
         if set_vol:
             return {"action": "set_volume", "percent": int(set_vol.group(1))}
+        if re.search(r"\b(?:turn\s+up|increase|raise)\s+(?:the\s+)?volume\b|^volume\s+up$", low):
+            return {"action": "adjust_volume", "delta": 10}
+        if re.search(r"\b(?:turn\s+down|decrease|lower)\s+(?:the\s+)?volume\b|^volume\s+down$", low):
+            return {"action": "adjust_volume", "delta": -10}
 
         if re.search(r"\b(?:mute\s+(?:system|audio|sound|volume)|mute)\b", low) and "unmute" not in low:
             return {"action": "set_mute", "muted": True}
@@ -619,6 +658,13 @@ class UltronBrain:
         )
         if open_edge_m:
             return {"action": "open_in_edge", "target": open_edge_m.group(1).strip()}
+        open_edge_nav = re.search(
+            r"^(?:please\s+)?(?:open|launch|start)\s+(?:microsoft\s+)?edge\s+(?:and\s+)?(?:go\s+to|open|visit|navigate\s+to)\s+(.+)$",
+            text,
+            re.IGNORECASE,
+        )
+        if open_edge_nav:
+            return {"action": "open_in_edge", "target": open_edge_nav.group(1).strip()}
         dl_match = re.search(r"^download\s+(https?://\S+)(?:\s+as\s+([^\s]+))?$", text, re.IGNORECASE)
         if dl_match:
             return {"action": "download_url", "url": dl_match.group(1), "filename": dl_match.group(2) or ""}
@@ -636,9 +682,13 @@ class UltronBrain:
             return {"action": "web_task", "instruction": web_task_m.group(1).strip()}
 
         # --- Windows 11 Settings & System Changes ---
-        if not is_question_like and re.search(r"\b(?:enable|switch\s+to|set)\s+dark\s+mode\b|^dark\s+mode$", low):
+        if not is_question_like and re.search(
+            r"\b(?:enable|switch\s+to|set|turn\s+on)\s+dark\s+mode\b|\bturn\s+off\s+light\s+mode\b|^dark\s+mode$", low
+        ):
             return {"action": "set_theme", "dark": True}
-        if not is_question_like and re.search(r"\b(?:enable|switch\s+to|set)\s+light\s+mode\b|^light\s+mode$", low):
+        if not is_question_like and re.search(
+            r"\b(?:enable|switch\s+to|set|turn\s+on)\s+light\s+mode\b|\bturn\s+off\s+dark\s+mode\b|^light\s+mode$", low
+        ):
             return {"action": "set_theme", "dark": False}
         if re.search(r"\b(?:check|get)\s+(?:windows\s+)?theme\b", low):
             return {"action": "get_theme"}
@@ -655,7 +705,10 @@ class UltronBrain:
             return {"action": "power_action", "mode": "restart"}
         if low in {"shutdown pc", "shut down pc"}:
             return {"action": "power_action", "mode": "shutdown"}
-        if re.search(r"\b(?:network\s+status|wifi\s+status|ip\s+address)\b", low):
+        if re.search(
+            r"\b(?:network\s+status|wifi\s+status|ip\s+address|internet\s+connection|connected\s+to\s+wi-?fi|what(?:'s|\s+is)\s+my\s+ip)\b",
+            low,
+        ):
             return {"action": "network_status"}
         if re.search(r"\bflush\s+dns\b", low):
             return {"action": "flush_dns"}
@@ -778,10 +831,99 @@ class UltronBrain:
             if not re.search(r"\b(?:a\s+python|python\s+(?:script|code|loop|program)|script\s+to|function\s+to|learning)\b", target, re.IGNORECASE):
                 return {"action": "open", "target": target}
 
+        personal_q = re.match(r"^what(?:'s|\s+is)\s+my\s+([a-z0-9\s]{2,40})\??$", low)
+        if personal_q:
+            key = personal_q.group(1).strip()
+            if key not in {"ip", "ip address", "volume", "brightness", "theme", "cpu usage", "ram usage"}:
+                notes = self.butler.memory.search_notes(key, limit=3)
+                toks = [t for t in key.split() if len(t) >= 3]
+                sub_hits = [
+                    s
+                    for s in self.butler.memory.recall_subconscious(key, limit=5)
+                    if toks and any(t in f"{s.get('topic', '')} {s.get('fact', '')}".lower() for t in toks)
+                ]
+                if notes or sub_hits:
+                    return {"action": "recall_personal", "query": key}
+
         return None
 
     def _execute_intent(self, intent: dict[str, Any], original_text: str) -> BrainResponse:
         action = intent.get("action", "")
+
+        if action == "smalltalk":
+            kind = str(intent.get("kind", "greet"))
+            if kind == "thanks":
+                reply = f"You're welcome, {self.config.user_name}. Ready whenever you need me."
+            elif kind == "identity":
+                reply = (
+                    f"I'm **ULTRON**, your Windows 11 AI Butler — built to manage your PC, surf the web via Edge, "
+                    f"run multi-LLM & RAG workflows, and execute multi-step autonomous tasks."
+                )
+            else:
+                reply = f"Systems online, {self.config.user_name}. How can I assist you?"
+            return BrainResponse(reply=reply, speak_text=reply)
+
+        if action == "time_date":
+            from datetime import datetime
+
+            now = datetime.now()
+            reply = now.strftime("It is **%I:%M %p** on **%A, %B %d, %Y**.")
+            return BrainResponse(reply=reply, speak_text=now.strftime("It is %I:%M %p on %A, %B %d."))
+
+        if action == "math_eval":
+            expr = str(intent.get("expr", ""))
+            val = self._eval_safe_math(expr)
+            if val is not None:
+                fmt = int(val) if isinstance(val, float) and val.is_integer() else round(val, 6)
+                return BrainResponse(reply=f"**Result:** `{fmt}`", speak_text=f"The result is {fmt}.")
+            return BrainResponse(reply=f"Could not evaluate expression `{expr}`.")
+
+        if action == "recall_personal":
+            q = str(intent.get("query", ""))
+            toks = [t for t in q.lower().split() if len(t) >= 3]
+            notes = self.butler.memory.search_notes(q, limit=5)
+            sub_hits = [
+                s
+                for s in self.butler.memory.recall_subconscious(q, limit=5)
+                if not toks or any(t in f"{s.get('topic', '')} {s.get('fact', '')}".lower() for t in toks)
+            ]
+            parts: list[str] = []
+            for n in notes:
+                parts.append(f"- {n['content']}")
+            for s in sub_hits:
+                fact = str(s.get("fact", ""))
+                if fact and all(fact not in p for p in parts):
+                    parts.append(f"- {fact}")
+            if parts:
+                return BrainResponse(reply="**From your ULTRON memory:**\n" + "\n".join(parts))
+
+        if action == "adjust_volume":
+            delta = int(intent.get("delta", 10))
+            cur = audio_devices.get_system_volume()
+            cur_pct = int(cur.get("volume_percent", 50)) if cur.get("ok") else 50
+            new_pct = max(0, min(100, cur_pct + delta))
+            pending = PendingAction(
+                action_id=str(uuid.uuid4())[:8],
+                title=f"Adjust Windows volume from {cur_pct}% to {new_pct}%",
+                description=f"Change system master volume to {new_pct}%.",
+                risk=RiskLevel.CONFIRM,
+                executor=lambda: self._exec_set_volume(new_pct),
+            )
+            return self._confirm_or_run(pending)
+
+        if action == "adjust_brightness":
+            delta = int(intent.get("delta", 15))
+            cur = win11_settings.get_brightness()
+            cur_pct = int(cur.get("brightness", 70)) if cur.get("ok") else 70
+            new_pct = max(0, min(100, cur_pct + delta))
+            pending = PendingAction(
+                action_id=str(uuid.uuid4())[:8],
+                title=f"Adjust screen brightness from {cur_pct}% to {new_pct}%",
+                description=f"Update display brightness to {new_pct}% via WMI.",
+                risk=RiskLevel.CONFIRM,
+                executor=lambda: self._exec_set_brightness(new_pct),
+            )
+            return self._confirm_or_run(pending)
 
         if action == "help":
             reply = (
@@ -860,7 +1002,11 @@ class UltronBrain:
             lines = [f"- **#{n['id']}** ({n['created_at']}): {n['content']}" for n in notes]
             return BrainResponse(reply="**Saved Notes:**\n" + "\n".join(lines))
 
-        # --- Multi-LLM / Transformers / RAG / Agentic Builder ---
+        # --- Multi-LLM, Transformers, RAG, Agentic Builder ---
+        if action == "new_chat":
+            self.new_session("New Chat")
+            return BrainResponse(reply="Started a fresh conversation session.", speak_text="Started a new chat.")
+
         if action == "list_llms":
             provs = self.butler.llm.available_providers()
             lines = [
@@ -1955,6 +2101,43 @@ class UltronBrain:
         if res.get("ok"):
             self.butler.memory.mark_undone(int(item["id"]))
         return res
+    @staticmethod
+    def _eval_safe_math(expr: str) -> float | None:
+        import ast
+        import operator
+
+        ops = {
+            ast.Add: operator.add,
+            ast.Sub: operator.sub,
+            ast.Mult: operator.mul,
+            ast.Div: operator.truediv,
+            ast.FloorDiv: operator.floordiv,
+            ast.Mod: operator.mod,
+            ast.Pow: operator.pow,
+        }
+        unary_ops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+        def _eval(node: ast.AST) -> float:
+            if isinstance(node, ast.Expression):
+                return _eval(node.body)
+            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+                return float(node.value)
+            if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
+                return float(unary_ops[type(node.op)](_eval(node.operand)))
+            if isinstance(node, ast.BinOp) and type(node.op) in ops:
+                left = _eval(node.left)
+                right = _eval(node.right)
+                if isinstance(node.op, ast.Pow) and abs(right) > 100:
+                    raise ValueError("Exponent too large")
+                return float(ops[type(node.op)](left, right))
+            raise ValueError("Unsupported math expression")
+
+        try:
+            tree = ast.parse(expr.strip(), mode="eval")
+            return _eval(tree)
+        except Exception:
+            return None
+
     @staticmethod
     def _run_ahk_installer(script_path: Path) -> dict[str, Any]:
         import subprocess
