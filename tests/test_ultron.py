@@ -1010,6 +1010,33 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             brain.process("forget topic tea")
             self.assertNotIn("tea", brain.butler.subconscious.recall_context("tea").lower())
 
+    def test_mission_iterations_101_to_112_datasets_planner_3d_json(self) -> None:
+        from tests.eval_datasets import run_dataset_suite
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            ds = run_dataset_suite(tp)
+            self.assertEqual(ds["passed"], ds["total"])
+            self.assertGreaterEqual(ds["total"], 16)
+
+            cfg = UltronConfig(output_dir=str(tp / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tp / "ultron.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            brain = UltronBrain(cfg)
+
+            plan_res = brain.butler.task_runner._run_deterministic_plan("dk1", "switch to dark mode", on_progress=None)
+            self.assertIsNotNone(plan_res.get("pending_action"))
+            self.assertIn("Dark", plan_res["pending_action"].title)
+
+            self.assertTrue(brain.butler.task_runner._execute_tool("math_eval", {"expr": "2 ** 5"})["observation"] == "32")
+            self.assertFalse(brain.butler.task_runner._execute_tool("verify_app", {"target": "   "})["ok"])
+            self.assertIn("141.37", brain.process("volume of cylinder radius 3 height 5").reply)
+            self.assertIn("64", brain.process("volume of cube side 4").reply)
+            self.assertIn("18 for 5", brain.process("which is cheaper: $12 for 3 items or $18 for 5 items?").reply)
+            self.assertIn('"a":', brain.process('format json: {"z":2,"a":[1,3]}').reply)
+            self.assertIn("git init", brain.process("fatal: not a git repository").reply.lower())
+            self.assertTrue(any("zero" in x.lower() for x in AgentBuilder.audit_python_code("x = 5 / 0")))
+
 
 if __name__ == "__main__":
     unittest.main()

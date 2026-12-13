@@ -290,6 +290,9 @@ class AgentBuilder:
                 for kw in node.keywords:
                     if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
                         issues.append(f"Security risk: `shell=True` subprocess call at line {node.lineno}; pass an argument list instead.")
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.FloorDiv, ast.Mod)):
+                if isinstance(node.right, ast.Constant) and node.right.value == 0:
+                    issues.append(f"ZeroDivision risk: literal divisor `0` at line {node.lineno}.")
         return issues
 
     @staticmethod

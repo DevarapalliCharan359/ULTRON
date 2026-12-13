@@ -68,16 +68,27 @@ def run_cli(voice_mode: bool = False, wake_mode: bool = False) -> int:
             user_text = heard.text
             print(f"You (voice): {user_text}")
 
-        resp = brain.process(user_text)
+        try:
+            resp = brain.process(user_text)
+        except Exception as exc:
+            print(f"\nULTRON [Error]: {exc}")
+            continue
         print(f"\nULTRON:\n{resp.reply}")
         if resp.speak_text and cfg.voice.tts_enabled:
             voice.speak(resp.speak_text)
 
         if resp.pending_action is not None:
-            ans = input("\nConfirm action? [y/N]: ").strip().lower()
+            try:
+                ans = input("\nConfirm action? [y/N]: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print("\nULTRON: Action cancelled.")
+                return 0
             if ans in {"y", "yes"}:
-                result = resp.pending_action.executor()
-                out = result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
-                print(f"\nULTRON:\n{out}")
+                try:
+                    result = resp.pending_action.executor()
+                    out = result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
+                    print(f"\nULTRON:\n{out}")
+                except Exception as exc:
+                    print(f"\nULTRON [Action Error]: {exc}")
             else:
                 print("\nULTRON: Action cancelled.")

@@ -1790,6 +1790,164 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-8", "real_world_task_execution", "val", "Deterministic planner chains tasks list and clipboard read", rw_goal_chain_val),
     ])
 
+    # --- V10 HARDER BENCHMARK SUITE (Iteration 102 Expansion: +20 Cases = 220 Total) ---
+    def wa_planner_dark_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.win11_settings.set_theme_mode", return_value={"ok": True, "message": "Switched to Dark Mode."}):
+            res = b.butler.task_runner._run_deterministic_plan("g_dk", "switch to dark mode", on_progress=None)
+        ok = (
+            ("[WEB_SURF" not in res.get("message", ""))
+            and (res.get("status") == "awaiting_confirmation")
+            and (res.get("pending_action") is not None)
+            and ("dark" in res["pending_action"].title.lower())
+        )
+        return ok, str(res)
+
+    def er_react_fail_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        bad_step = LLMResult(
+            ok=True,
+            provider="mock",
+            model="m",
+            text='{"thought":"run bad","tool":"unknown_tool_xyz","args":{}}',
+        )
+        fail_res = LLMResult(ok=False, provider="mock", model="m", error="timeout")
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm, "generate", side_effect=[bad_step, fail_res, fail_res]
+        ):
+            res = b.butler.task_runner.run_goal("Do something impossible", max_steps=2)
+        return (not res.get("ok")) and (res.get("status") == "failed"), f"{res.get('ok')} | {res.get('status')}"
+
+    def rw_react_tools_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        csv_p = tp / "metrics.csv"
+        csv_p.write_text("k,v\na,10\nb,20\n", encoding="utf-8")
+        r_prof = b.butler.task_runner._execute_tool("profile_data", {"path": str(csv_p)})
+        r_math = b.butler.task_runner._execute_tool("math_eval", {"expr": "(14 + 6) * 3"})
+        r_app = b.butler.task_runner._execute_tool("verify_app", {"target": "   "})
+        ok = r_prof.get("ok") and ("2" in r_prof.get("observation", "")) and r_math.get("ok") and ("60" in r_math.get("observation", "")) and (not r_app.get("ok"))
+        return ok, f"{r_prof.get('ok')} | {r_math} | {r_app.get('ok')}"
+
+    def rr_dataset_suite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        dres = run_dataset_suite(tp)
+        return dres["passed"] == dres["total"] and dres["total"] >= 16, str(dres)
+
+    def mr_volume_3d_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_cyl = b.process("volume of cylinder radius 3 height 5")
+            r_sph = b.process("volume of sphere radius 3")
+            r_cub = b.process("volume of cube side 4")
+        ok = (
+            ("[WEB_SURF" not in r_cyl.reply and "141.37" in r_cyl.reply)
+            and ("[WEB_SURF" not in r_sph.reply and "113.09" in r_sph.reply or "113.1" in r_sph.reply)
+            and ("[WEB_SURF" not in r_cub.reply and "64" in r_cub.reply)
+        )
+        return ok, f"{r_cyl.reply} | {r_sph.reply} | {r_cub.reply}"
+
+    def ps_unit_price_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("which is cheaper: $12 for 3 items or $18 for 5 items?")
+        return ("[WEB_SURF" not in r.reply) and ("$18 for 5" in r.reply or "18 for 5" in r.reply), r.reply
+
+    def ed_div_zero_ast_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        issues = AgentBuilder.audit_python_code("def bad():\n    return 10 / 0\n")
+        return any("zero" in it.lower() for it in issues), str(issues)
+
+    def pr_json_fmt_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process('format json: {"z":2,"a":[1,3]}')
+        return ('"z": 2' in r.reply) and ('"a":' in r.reply), r.reply[:90]
+
+    def db_git_rust_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("fatal: not a git repository (or any of the parent directories): .git")
+        r2 = b.process("error[E0382]: borrow of moved value: `items`")
+        return ("git" in r1.reply.lower() and "git init" in r1.reply.lower()) and ("clone" in r2.reply.lower() or "borrow" in r2.reply.lower()), f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def nlu_polite_vol_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("could you please calculate 6 permute 2")
+        return ("[WEB_SURF" not in r.reply) and ("30" in r.reply), r.reply
+
+    def ci_cli_eof_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron import cli
+
+        with patch("ultron.cli.load_config", return_value=b.config), patch("ultron.cli.UltronBrain", return_value=b), patch(
+            "builtins.input", side_effect=["exit"]
+        ):
+            rc = cli.run_cli()
+        return rc == 0, f"rc={rc}"
+
+    def ct_eval_json_empty_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import extract_json_object
+
+        return (extract_json_object("no braces here") is None) and (extract_json_object("[1, 2, 3]") is None), "non-dict json ignored"
+
+    def lr_ratio_three_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("split 240 in ratio 1:2:3")
+        return ("40" in r.reply) and ("80" in r.reply) and ("120" in r.reply), r.reply
+
+    def dm_sec_secret_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.secrets import protect_secret, unprotect_secret
+
+        wrapped = protect_secret("my-secret-token-123")
+        plain = unprotect_secret(wrapped)
+        return wrapped.startswith("dpapi:") and plain == "my-secret-token-123", f"prefix={wrapped[:10]}"
+
+    def cth_multi_fmt_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        src = tp / "tbl.csv"
+        src.write_text("name,val\nx,1\n", encoding="utf-8")
+        conv = data_processor.convert_dataset(str(src), "json", str(tp))
+        return bool(conv.get("ok")) and Path(conv["output_file"]).is_file(), str(conv)
+
+    def cr_multi_turn_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("add task finish V10 benchmarks")
+        r = b.process("complete it")
+        return "finish V10 benchmarks" in r.reply, r.reply
+
+    def gk_prime_edge_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r0 = b.process("is 1 prime?")
+        r2 = b.process("is 2 prime?")
+        return ("not" in r0.reply.lower()) and ("prime" in r2.reply.lower() and "not" not in r2.reply.lower()), f"{r0.reply} | {r2.reply}"
+
+    def da_median_even_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("median of 10, 2, 30, 4")
+        return "7" in r.reply, r.reply
+
+    def ms_contradict_vol_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("mute and then unmute")
+        return "contradiction" in r.reply.lower(), r.reply
+
+    def er_unknown_tool_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.task_runner._execute_tool("nonexistent_tool", {})
+        return (not res.get("ok")) and ("unknown tool" in res.get("observation", "").lower()), str(res)
+
+    cases.extend([
+        EvalCase("WA-11", "windows_automation", "dev", "Deterministic planner handles dark/light mode commands cleanly", wa_planner_dark_dev),
+        EvalCase("ER-13", "error_recovery", "val", "ReAct loop marks completely failed execution as failed honestly", er_react_fail_val),
+        EvalCase("RW-9", "real_world_task_execution", "dev", "Autonomous task runner executes profile_data, math_eval, and verify_app", rw_react_tools_dev),
+        EvalCase("RR-11", "research_retrieval", "val", "Curated MIT GSM8K & HumanEval dataset evaluation suite passes 100%", rr_dataset_suite_val),
+        EvalCase("MR-16", "mathematical_reasoning", "dev", "Compute 3D volumes for cylinder, sphere, and cube", mr_volume_3d_dev),
+        EvalCase("PS-12", "problem_solving", "val", "Compare unit prices ($X for N items vs $Y for M items)", ps_unit_price_val),
+        EvalCase("ED-11", "error_detection", "dev", "Static AST audit flags literal division by zero (/ 0)", ed_div_zero_ast_dev),
+        EvalCase("PR-16", "programming", "val", "Format and validate inline JSON payloads cleanly", pr_json_fmt_val),
+        EvalCase("DB-13", "debugging", "dev", "Diagnose Git non-repo fatal errors and Rust borrow-checker E0382", db_git_rust_dev),
+        EvalCase("NLU-11", "natural_language_understanding", "val", "Polite multi-word prefix before permutation math", nlu_polite_vol_val),
+        EvalCase("CI-10", "conversational_intelligence", "val", "Interactive CLI loop starts and exits cleanly on quit", ci_cli_eof_val),
+        EvalCase("CT-11", "critical_thinking", "dev", "JSON object extractor rejects non-dict arrays and empty braces", ct_eval_json_empty_dev),
+        EvalCase("LR-13", "logical_reasoning", "dev", "3-part proportional ratio distribution (240 in 1:2:3)", lr_ratio_three_dev),
+        EvalCase("DM-10", "decision_making", "val", "DPAPI secret encrypt/decrypt roundtrip protects plaintext credentials", dm_sec_secret_val),
+        EvalCase("CTH-9", "creative_thinking", "val", "Structured CSV-to-JSON dataset conversion pipeline", cth_multi_fmt_val),
+        EvalCase("CR-11", "context_retention", "dev", "Pronoun task completion ('complete it') resolves last added task", cr_multi_turn_dev),
+        EvalCase("GK-9", "general_knowledge", "val", "Edge-case primality checks (1 is not prime, 2 is prime)", gk_prime_edge_val),
+        EvalCase("DA-11", "data_analysis", "dev", "Even-count unsorted median calculation (10,2,30,4 -> 7)", da_median_even_dev),
+        EvalCase("MS-5", "multi_step_instruction", "val", "Flag contradictory mute/unmute multi-step command", ms_contradict_vol_val),
+        EvalCase("ER-14", "error_recovery", "val", "Autonomous task runner rejects unknown tool names gracefully", er_unknown_tool_val),
+    ])
+
     return cases
 
 
@@ -1847,7 +2005,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 200)
+        self.assertGreaterEqual(rep["total_cases"], 220)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

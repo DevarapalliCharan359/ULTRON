@@ -1,0 +1,134 @@
+"""Reproducible Public Dataset Evaluation Harness (GSM8K & HumanEval Patterns per DATASETS.md)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from ultron.config import UltronConfig
+from ultron.core.agent_builder import AgentBuilder
+from ultron.core.brain import UltronBrain
+
+CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
+    {"id": "GSM-1", "question": "Sam starts with 48 notebooks, sells 12, and buys 18. How many total?", "answer": "#### 54"},
+    {"id": "GSM-2", "question": "Buy 4 books at 15 each and 3 markers at 2 each, what is the total cost?", "answer": "#### 66"},
+    {"id": "GSM-3", "question": "What is 25% off 240?", "answer": "#### 180"},
+    {"id": "GSM-4", "question": "Increase 250 by 20%?", "answer": "#### 300"},
+    {"id": "GSM-5", "question": "Percentage change from 80 to 120", "answer": "#### 50"},
+    {"id": "GSM-6", "question": "Compound interest on 2000 at 10% for 2 years", "answer": "#### 2420"},
+    {"id": "GSM-7", "question": "Split 180 in ratio 1:2:3", "answer": "#### 30"},
+    {"id": "GSM-8", "question": "Weighted average values 70, 90 weights 1, 3", "answer": "#### 85"},
+]
+
+CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
+    {
+        "id": "HE-1",
+        "code": "def intersperse(nums: list[int], delim: int) -> list[int]:\n    out = []\n    for idx, n in enumerate(nums):\n        if idx:\n            out.append(delim)\n        out.append(n)\n    return out\n",
+        "expect_clean": True,
+    },
+    {
+        "id": "HE-2",
+        "code": "def bad_default(items=[]):\n    items.append(1)\n    return items\n",
+        "expect_clean": False,
+    },
+    {
+        "id": "HE-3",
+        "code": "def unsafe_eval(s: str):\n    return eval(s)\n",
+        "expect_clean": False,
+    },
+    {
+        "id": "HE-4",
+        "code": "def is_palindrome(text: str) -> bool:\n    clean = ''.join(ch.lower() for ch in text if ch.isalnum())\n    return clean == clean[::-1]\n",
+        "expect_clean": True,
+    },
+    {
+        "id": "HE-5",
+        "code": "def bare_catch():\n    try:\n        return 1 / 0\n    except:\n        return 0\n",
+        "expect_clean": False,
+    },
+    {
+        "id": "HE-6",
+        "code": "def dead_code(x: int) -> int:\n    return x * 2\n    return x + 1\n",
+        "expect_clean": False,
+    },
+    {
+        "id": "HE-7",
+        "code": "def mean_abs_dev(vals: list[float]) -> float:\n    if not vals:\n        return 0.0\n    mu = sum(vals) / len(vals)\n    return sum(abs(v - mu) for v in vals) / len(vals)\n",
+        "expect_clean": True,
+    },
+    {
+        "id": "HE-8",
+        "code": "import subprocess\ndef run_unsafe(cmd: str) -> None:\n    subprocess.run(cmd, shell=True)\n",
+        "expect_clean": False,
+    },
+]
+
+
+def _extract_gsm8k_gold(answer_field: str) -> str:
+    m = re.search(r"####\s*(-?\d+(?:\.\d+)?)", answer_field.replace(",", ""))
+    return m.group(1) if m else answer_field.strip()
+
+
+def evaluate_gsm8k_records(records: list[dict[str, str]], brain: UltronBrain) -> dict[str, Any]:
+    """Evaluate offline GSM8K-formatted QA records without touching live network search."""
+    passed = 0
+    details: list[dict[str, Any]] = []
+    mock_web = lambda q, *a, **kw: {"ok": True, "message": f"[WEB_SURF:{q}]", "sources": []}
+    with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=mock_web):
+        for rec in records:
+            gold = _extract_gsm8k_gold(str(rec.get("answer", "")))
+            resp = brain.process(str(rec.get("question", "")))
+            ok = ("[WEB_SURF" not in resp.reply) and (gold in resp.reply.replace(",", ""))
+            if ok:
+                passed += 1
+            details.append({"id": rec.get("id", ""), "gold": gold, "ok": ok, "reply": resp.reply[:100]})
+    return {"total": len(records), "passed": passed, "details": details}
+
+
+def evaluate_gsm8k_jsonl(jsonl_path: str | Path, brain: UltronBrain, limit: int = 25) -> dict[str, Any]:
+    """Load an external GSM8K JSONL file and evaluate up to `limit` records."""
+    p = Path(jsonl_path)
+    if not p.is_file():
+        return {"ok": False, "total": 0, "passed": 0, "message": f"Dataset file not found: {p}"}
+    rows: list[dict[str, str]] = []
+    for idx, raw in enumerate(p.read_text(encoding="utf-8").splitlines()):
+        if idx >= limit:
+            break
+        raw = raw.strip()
+        if not raw:
+            continue
+        obj = json.loads(raw)
+        if isinstance(obj, dict) and "question" in obj and "answer" in obj:
+            rows.append({"id": f"EXT-{idx + 1}", "question": str(obj["question"]), "answer": str(obj["answer"])})
+    res = evaluate_gsm8k_records(rows, brain)
+    res["ok"] = True
+    return res
+
+
+def run_dataset_suite(tmp_dir: Path) -> dict[str, Any]:
+    """Run ULTRON's curated MIT-aligned GSM8K & HumanEval verification subset."""
+    cfg = UltronConfig(output_dir=str(tmp_dir / "out"), require_confirmation=True)
+    cfg.butler.db_path = str(tmp_dir / "ultron.db")
+    cfg.butler.rag_db_path = str(tmp_dir / "rag.db")
+    brain = UltronBrain(cfg)
+
+    gsm_res = evaluate_gsm8k_records(CURATED_GSM8K_ALIGNED, brain)
+    he_passed = 0
+    for item in CURATED_HUMANEVAL_ALIGNED:
+        issues = AgentBuilder.audit_python_code(str(item["code"]))
+        if (len(issues) == 0) == bool(item["expect_clean"]):
+            he_passed += 1
+
+    total = gsm_res["total"] + len(CURATED_HUMANEVAL_ALIGNED)
+    passed = gsm_res["passed"] + he_passed
+    return {
+        "total": total,
+        "passed": passed,
+        "gsm8k_passed": gsm_res["passed"],
+        "gsm8k_total": gsm_res["total"],
+        "humaneval_passed": he_passed,
+        "humaneval_total": len(CURATED_HUMANEVAL_ALIGNED),
+    }

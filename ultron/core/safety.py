@@ -63,3 +63,47 @@ def is_within_dir(target: Path, parent: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+def eval_safe_math(expr: str) -> float | None:
+    """Safely evaluate arithmetic expressions (including sqrt and bounded exponents) via AST."""
+    import ast
+    import math
+    import operator
+
+    ops = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+    }
+    unary_ops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+    def _eval(node: ast.AST) -> float:
+        if isinstance(node, ast.Expression):
+            return _eval(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return float(node.value)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
+            return float(unary_ops[type(node.op)](_eval(node.operand)))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sqrt" and len(node.args) == 1:
+            val = _eval(node.args[0])
+            if val < 0:
+                raise ValueError("Negative sqrt")
+            return float(math.sqrt(val))
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            left = _eval(node.left)
+            right = _eval(node.right)
+            if isinstance(node.op, ast.Pow) and abs(right) > 100:
+                raise ValueError("Exponent too large")
+            return float(ops[type(node.op)](left, right))
+        raise ValueError("Unsupported math expression")
+
+    try:
+        tree = ast.parse(expr.strip(), mode="eval")
+        return _eval(tree)
+    except Exception:
+        return None

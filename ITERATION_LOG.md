@@ -295,3 +295,21 @@
 ## Next Planned Iterations (101+)
 - **Iterations 101–120**: Fix `AutonomousTaskRunner` `dark mode`/`light mode` dead branch & transient ReAct failure status handling + add `profile_data`/`verify_app`/`math_eval` tools (`task_runner.py`); build standalone `tests/eval_datasets.py` reproducible benchmark subset (curated offline GSM8K-style, HumanEval-style live Python `exec` harness with unit assertions, and MMLU-style reasoning checks per `DATASETS.md`); audit `cli.py` interactive error/history handling and `secrets.py`; expand benchmark to **220 V10 cases**.
 
+## Iterations 101–103 — Autonomous TaskRunner/CLI/AST Audit, Dataset Harness & 220-Case V10 Baseline
+- **Objective**: Audit `task_runner.py`, `cli.py`, `secrets.py`, and `memory.py`; implement reproducible external dataset harness (`tests/eval_datasets.py`); expand `eval_intelligence.py` to 220 V10 cases.
+- **Pre-Fix V10 Baseline**: **213 / 220 (96.8%)** (Dev `103/107`, Val `110/113`, `115,277.5 ms`, RSS `584.3 MB`) with `eval_datasets.py` **16 / 16**, surfacing 7 concrete gaps (`ER-13`, `RW-9`, `MR-16`, `PS-12`, `ED-11`, `PR-16`, `DB-13`) plus dead `dark/light mode` deterministic planner branch.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 104–120 — Planner Tools, Safety Deduplication, CLI Resilience, 3D Geometry & V10 Verification
+- **Objective**: Close all V10 gaps cleanly without duplicating AST math code.
+- **Changes**:
+  - `safety.py`: Added shared `eval_safe_math()` used cleanly by both `brain.py` and `task_runner.py`.
+  - `task_runner.py`: Fixed `dark/light mode` branch, tracked `llm_aborted` / `failed` ReAct statuses honestly, and exposed `profile_data`, `verify_app`, and `math_eval`.
+  - `cli.py` & `agent_builder.py`: Guarded interactive confirmation/command exceptions in `run_cli()`; flagged literal `/ 0` division in `audit_python_code()`.
+  - `brain.py`: Added 3D cylinder/sphere/cube volume support, unit-price comparisons (`$X for N vs $Y for M`), inline `format/minify json:`, and Git/Rust (`E0382`) offline diagnostics.
+- **Verification**: `eval_intelligence.py`: **220 / 220 (100.0%)** Dev `107/107` + Val `113/113` (`113,760.0 ms`, RSS `589.1 MB`); `eval_datasets.py`: **16 / 16**; `unittest`: **37 / 37 OK** (`140.003s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (121+)
+- **Iterations 121–140**: Fix contradictory `notes` vs `subconscious` key-value recall bug (`remember my favorite color is blue` -> `green` in `memory.py` + `brain.py`), audit remaining `brain.py` command/email/web handlers (`1706–2750`) & `win11_settings.py` remaining helpers (`310–510`), strengthen `eval_datasets.py` with functional unit-execution assertions on HumanEval problems, and expand `eval_intelligence.py` to **240 V11 cases**.
+

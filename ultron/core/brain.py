@@ -13,7 +13,7 @@ from ultron.config import UltronConfig, save_config
 from ultron.core.agent_builder import AgentBuilder
 from ultron.core.butler import AIButler
 from ultron.core.llm_providers import extract_json_object
-from ultron.core.safety import PendingAction, RiskLevel, check_command_safety, is_within_dir
+from ultron.core.safety import PendingAction, RiskLevel, check_command_safety, eval_safe_math, is_within_dir
 from ultron.core.voice import compose_spoken_response
 from ultron.skills import (
     app_verifier,
@@ -394,9 +394,9 @@ class UltronBrain:
             if ops_found:
                 return {"action": "math_eval", "expr": repr(val)}
 
-        # Comparison reasoning ("which is larger: 3/4 or 0.72?", "which is heavier: 2 kg or 1500 g?")
+        # Comparison reasoning ("which is larger: 3/4 or 0.72?", "which is heavier: 2 kg or 1500 g?", unit pricing)
         cmp_m = re.match(
-            r"^(?:which|what)\s+is\s+(larger|bigger|greater|smaller|less|heavier|lighter|longer|shorter|faster)\s*[:?]?\s*(.+?)\s+(?:or|vs\.?)\s+(.+?)\??$",
+            r"^(?:which|what)\s+is\s+(larger|bigger|greater|smaller|less|heavier|lighter|longer|shorter|faster|cheaper|pricier|expensive)\s*[:?]?\s*(.+?)\s+(?:or|vs\.?)\s+(.+?)\??$",
             low,
         )
         if cmp_m:
@@ -466,6 +466,13 @@ class UltronBrain:
         )
         if code_aud:
             return {"action": "audit_code", "code": code_aud.group(1).strip()}
+        json_fmt = re.match(
+            r"^(format|pretty(?:\s+print)?|minify)\s+json\s*:\s*(.+)$",
+            text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if json_fmt:
+            return {"action": "format_json", "mode": json_fmt.group(1).lower(), "raw": json_fmt.group(2).strip()}
 
         # Session conversation summary
         if re.search(r"\b(?:summarize|summary\s+of)\s+(?:our\s+|this\s+)?(?:conversation|chat|session)\b", low):
@@ -614,6 +621,29 @@ class UltronBrain:
                 "metric": "area",
                 "dims": [float(tri_m.group(1)), float(tri_m.group(2))],
             }
+        cyl_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?volume\s+of\s+(?:a\s+)?cylinder\s+(?:with\s+)?radius\s+(\d+(?:\.\d+)?)\s*(?:and|,)?\s*height\s+(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if cyl_m:
+            return {
+                "action": "geometry_eval",
+                "shape": "cylinder",
+                "metric": "volume",
+                "dims": [float(cyl_m.group(1)), float(cyl_m.group(2))],
+            }
+        sph_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?volume\s+of\s+(?:a\s+)?sphere\s+(?:with\s+)?radius\s+(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if sph_m:
+            return {"action": "geometry_eval", "shape": "sphere", "metric": "volume", "dims": [float(sph_m.group(1))]}
+        cub_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?volume\s+of\s+(?:a\s+)?cube\s+(?:with\s+)?side\s+(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if cub_m:
+            return {"action": "geometry_eval", "shape": "cube", "metric": "volume", "dims": [float(cub_m.group(1))]}
 
         pct_delta = re.match(
             r"^(?:what(?:'s|\s+is)\s+)?(increase|decrease|reduce|raise)\s+(\d+(?:\.\d+)?)\s+by\s+(\d+(?:\.\d+)?)%\??$",
@@ -693,7 +723,7 @@ class UltronBrain:
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
             r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof)error|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
-            r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b)",
+            r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value)",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -1301,6 +1331,12 @@ class UltronBrain:
                 val = dims[0] ** 2 if metric == "area" else 4.0 * dims[0]
             elif shape == "triangle" and len(dims) == 2:
                 val = 0.5 * dims[0] * dims[1]
+            elif shape == "cylinder" and len(dims) == 2:
+                val = math.pi * (dims[0] ** 2) * dims[1]
+            elif shape == "sphere" and len(dims) == 1:
+                val = (4.0 / 3.0) * math.pi * (dims[0] ** 3)
+            elif shape == "cube" and len(dims) == 1:
+                val = dims[0] ** 3
             if val is not None:
                 fmt = int(val) if val.is_integer() else round(val, 4)
                 return BrainResponse(
@@ -1420,6 +1456,16 @@ class UltronBrain:
             if not issues:
                 return BrainResponse(reply="**Static Python Audit:** No syntax or structural issues detected.")
             return BrainResponse(reply="**Static Python Audit Findings:**\n" + "\n".join(f"- {it}" for it in issues))
+
+        if action == "format_json":
+            raw_j = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(intent.get("raw", "")).strip(), flags=re.IGNORECASE).strip()
+            try:
+                parsed_j = json.loads(raw_j)
+            except ValueError as exc:
+                return BrainResponse(reply=f"**Invalid JSON:** {exc}")
+            is_min = "min" in str(intent.get("mode", ""))
+            formatted = json.dumps(parsed_j, separators=(",", ":")) if is_min else json.dumps(parsed_j, indent=2)
+            return BrainResponse(reply=f"**{'Minified' if is_min else 'Formatted'} JSON:**\n```json\n{formatted}\n```")
 
         if action == "summarize_conversation":
             msgs = self.butler.memory.recent_messages(limit=20, session_id=self.session_id)
@@ -3005,6 +3051,9 @@ class UltronBrain:
 
     def _compare_quantities(self, adj: str, left_raw: str, right_raw: str) -> str:
         def _parse_val_unit(s: str) -> tuple[float | None, str]:
+            m_rate = re.match(r"^\s*\$?(-?\d+(?:\.\d+)?)\s+(?:for|per|/)\s+(\d+(?:\.\d+)?)\s*(?:[a-zA-Z]+)?\s*$", s)
+            if m_rate and float(m_rate.group(2)) > 0:
+                return float(m_rate.group(1)) / float(m_rate.group(2)), "unit_price"
             m_frac = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$", s)
             if m_frac and float(m_frac.group(2)) != 0:
                 return float(m_frac.group(1)) / float(m_frac.group(2)), ""
@@ -3028,7 +3077,7 @@ class UltronBrain:
             l_norm = lv * unit_base[lu][1]
             r_norm = rv * unit_base[ru][1]
 
-        want_smaller = adj in {"smaller", "less", "lighter", "shorter"}
+        want_smaller = adj in {"smaller", "less", "lighter", "shorter", "cheaper"}
         if l_norm == r_norm:
             return f"**Equal:** `{left_raw}` and `{right_raw}` are equal."
         winner = left_raw if ((l_norm < r_norm) if want_smaller else (l_norm > r_norm)) else right_raw
@@ -3097,6 +3146,9 @@ class UltronBrain:
             ("ts2339", "TypeScript TS2339", "Property does not exist on type — add the field to the `interface`/`type` declaration or narrow the type."),
             ("ts2322", "TypeScript TS2322", "Type mismatch assignment — ensure the assigned value matches the declared interface/union type."),
             ("enoent", "ENOENT File Error", "Target path does not exist — verify working directory and path existence before filesystem I/O."),
+            ("not a git repository", "Git Repository Error", "Initialize a Git repository with `git init` or `cd` into the repository root containing `.git/`."),
+            ("borrow of moved value", "Rust Ownership E0382", "Value was moved earlier; pass a borrow (`&val`), call `.clone()`, or reorder ownership usage."),
+            ("e0382", "Rust Ownership E0382", "Value was moved earlier; pass a borrow (`&val`) or `.clone()` instead of moving twice."),
             ("connectionrefusederror", "ConnectionRefusedError", "Target service/port refused the connection — verify the daemon is running, listening on that host/port, and unblocked by firewall."),
             ("jsondecodeerror", "JSONDecodeError", "Malformed or empty JSON payload — check API error status (`resp.text`), trailing commas, or empty response body before `json.loads()`."),
             ("unicodedecodeerror", "UnicodeDecodeError", "Byte encoding mismatch — open the file with `encoding='utf-8', errors='replace'` or fallback `latin1`/`cp1252`."),
@@ -3163,46 +3215,7 @@ class UltronBrain:
 
     @staticmethod
     def _eval_safe_math(expr: str) -> float | None:
-        import ast
-        import math
-        import operator
-
-        ops = {
-            ast.Add: operator.add,
-            ast.Sub: operator.sub,
-            ast.Mult: operator.mul,
-            ast.Div: operator.truediv,
-            ast.FloorDiv: operator.floordiv,
-            ast.Mod: operator.mod,
-            ast.Pow: operator.pow,
-        }
-        unary_ops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
-
-        def _eval(node: ast.AST) -> float:
-            if isinstance(node, ast.Expression):
-                return _eval(node.body)
-            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-                return float(node.value)
-            if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
-                return float(unary_ops[type(node.op)](_eval(node.operand)))
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sqrt" and len(node.args) == 1:
-                val = _eval(node.args[0])
-                if val < 0:
-                    raise ValueError("Negative sqrt")
-                return float(math.sqrt(val))
-            if isinstance(node, ast.BinOp) and type(node.op) in ops:
-                left = _eval(node.left)
-                right = _eval(node.right)
-                if isinstance(node.op, ast.Pow) and abs(right) > 100:
-                    raise ValueError("Exponent too large")
-                return float(ops[type(node.op)](left, right))
-            raise ValueError("Unsupported math expression")
-
-        try:
-            tree = ast.parse(expr.strip(), mode="eval")
-            return _eval(tree)
-        except Exception:
-            return None
+        return eval_safe_math(expr)
 
     @staticmethod
     def _run_ahk_installer(script_path: Path) -> dict[str, Any]:

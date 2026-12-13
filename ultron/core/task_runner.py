@@ -13,7 +13,7 @@ from ultron.core.agent_builder import AgentBuilder
 from ultron.core.llm_providers import extract_json_object
 from ultron.core.memory import ButlerMemory
 from ultron.core.rag import RAGEngine
-from ultron.core.safety import PendingAction, RiskLevel, check_command_safety
+from ultron.core.safety import PendingAction, RiskLevel, check_command_safety, eval_safe_math
 from ultron.core.subconscious import SubconsciousEngine
 from ultron.skills import (
     app_verifier,
@@ -38,6 +38,9 @@ TOOL_CATALOG_PROMPT = """Available tools (pick ONE per step):
 - project_status: {} -> Inspect active project git status, stack, and pending tasks.
 - project_run_tests: {} -> Run unit tests in the active registered project.
 - audit_code: {"code": "..."} -> Run static AST bug & security audit on Python code.
+- profile_data: {"path": "..."} -> Profile a local CSV, TSV, JSON, or Excel dataset cleanly.
+- verify_app: {"target": "..."} -> Inspect an installed/running app and its Authenticode signature.
+- math_eval: {"expr": "..."} -> Deterministically evaluate an arithmetic math expression.
 - add_task: {"title": "..."} -> Add a persistent to-do task in Butler memory.
 - complete_task: {"ref": "..."} -> Mark a task done by ID or title substring.
 - list_tasks: {} -> List pending tasks.
@@ -172,11 +175,13 @@ class AutonomousTaskRunner:
         seen_calls: set[str] = set()
         json_retries = 0
         final_answer = ""
+        llm_aborted = False
 
         for idx in range(1, max_steps + 1):
             prompt = "\n\n".join(scratchpad) + f"\n\nStep {idx}/{max_steps} decision (JSON only):"
             res = self.llm.generate(prompt, system_prompt=system_prompt, temperature=0.1, max_tokens=700)
             if not res.ok:
+                llm_aborted = True
                 break
             parsed = extract_json_object(res.text)
             if not parsed:
@@ -246,7 +251,7 @@ class AutonomousTaskRunner:
             self._emit_progress(on_progress, run_id, goal, "running", plan, steps)
 
         if not final_answer:
-            if steps and self.llm is not None and hasattr(self.llm, "has_fast_llm") and self.llm.has_fast_llm():
+            if not llm_aborted and steps and self.llm is not None and hasattr(self.llm, "has_fast_llm") and self.llm.has_fast_llm():
                 synth = self.llm.generate(
                     "Synthesize a clear final response summarizing what was completed for the user's goal:\n\n"
                     + "\n\n".join(scratchpad[-5:]),
@@ -262,9 +267,11 @@ class AutonomousTaskRunner:
                 else:
                     return self._run_deterministic_plan(run_id, goal, on_progress=on_progress)
 
-        self.memory.update_goal_run(run_id, status="completed", plan=plan, steps=steps, final_reply=final_answer)
-        self.memory.log_subconscious_event("GOAL", f"Completed goal #{run_id} in {len(steps)} step(s).")
-        self._emit_progress(on_progress, run_id, goal, "completed", plan, steps)
+        all_failed = bool(steps) and all(s.get("status") != "done" for s in steps) and llm_aborted
+        final_status = "failed" if all_failed else "completed"
+        self.memory.update_goal_run(run_id, status=final_status, plan=plan, steps=steps, final_reply=final_answer)
+        self.memory.log_subconscious_event("GOAL", f"{final_status.title()} goal #{run_id} in {len(steps)} step(s).")
+        self._emit_progress(on_progress, run_id, goal, final_status, plan, steps)
 
         trace_lines = "\n".join(
             f"- **Step {s['step']} (`{s['tool']}`)**: {'OK' if s['status'] == 'done' else 'Note'}"
@@ -272,10 +279,10 @@ class AutonomousTaskRunner:
         )
         full_msg = f"{final_answer}\n\n" + (f"**Autonomous Execution ({len(steps)} steps):**\n{trace_lines}" if trace_lines else "")
         return {
-            "ok": True,
+            "ok": not all_failed,
             "run_id": run_id,
             "goal": goal,
-            "status": "completed",
+            "status": final_status,
             "plan": plan,
             "steps": steps,
             "message": full_msg.strip(),
@@ -347,6 +354,15 @@ class AutonomousTaskRunner:
                         description="Finalize autonomous goal by organizing Downloads subfolders.",
                         risk=RiskLevel.CONFIRM,
                         executor=win11_settings.organize_downloads,
+                    )
+                else:
+                    use_dark = "dark" in cl
+                    pending_action = PendingAction(
+                        action_id=str(uuid.uuid4())[:8],
+                        title=f"Switch Windows 11 to {'Dark' if use_dark else 'Light'} Mode",
+                        description="Update Windows 11 app and system theme.",
+                        risk=RiskLevel.CONFIRM,
+                        executor=lambda d=use_dark: win11_settings.set_theme_mode(d),
                     )
             else:
                 planned_ops.append((f"Research online: {clause}", "web_surf_qa", {"question": clause}))
@@ -541,6 +557,32 @@ class AutonomousTaskRunner:
                 issues = AgentBuilder.audit_python_code(clean)
                 obs = "; ".join(issues) if issues else "No static AST or syntax issues found."
                 return {"ok": True, "observation": obs}
+
+            if tool_name == "profile_data":
+                res = data_processor.profile_dataset(str(args.get("path", "")), str(self.config.output_dir))
+                if not res.get("ok"):
+                    return {"ok": False, "observation": str(res.get("message", "Could not profile dataset."))}
+                summary = (
+                    f"{res.get('kind', 'data')}: {res.get('rows', res.get('lines', 0))} rows/lines, "
+                    f"cols={res.get('column_names', [])}"
+                )
+                return {"ok": True, "observation": summary}
+
+            if tool_name == "verify_app":
+                res = app_verifier.verify_app(str(args.get("target", "")))
+                if not res.get("ok"):
+                    return {"ok": False, "observation": str(res.get("message", "Application not found or empty target."))}
+                return {
+                    "ok": True,
+                    "observation": f"Verified `{res.get('target')}` (exe={res.get('executable_path') or 'registry/process'}, sha256={res.get('sha256', '')[:16]})",
+                }
+
+            if tool_name == "math_eval":
+                val = eval_safe_math(str(args.get("expr", "")))
+                if val is None:
+                    return {"ok": False, "observation": "Could not evaluate math expression."}
+                fmt = int(val) if float(val).is_integer() else round(val, 6)
+                return {"ok": True, "observation": str(fmt)}
 
             if tool_name == "add_task":
                 t = self.memory.add_task(str(args.get("title", "Untitled Task")), project_name=self.config.butler.active_project)
