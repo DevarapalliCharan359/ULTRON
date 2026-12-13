@@ -751,6 +751,20 @@ def fetch_wikipedia_summary(topic: str, cfg: WebConfig) -> dict[str, Any]:
         return {"ok": False}
 
 
+def _dedup_text_bullets(lines: list[str]) -> list[str]:
+    """Suppress near-duplicate summary bullets by comparing normalized alphanumeric tokens."""
+    out: list[str] = []
+    seen_norms: set[str] = set()
+    for ln in lines:
+        norm = re.sub(r"[^a-z0-9\s]", "", ln.lower())
+        norm = re.sub(r"\s+", " ", norm).strip()
+        if not norm or norm in seen_norms:
+            continue
+        seen_norms.add(norm)
+        out.append(ln)
+    return out
+
+
 def _clean_snippet_prose(snippet: str) -> str:
     """Clean raw search snippet artifacts (dates, truncation ellipses, site prefixes)."""
     s = re.sub(r"^[A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}\s*[·•-]\s*", "", snippet.strip())
@@ -963,6 +977,7 @@ def answer_with_web_surf(
         extra_bullets.append(f"- {cleaned}")
         if len(extra_bullets) >= 2:
             break
+    extra_bullets = _dedup_text_bullets(extra_bullets)
 
     if not wiki.get("ok"):
         if deep_page_loaded and evidence_blocks:

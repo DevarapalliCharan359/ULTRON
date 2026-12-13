@@ -117,8 +117,12 @@ class TransformersEngine:
         target_model = model_name.strip() or self.config.transformers_embed_model
         with _CACHE_LOCK:
             if target_model not in _EMBED_CACHE:
-                tok = AutoTokenizer.from_pretrained(target_model)
-                mod = AutoModel.from_pretrained(target_model)
+                try:
+                    tok = AutoTokenizer.from_pretrained(target_model, local_files_only=True)
+                    mod = AutoModel.from_pretrained(target_model, local_files_only=True)
+                except OSError:
+                    tok = AutoTokenizer.from_pretrained(target_model)
+                    mod = AutoModel.from_pretrained(target_model)
                 mod.eval()
                 _EMBED_CACHE[target_model] = (tok, mod)
             self._embed_tok, self._embed_mod = _EMBED_CACHE[target_model]

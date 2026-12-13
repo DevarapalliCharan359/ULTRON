@@ -345,8 +345,27 @@ class RAGEngine:
                 scored.append((score, row))
 
         scored.sort(key=lambda item: item[0], reverse=True)
+        # Source-diverse selection: pick top chunk per distinct source first, then backfill by score
+        chosen: list[tuple[float, sqlite3.Row]] = []
+        used_ids: set[int] = set()
+        seen_sources: set[str] = set()
+        for score, row in scored:
+            src = str(row["source_path"])
+            if src not in seen_sources:
+                chosen.append((score, row))
+                used_ids.add(int(row["id"]))
+                seen_sources.add(src)
+                if len(chosen) >= top_k:
+                    break
+        if len(chosen) < top_k:
+            for score, row in scored:
+                if int(row["id"]) not in used_ids:
+                    chosen.append((score, row))
+                    if len(chosen) >= top_k:
+                        break
+
         results: list[dict[str, Any]] = []
-        for score, row in scored[:top_k]:
+        for score, row in chosen[:top_k]:
             results.append(
                 {
                     "score": round(score, 4),

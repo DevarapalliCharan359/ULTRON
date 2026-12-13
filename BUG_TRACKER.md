@@ -18,3 +18,8 @@
 | BUG-014 | Eval `ER-4`/`ER-5` | `task_runner.py` | ReAct aborted on 1 non-JSON response and didn't record tool failures to `episodic_memory` | Fixed & Verified | Iter 13 |
 | BUG-015 | Eval `MR-5`/`MR-6`/`PS-4`/`PS-5`/`LR-4`/`CI-3`/`NLU-4` | `brain.py` | Missing list stats/factorial/prime/rate-math, time unit conversions, and polite open/time prefixes | Fixed & Verified | Iter 14 |
 | BUG-016 | Eval `CR-4`/`MEM-5` | `memory.py`, `brain.py` | No normalized memory consolidation or topic-based subconscious forget command | Fixed & Verified | Iter 15 |
+| BUG-017 | Eval `V4` Timing | `transformers_engine.py` | HF Hub HTTP retries added ~46+s latency even when MiniLM was already cached locally | Fixed & Verified | Iter 17 |
+| BUG-018 | Eval `PR-5`/`ER-7` | `agent_builder.py` | Broken Python syntax written without `ast.parse`; skipped patches gave no warnings | Fixed & Verified | Iter 17 |
+| BUG-019 | Eval `CR-5`/`CI-4` | `memory.py`, `brain.py` | Duplicate pending tasks allowed; conversation summary fell to web search | Fixed & Verified | Iter 18 |
+| BUG-020 | Eval `LR-5`/`LR-6`/`MR-7` | `brain.py` | Fraction/unit comparisons and sequential inventory word arithmetic fell to web search | Fixed & Verified | Iter 19 |
+| BUG-021 | Eval `PR-6`/`ED-4`/`ER-6`/`RR-5`/`RR-6` | `brain.py`, `rag.py`, `task_runner.py`, `web_agent.py` | Missing inline syntax check, `.py` AST file check, source-diverse RAG, ReAct episode hints, web bullet dedup | Fixed & Verified | Iter 20–24 |

@@ -22,3 +22,8 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 - **Iteration 13**: ReAct JSON self-correction retry + episodic tool-failure learning in `_run_llm_react_loop()` (`task_runner.py`).
 - **Iteration 14**: Average/sum/median/factorial/primality/rate-word math, time unit conversions (`_convert_units`), and polite time/app prefixes (`brain.py`).
 - **Iteration 15**: Normalized subconscious deduplication (`consolidate_subconscious`) and topic forgetting (`forget_subconscious_topic`) in `memory.py` + `brain.py`.
+- **Iteration 16–17**: Expanded `eval_intelligence.py` to **100 cases**; added `local_files_only=True` cache-first HF load (`transformers_engine.py`, **2.1x benchmark speedup**); added `validate_proposed_files()` AST/JSON pre-write guard + patch warnings (`agent_builder.py`).
+- **Iteration 18**: Duplicate pending-task check in `ButlerMemory.add_task()` + `summarize_conversation` intent (`memory.py`, `brain.py`).
+- **Iteration 19–20**: Quantity/unit comparison solver (`_compare_quantities`), sequential inventory word-math parser, inline AST validator (`_validate_inline_code`), and `.py` file syntax diagnostics (`brain.py`).
+- **Iteration 21–24**: Cross-file source-diverse RAG ranking (`rag.py`), episodic hint injection in ReAct scratchpads (`task_runner.py`), and `_dedup_text_bullets()` near-duplicate web claim suppression (`web_agent.py`).
+- **Iteration 25**: Regression fix in `validate_proposed_files()` preserving sibling writes when skipping path-traversal entries; verified **100 / 100** V4 benchmark and **32 / 32 OK** regression suite.

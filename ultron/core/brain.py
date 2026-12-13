@@ -375,6 +375,51 @@ class UltronBrain:
         ):
             return {"action": "time_date"}
 
+        # Sequential inventory/balance word problems (e.g. "starts with 50 apples, sells 18, buys 25 more")
+        seq_start = re.search(r"\b(?:starts?\s+with|had|has)\s+(\d+(?:\.\d+)?)\b", low)
+        if seq_start and re.search(r"\b(?:how\s+many|left|remaining|total|now)\b", low):
+            val = float(seq_start.group(1))
+            rest_txt = low[seq_start.end() :]
+            ops_found = False
+            for m_op in re.finditer(
+                r"\b(sells?|sold|spends?|spent|loses?|lost|uses?|used|removes?|removed|eats?|ate|buys?|bought|adds?|added|gains?|gained|receives?|received|earns?|earned)\s+(\d+(?:\.\d+)?)\b",
+                rest_txt,
+            ):
+                ops_found = True
+                qty = float(m_op.group(2))
+                if m_op.group(1).startswith(("sell", "sold", "spend", "spent", "los", "use", "remov", "eat", "ate")):
+                    val -= qty
+                else:
+                    val += qty
+            if ops_found:
+                return {"action": "math_eval", "expr": repr(val)}
+
+        # Comparison reasoning ("which is larger: 3/4 or 0.72?", "which is heavier: 2 kg or 1500 g?")
+        cmp_m = re.match(
+            r"^(?:which|what)\s+is\s+(larger|bigger|greater|smaller|less|heavier|lighter|longer|shorter|faster)\s*[:?]?\s*(.+?)\s+(?:or|vs\.?)\s+(.+?)\??$",
+            low,
+        )
+        if cmp_m:
+            return {
+                "action": "compare_quantities",
+                "adj": cmp_m.group(1),
+                "left": cmp_m.group(2).strip(),
+                "right": cmp_m.group(3).strip(),
+            }
+
+        # Inline code syntax validator ("check code syntax: ...", "validate python: ...")
+        code_chk = re.match(
+            r"^(?:check\s+code\s+syntax|validate\s+(?:python|code|json)|check\s+python\s+syntax)\s*:\s*(.+)$",
+            text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if code_chk:
+            return {"action": "validate_code", "code": code_chk.group(1).strip()}
+
+        # Session conversation summary
+        if re.search(r"\b(?:summarize|summary\s+of)\s+(?:our\s+|this\s+)?(?:conversation|chat|session)\b", low):
+            return {"action": "summarize_conversation"}
+
         # Statistical list math, factorial, primality, and rate * duration word math
         stat_m = re.match(
             r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?(average|mean|sum|median)\s+of\s+([0-9.,\s-]+)\??$",
@@ -1023,6 +1068,29 @@ class UltronBrain:
                 return BrainResponse(reply=f"**Result:** `{fmt}`", speak_text=f"The result is {fmt}.")
             return BrainResponse(reply=f"Could not evaluate expression `{expr}`.")
 
+        if action == "compare_quantities":
+            return BrainResponse(
+                reply=self._compare_quantities(
+                    str(intent.get("adj", "larger")),
+                    str(intent.get("left", "")),
+                    str(intent.get("right", "")),
+                )
+            )
+
+        if action == "validate_code":
+            return BrainResponse(reply=self._validate_inline_code(str(intent.get("code", ""))))
+
+        if action == "summarize_conversation":
+            msgs = self.butler.memory.recent_messages(limit=20, session_id=self.session_id)
+            if not msgs:
+                return BrainResponse(reply="This conversation has no earlier messages yet.")
+            user_turns = [m["content"].strip().splitlines()[0][:90] for m in msgs if m.get("role") == "user"]
+            bullets = "\n".join(f"- {u}" for u in user_turns[-8:]) or "- (No prior user prompts)"
+            return BrainResponse(
+                reply=f"**Conversation Summary ({len(msgs)} messages):**\n{bullets}",
+                speak_text=f"I summarized the last {len(user_turns)} requests in our conversation.",
+            )
+
         if action == "stat_eval":
             op = str(intent.get("op", "sum"))
             nums = [float(x) for x in intent.get("nums", [])]
@@ -1190,6 +1258,8 @@ class UltronBrain:
             active = self.config.butler.active_project
             task = self.butler.memory.add_task(str(intent.get("title", "")), project_name=active)
             self._last_task_ref = str(task.get("id", ""))
+            if task.get("duplicate"):
+                return BrainResponse(reply=f"Task **#{task['id']}** is already pending: {task['title']}")
             return BrainResponse(reply=f"Added task **#{task['id']}**: {task['title']}")
 
         if action == "list_tasks":
@@ -2258,6 +2328,19 @@ class UltronBrain:
                 artifacts=artifacts,
             )
 
+        if ext == ".py":
+            import ast
+
+            raw_py = p.read_text(encoding="utf-8", errors="replace")
+            try:
+                ast.parse(raw_py, filename=str(p))
+            except SyntaxError as exc:
+                fix = f"Fix Python SyntaxError at line {exc.lineno} col {exc.offset}: {exc.msg}"
+                self.butler.memory.record_episode("SyntaxError", f"{p.name}: {exc.msg}", fix, ok=True)
+                return BrainResponse(
+                    reply=f"**Python `SyntaxError` detected in `{p.name}`** (line {exc.lineno}, col {exc.offset or 1}): `{exc.msg}`.\n\n- **Hint**: {fix}"
+                )
+
         idx_res = self.butler.rag.index_file(p, collection="documents")
         text_preview = p.read_text(encoding="utf-8", errors="replace")[:3500] if ext not in {".pdf", ".docx"} else ""
         if not text_preview:
@@ -2363,6 +2446,54 @@ class UltronBrain:
         if res.get("ok"):
             self.butler.memory.mark_undone(int(item["id"]))
         return res
+    @staticmethod
+    def _validate_inline_code(code: str) -> str:
+        import ast
+
+        clean = re.sub(r"^```(?:python|json)?\s*|\s*```$", "", code.strip(), flags=re.IGNORECASE).strip()
+        if clean.startswith(("{", "[")):
+            try:
+                json.loads(clean)
+                return "**Valid JSON:** Syntax check passed cleanly."
+            except ValueError as exc:
+                return f"**JSON Syntax Error:** {exc}"
+        try:
+            ast.parse(clean)
+            return "**Valid Python:** AST syntax check passed with zero errors."
+        except SyntaxError as exc:
+            return f"**Python `SyntaxError` Detected** (line {exc.lineno}, col {exc.offset or 1}): `{exc.msg}`."
+
+    def _compare_quantities(self, adj: str, left_raw: str, right_raw: str) -> str:
+        def _parse_val_unit(s: str) -> tuple[float | None, str]:
+            m_frac = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$", s)
+            if m_frac and float(m_frac.group(2)) != 0:
+                return float(m_frac.group(1)) / float(m_frac.group(2)), ""
+            m_vu = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*([a-zA-Z]*)\s*$", s)
+            if m_vu:
+                return float(m_vu.group(1)), m_vu.group(2).lower().rstrip("s")
+            return None, ""
+
+        lv, lu = _parse_val_unit(left_raw)
+        rv, ru = _parse_val_unit(right_raw)
+        if lv is None or rv is None:
+            return f"Could not compare `{left_raw}` and `{right_raw}` cleanly."
+
+        unit_base = {
+            "km": ("len", 1000.0), "m": ("len", 1.0), "cm": ("len", 0.01), "mi": ("len", 1609.344), "mile": ("len", 1609.344), "ft": ("len", 0.3048),
+            "kg": ("mass", 1000.0), "g": ("mass", 1.0), "gram": ("mass", 1.0), "lb": ("mass", 453.59237), "oz": ("mass", 28.34952),
+            "tb": ("data", 1024.0**4), "gb": ("data", 1024.0**3), "mb": ("data", 1024.0**2), "kb": ("data", 1024.0),
+        }
+        l_norm, r_norm = lv, rv
+        if lu and ru and lu in unit_base and ru in unit_base and unit_base[lu][0] == unit_base[ru][0]:
+            l_norm = lv * unit_base[lu][1]
+            r_norm = rv * unit_base[ru][1]
+
+        want_smaller = adj in {"smaller", "less", "lighter", "shorter"}
+        if l_norm == r_norm:
+            return f"**Equal:** `{left_raw}` and `{right_raw}` are equal."
+        winner = left_raw if ((l_norm < r_norm) if want_smaller else (l_norm > r_norm)) else right_raw
+        return f"**{winner}** is {adj} (`{left_raw}` vs `{right_raw}`)."
+
     @staticmethod
     def _convert_units(value: float, from_unit: str, to_unit: str) -> str:
         f = from_unit.lower().strip("°").rstrip("s")

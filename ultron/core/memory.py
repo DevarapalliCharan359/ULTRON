@@ -177,13 +177,26 @@ class ButlerMemory:
     def add_task(
         self, title: str, project_name: str = "", priority: str = "normal"
     ) -> dict[str, Any]:
+        clean_title = title.strip()
+        clean_proj = project_name.strip()
         with self._connect() as conn:
+            dup = conn.execute(
+                "SELECT * FROM tasks WHERE status = 'pending' AND lower(title) = lower(?) AND lower(project_name) = lower(?) LIMIT 1",
+                (clean_title, clean_proj),
+            ).fetchone()
+            if dup:
+                out = dict(dup)
+                out["duplicate"] = True
+                return out
             cur = conn.execute(
                 "INSERT INTO tasks (title, project_name, priority, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
-                (title.strip(), project_name.strip(), priority.strip(), _utc_now()),
+                (clean_title, clean_proj, priority.strip(), _utc_now()),
             )
             row = conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row) if row else {}
+            out = dict(row) if row else {}
+            if out:
+                out["duplicate"] = False
+            return out
 
     def list_tasks(
         self, status: str = "pending", project_name: str = ""

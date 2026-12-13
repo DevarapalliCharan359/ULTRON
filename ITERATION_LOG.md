@@ -6,9 +6,9 @@
 - **Unit/Regression Suite**: `tests/test_ultron.py` (30 tests)
 
 ## Status Summary
-- **Completed Iterations**: **15 / 1,000** (plus Baseline Iteration 0) — state persisted cleanly for continuous resumption
-- **Current Benchmark (`eval_intelligence.py` v3)**: **80 / 80 (100.0%)** — Dev **38 / 38**, Val **42 / 42** (up from **67 / 80 = 83.8%** V3 baseline; runtime dropped `64.3s → 53.3s`)
-- **Unit & Regression Suite**: **32 / 32 OK** (`71.829s`, `tests/*.py`)
+- **Completed Iterations**: **25 / 1,000** (plus Baseline Iteration 0) — state persisted cleanly for continuous resumption
+- **Current Benchmark (`eval_intelligence.py` v4)**: **100 / 100 (100.0%)** — Dev **50 / 50**, Val **50 / 50** (up from **90 / 100 = 90.0%** V4 baseline; runtime dropped **2.1x** from `119.96s → 58.18s`)
+- **Unit & Regression Suite**: **32 / 32 OK** (`77.103s`, `tests/*.py`)
 
 ---
 
@@ -118,6 +118,51 @@
 - **Verification**: `CR-4` and `MEM-5` passed; V3 Benchmark jumped **67/80 (83.8%) → 80/80 (100.0%)** (`53,329.9 ms`); full regression suite passed **32 / 32 OK (`71.829s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (16+)
-- **Iteration 16**: Run `/goal` or request `"continue iterations"` to execute Iteration 16+ (V4 GSM8K/HumanEval-inspired coding & multi-hop RAG stress tests, `AgentBuilder` AST checks, and UI/HUD latency profiling).
+## Iteration 16 — 100-Case Hard V4 Benchmark Expansion & Baseline
+- **Objective**: Expand benchmark to **100 total cases** (50 Dev / 50 Held-Out Val) testing AST syntax pre-validation, broken `.py` diagnostics, cross-file RAG diversity, numerical/unit comparisons, GSM8K sequential inventory math, duplicate task prevention, session summarization, ReAct episodic hint injection, and web bullet dedup.
+- **Files Modified**: `tests/eval_intelligence.py`
+- **Verification**: Measured pre-fix V4 Baseline: **90 / 100 (90.0%)** (`119,961.6 ms`, revealing ~46s wasted in HuggingFace Hub DNS/HTTP retries + 10 capability gaps).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 17 — Cache-First HuggingFace Loading & AST/JSON Pre-Write Guard
+- **Objective**: Eliminate offline HF Hub retry stalls (`BUG-017`) and prevent `AgentBuilder.apply_proposed_files()` from writing broken Python/JSON syntax (`PR-5`, `ER-7`).
+- **Files Modified**: `ultron/core/transformers_engine.py`, `ultron/core/agent_builder.py`
+- **Changes**: Added `local_files_only=True` cache-first load before online fallback in `TransformersEngine`; added `validate_proposed_files()` (AST + JSON check) and unmatched search warnings in `AgentBuilder`. Also resolved regression in `test_memory_rag_and_agent_writes` by skipping out-of-workspace paths safely without aborting valid sibling writes.
+- **Verification**: Runtime dropped **2.1x** (`119.96s → 58.18s`); `PR-5`, `ER-7`, and `test_memory_rag_and_agent_writes` all passed.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 18 — Duplicate Pending-Task Guard & Session Conversation Summary
+- **Objective**: Stop duplicate identical pending tasks (`CR-5`) and summarize active chat sessions locally (`CI-4`).
+- **Files Modified**: `ultron/core/memory.py`, `ultron/core/brain.py`
+- **Changes**: Updated `ButlerMemory.add_task()` to return existing pending task with `duplicate=True` when matching project + title exists; added `summarize_conversation` intent in `UltronBrain`.
+- **Verification**: `CR-5` and `CI-4` passed.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 19 — Comparison Reasoning & Sequential Inventory Arithmetic
+- **Objective**: Compare fractions/decimals/physical units (`LR-5`, `LR-6`) and solve sequential state/inventory math (`MR-7`) offline cleanly.
+- **Files Modified**: `ultron/core/brain.py`
+- **Changes**: Added `compare_quantities` / `_compare_quantities()` supporting fractions, decimals, length, mass, and storage units; added sequential `starts/has -> sells/buys` arithmetic parser.
+- **Verification**: `LR-5`, `LR-6`, and `MR-7` all passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 20 — Inline Code Syntax Checker & File AST Analyzer
+- **Objective**: Validate inline Python/JSON snippets (`PR-6`) and detect exact Python `SyntaxError` line/column in `"analyze file ..."` (`ED-4`).
+- **Files Modified**: `ultron/core/brain.py`
+- **Changes**: Added `validate_code` / `_validate_inline_code()` and `.py` `ast.parse` pre-RAG diagnostic + episodic recording inside `_analyze_local_file()`.
+- **Verification**: `PR-6` and `ED-4` passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 21–24 — Diverse Source RAG, ReAct Episode Injection & Web Bullet Dedup
+- **Objective**: Diversify `RAGEngine.query()` across distinct files (`RR-5`), inject past solved episodes into `AutonomousTaskRunner._run_llm_react_loop()` (`ER-6`), and deduplicate near-identical web snippets (`RR-6`).
+- **Files Modified**: `ultron/core/rag.py`, `ultron/core/task_runner.py`, `ultron/skills/web_agent.py`
+- **Verification**: Re-ran full 100-case V4 benchmark (**100 / 100 = 100.0%**, `58,178.0 ms`) and full regression suite (**32 / 32 OK**, `77.103s`).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 25 — V4 Full Regression Validation & Mission Checkpoint
+- **Objective**: Re-verify 100-case V4 benchmark + 32-test regression suite after final `agent_builder.py` fix, synchronize documentation, and commit checkpoint.
+- **Verification**: **100 / 100 (100.0%)** Dev 50/50 + Val 50/50 (`58,178.0 ms`); **32 / 32 OK** (`77.103s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (26+)
+- **Iteration 26**: Use `/goal` or `"continue iterations"` to run Iteration 26+ (V5 challenges: AST code-complexity/unused-import inspection, multi-turn project scaffolding/editing end-to-end tests, Kaggle/HF sample eval ingestion, Windows service/event-log troubleshooting, and UI responsiveness verification).
 

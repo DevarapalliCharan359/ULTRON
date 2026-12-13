@@ -156,6 +156,13 @@ class AutonomousTaskRunner:
         ]
         if sub_ctx:
             scratchpad.append(sub_ctx)
+        past_eps = self.memory.find_similar_episodes(goal, limit=3)
+        if past_eps:
+            ep_lines = [
+                f"- [{e.get('category', 'episode')}] {e.get('signature', '')[:80]} -> {e.get('resolution', '')[:140]}"
+                for e in past_eps
+            ]
+            scratchpad.append("Past Resolved Episodes:\n" + "\n".join(ep_lines))
 
         plan: list[str] = []
         steps: list[dict[str, Any]] = []

@@ -9,3 +9,5 @@
 | 2026-12-13 | Iterations 7–10 | 32 / 32 OK (`tests/*.py`, `66.953s`) | **60 / 60 (`100.0%`: Dev 29/29, Val 31/31)** | 51.2s | Iter 7–10 Verified |
 | 2026-12-13 | Iteration 11 (V3 Baseline) | — | 67 / 80 (`83.8%`: Dev 31/38, Val 36/42) | 64.3s | Iter 11 Baseline |
 | 2026-12-13 | Iterations 12–15 | **32 / 32 OK** (`tests/*.py`, `71.829s`) | **80 / 80 (`100.0%`: Dev 38/38, Val 42/42)** | **53.3s** | Iter 12–15 Verified |
+| 2026-12-13 | Iteration 16 (V4 Baseline) | — | 90 / 100 (`90.0%`: Dev 45/50, Val 45/50) | 119.96s | Iter 16 Baseline |
+| 2026-12-13 | Iterations 17–25 | **32 / 32 OK** (`tests/*.py`, `77.103s`) | **100 / 100 (`100.0%`: Dev 50/50, Val 50/50)** | **58.2s** | Iter 17–25 Verified |

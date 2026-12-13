@@ -133,14 +133,14 @@ class AgentBuilder:
         return joined[:max_chars]
 
     @staticmethod
-    def apply_proposed_files(
+    def validate_proposed_files(
         target_root: str | Path, files: list[dict[str, Any]]
-    ) -> dict[str, Any]:
-        """Write or patch proposed files safely inside target_root and record undo backups."""
+    ) -> list[str]:
+        """Validate Python AST syntax and JSON syntax on proposed writes before touching disk."""
+        import ast
+
         root = Path(target_root).expanduser().resolve()
-        root.mkdir(parents=True, exist_ok=True)
-        written: list[str] = []
-        undo_entries: list[dict[str, Any]] = []
+        errors: list[str] = []
         for entry in files:
             rel = str(entry.get("path", "")).strip().lstrip("\\/")
             if not rel:
@@ -150,11 +150,63 @@ class AgentBuilder:
                 dest.relative_to(root)
             except ValueError:
                 continue
+            if "search" in entry and "replace" in entry and dest.is_file():
+                prev = dest.read_text(encoding="utf-8", errors="replace")
+                if str(entry["search"]) not in prev:
+                    continue
+                content = prev.replace(str(entry["search"]), str(entry["replace"]), 1)
+            else:
+                content = str(entry.get("content", ""))
+            ext = dest.suffix.lower()
+            if ext == ".py":
+                try:
+                    ast.parse(content, filename=rel)
+                except SyntaxError as exc:
+                    errors.append(f"Python syntax error in `{rel}` line {exc.lineno}: {exc.msg}")
+            elif ext == ".json":
+                try:
+                    json.loads(content)
+                except ValueError as exc:
+                    errors.append(f"JSON syntax error in `{rel}`: {exc}")
+        return errors
+
+    @staticmethod
+    def apply_proposed_files(
+        target_root: str | Path, files: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Validate syntax, write/patch proposed files inside target_root, and record undo backups."""
+        syntax_errors = AgentBuilder.validate_proposed_files(target_root, files)
+        if syntax_errors:
+            return {
+                "ok": False,
+                "written_count": 0,
+                "written_files": [],
+                "undo_entries": [],
+                "errors": syntax_errors,
+                "message": "Aborted write due to validation error(s): " + "; ".join(syntax_errors),
+            }
+
+        root = Path(target_root).expanduser().resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        written: list[str] = []
+        undo_entries: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        for entry in files:
+            rel = str(entry.get("path", "")).strip().lstrip("\\/")
+            if not rel:
+                continue
+            dest = (root / rel).resolve()
+            try:
+                dest.relative_to(root)
+            except ValueError:
+                warnings.append(f"Skipped path outside workspace: {rel}")
+                continue
             existed = dest.is_file()
             previous = dest.read_text(encoding="utf-8", errors="replace") if existed else ""
             if "search" in entry and "replace" in entry and existed:
                 search = str(entry["search"])
                 if search not in previous:
+                    warnings.append(f"Search block not found in `{rel}` — patch skipped.")
                     continue
                 content = previous.replace(search, str(entry["replace"]), 1)
             else:
@@ -168,7 +220,9 @@ class AgentBuilder:
             "written_count": len(written),
             "written_files": written,
             "undo_entries": undo_entries,
-            "message": f"Created/updated {len(written)} file(s) under {root}.",
+            "warnings": warnings,
+            "message": f"Created/updated {len(written)} file(s) under {root}."
+            + (f" Warnings: {'; '.join(warnings)}" if warnings else ""),
         }
 
     @staticmethod

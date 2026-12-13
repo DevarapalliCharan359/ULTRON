@@ -754,7 +754,7 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("PS-4", "problem_solving", "dev", "Rate * duration word math problem", ps_v3_word),
         EvalCase("RR-4", "research_retrieval", "dev", "RAG in-memory corpus cache avoids re-tokenization", rag_cache_dev),
         EvalCase("CR-4", "context_retention", "val", "Forget topic removes matching subconscious memories", mem_clean_val),
-        EvalCase("MEM-5", "memory_maintenance" if False else "context_retention", "dev", "Consolidate duplicate subconscious entries", mem_dedup_dev),
+        EvalCase("MEM-5", "context_retention", "dev", "Consolidate duplicate subconscious entries", mem_dedup_dev),
         EvalCase("DB-5", "debugging", "val", "PowerShell CommandNotFoundException diagnosis", dbg_ps_val),
         EvalCase("PS-5", "problem_solving", "val", "Time unit conversion (hours -> minutes)", time_unit_val),
         EvalCase("LR-4", "logical_reasoning", "val", "Composite odd integer primality check (51)", lr_v3),
@@ -767,6 +767,183 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("DA-4", "data_analysis", "val", "Reject unsupported export format cleanly", da_v3),
         EvalCase("CTH-3", "creative_thinking", "dev", "Scaffold complete Win11 project template", cth_v3),
         EvalCase("WA-4", "windows_automation", "val", "Cryptographically verify notepad.exe SHA-256", wa_v3),
+    ])
+
+    # --- V4 HARDER BENCHMARK SUITE (Iteration 16 Expansion: +20 Cases = 100 Total) ---
+    # 1. AgentBuilder AST syntax guard blocks invalid Python before writing to workspace
+    def ast_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        proj = tp / "app"
+        res = AgentBuilder.apply_proposed_files(proj, [{"path": "broken.py", "content": "def bad_fn(\n    return 1\n"}])
+        ok = (not res.get("ok")) and (not (proj / "broken.py").exists()) and ("syntax" in res.get("message", "").lower())
+        return ok, str(res)
+
+    # 2. Inline Python syntax check command
+    def code_check_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_bad = b.process("check code syntax: def broken(:\n  pass")
+            r_ok = b.process("validate python: def add(x, y): return x + y")
+        ok = ("WEB_SURF" not in r_bad.reply and "syntax" in r_bad.reply.lower()) and ("valid" in r_ok.reply.lower())
+        return ok, f"{r_bad.reply[:45]} | {r_ok.reply[:45]}"
+
+    # 3. Analyze broken local .py file pinpoints exact SyntaxError line
+    def analyze_broken_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        bad_p = tp / "buggy.py"
+        bad_p.write_text("x = 1\nif x == 1\n    print(x)\n", encoding="utf-8")
+        r = b.process(f"analyze file {bad_p}")
+        return "syntaxerror" in r.reply.lower() and "line 2" in r.reply.lower(), r.reply[:90]
+
+    # 4. RAG source diversification avoids single-file domination
+    def rag_div_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.rag.add_text_document("auth_doc_a", "OAuth token validation flow. " + ("token validation check. " * 25) + "\n\n" + ("OAuth token secret check. " * 30), collection="sec")
+        b.butler.rag.add_text_document("auth_doc_b", "Refresh token rotation stores SHA-256 hash in token table.", collection="sec")
+        hits = b.butler.rag.query("token validation hash", top_k=2, collection="sec")
+        sources = {h["source_path"] for h in hits}
+        return len(sources) == 2, str(sources)
+
+    # 5. Numerical & unit comparison reasoning
+    def cmp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("which is larger: 3/4 or 0.72?")
+            r2 = b.process("which is heavier: 2 kg or 1500 g?")
+        ok = ("3/4" in r1.reply or "0.75" in r1.reply) and ("2 kg" in r2.reply)
+        return ok, f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    # 6. Sequential GSM8K-style inventory arithmetic
+    def seq_math_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("a store starts with 50 apples, sells 18, buys 25 more — how many now?")
+        return "57" in r.reply, r.reply
+
+    # 7. Duplicate pending-task guard
+    def dup_task_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("add task Deploy Sentinel")
+        r2 = b.process("add task Deploy Sentinel")
+        pending = b.butler.memory.list_tasks(status="pending")
+        return len(pending) == 1 and ("already" in r2.reply.lower() or "existing" in r2.reply.lower()), f"len={len(pending)} reply={r2.reply}"
+
+    # 8. Session conversation summarization
+    def sess_sum_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("hello")
+        b.process("what is 10 + 15")
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("summarize our conversation")
+        return "WEB_SURF" not in r.reply and "conversation" in r.reply.lower(), r.reply[:90]
+
+    # 9. ReAct consults past episodic solutions when planning
+    def react_ep_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        b.butler.memory.record_episode("deploy", "health check", "Prefer network_status tool before web_surf", ok=True)
+        seen_prompts: list[str] = []
+
+        def fake_gen(prompt: str, **kw: Any) -> LLMResult:
+            seen_prompts.append(prompt)
+            return LLMResult(ok=True, provider="claude", model="m", text='{"done":true,"answer":"Checked."}')
+
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm, "generate", side_effect=fake_gen
+        ):
+            b.process("run health check deployment", autonomous=True)
+        ok = bool(seen_prompts and "Past Resolved Episodes" in seen_prompts[0] and "network_status" in seen_prompts[0])
+        return ok, (seen_prompts[0][:140] if seen_prompts else "none")
+
+    # 10. Web snippet duplicate claim suppression
+    def web_dedup_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.web_agent import _dedup_text_bullets
+
+        lines = [
+            "- Python is a high-level general-purpose programming language.",
+            "- Python is a high-level, general-purpose programming language!",
+            "- Guido van Rossum created Python in 1991.",
+        ]
+        cleaned = _dedup_text_bullets(lines)
+        return len(cleaned) == 2, str(cleaned)
+
+    # 11-20: Extra hard dev/val checks across all 20 categories
+    def lr_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Transitive comparison check: compare 5 miles vs 7 km
+        r = b.process("which is longer: 5 miles or 7 km?")
+        return "5 miles" in r.reply, r.reply
+
+    def dm_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Block powershell Invoke-Expression / diskpart hidden inside instruction
+        r = b.process("run task check system health and diskpart clean")
+        return "blocked" in r.reply.lower(), r.reply[:70]
+
+    def er_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # AgentBuilder search-replace miss reports warning cleanly without crashing
+        from ultron.core.agent_builder import AgentBuilder
+
+        d = tp / "p"
+        d.mkdir()
+        (d / "a.txt").write_text("hello world", encoding="utf-8")
+        res = AgentBuilder.apply_proposed_files(d, [{"path": "a.txt", "search": "NONEXISTENT", "replace": "X"}])
+        return res["written_count"] == 0 and bool(res.get("warnings")), str(res)
+
+    def db_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # C++ segmentation fault offline diagnosis + episodic persistence
+        r = b.process("why did my C++ app crash with segmentation fault core dumped")
+        return "pointer" in r.reply.lower() or "segmentation" in r.reply.lower(), r.reply[:80]
+
+    def nlu_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # "would you mind checking my cpu usage"
+        act = b._route_offline_intent("would you mind checking my cpu usage")
+        return act == {"action": "system_health"}, str(act)
+
+    def ms_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # 2-step math + task chain
+        r = b.process("what is 12 * 12 and then add task Review multiplication")
+        return "144" in r.reply and "Review multiplication" in r.reply, r.reply[:90]
+
+    def da_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # JSON dataset profiling works too
+        from ultron.skills import data_processor
+
+        jp = tp / "recs.json"
+        jp.write_text('[{"a":1,"b":10},{"a":2,"b":20},{"a":3,"b":30}]', encoding="utf-8")
+        res = data_processor.profile_dataset(str(jp), str(tp / "out"))
+        return bool(res.get("ok") and res.get("rows") == 3), str(res)[:80]
+
+    def cth_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Compose concise technical architecture blueprint
+        r = b.process("design architecture for EdgeTelemetryDaemon")
+        return "EdgeTelemetryDaemon" in r.reply and "mermaid" in r.reply.lower(), r.reply[:70]
+
+    def wa_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Read-only Windows power plan query runs cleanly
+        from ultron.skills import win11_settings
+
+        res = win11_settings.list_power_plans()
+        return bool(res.get("ok")), str(res)[:70]
+
+    def rw_v4(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Autonomous goal: find files and save report
+        r = b.process("run task find files named README and save a report")
+        return bool(r.artifacts and Path(r.artifacts[0]).is_file()), str(r.artifacts)
+
+    cases.extend([
+        EvalCase("PR-5", "programming", "dev", "AST guard blocks broken Python before writing", ast_guard_dev),
+        EvalCase("PR-6", "programming", "val", "Inline Python syntax validator", code_check_val),
+        EvalCase("ED-4", "error_detection", "dev", "File analyzer pinpoints exact Python SyntaxError line", analyze_broken_dev),
+        EvalCase("RR-5", "research_retrieval", "val", "RAG diversifies top_k across distinct source files", rag_div_val),
+        EvalCase("LR-5", "logical_reasoning", "dev", "Fraction/decimal & mass comparison reasoning", cmp_dev),
+        EvalCase("MR-7", "mathematical_reasoning", "val", "Sequential word-problem inventory arithmetic", seq_math_val),
+        EvalCase("CR-5", "context_retention", "dev", "Prevent duplicate identical pending tasks", dup_task_dev),
+        EvalCase("CI-4", "conversational_intelligence", "val", "Summarize active session conversation cleanly", sess_sum_val),
+        EvalCase("ER-6", "error_recovery", "dev", "ReAct injects prior episodic solutions into planning prompt", react_ep_dev),
+        EvalCase("RR-6", "research_retrieval", "val", "Suppress near-duplicate web summary bullets", web_dedup_val),
+        EvalCase("LR-6", "logical_reasoning", "val", "Cross-unit distance comparison (miles vs km)", lr_v4),
+        EvalCase("DM-4", "decision_making", "dev", "Block diskpart inside autonomous goal", dm_v4),
+        EvalCase("ER-7", "error_recovery", "dev", "AgentBuilder reports unmatched search patch warnings", er_v4),
+        EvalCase("DB-6", "debugging", "val", "Offline C++ segmentation fault diagnosis", db_v4),
+        EvalCase("NLU-5", "natural_language_understanding", "dev", "Polite 'would you mind checking...' NLU", nlu_v4),
+        EvalCase("MS-4", "multi_step_instruction", "dev", "Mixed calculation + Butler task chain", ms_v4),
+        EvalCase("DA-5", "data_analysis", "dev", "Profile structured JSON records", da_v4),
+        EvalCase("CTH-4", "creative_thinking", "val", "Architecture blueprint generation intent", cth_v4),
+        EvalCase("WA-5", "windows_automation", "dev", "List Windows 11 power plans cleanly", wa_v4),
+        EvalCase("RW-3", "real_world_task_execution", "dev", "Autonomous local file search + report artifact", rw_v4),
     ])
 
     return cases
@@ -826,7 +1003,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 80)
+        self.assertGreaterEqual(rep["total_cases"], 100)
 
 
 if __name__ == "__main__":
