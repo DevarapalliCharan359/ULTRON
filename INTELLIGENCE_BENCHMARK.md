@@ -25,6 +25,8 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 | **Iterations 88–100** | 2026-12-13 | **98 / 98 (100.0%)** | **102 / 102 (100.0%)** | **200 / 200 (100.0%)** | **106,815.9** | 575.9 | **200 / 200 V9 Milestone Pass** + **36 / 36 OK** unit suite (7.95s faster & lower RSS than V9 baseline) |
 | **Iteration 103 (V10 Baseline)** | 2026-12-13 | 103 / 107 (96.3%) | 110 / 113 (97.3%) | **213 / 220 (96.8%)** | 115,277.5 | 584.3 | Expanded +20 V10 cases + `eval_datasets.py` (`16/16`); surfaced ReAct failure status, missing tools, 3D volume & unit pricing |
 | **Iterations 104–120** | 2026-12-13 | **107 / 107 (100.0%)** | **113 / 113 (100.0%)** | **220 / 220 (100.0%)** | **113,760.0** | 589.1 | **220 / 220 V10 Pass** + **37 / 37 OK** unit suite + **`16 / 16` Dataset Suite** |
+| **Iteration 122 (V11 Baseline)** | 2026-12-13 | 110 / 116 (94.8%) | 120 / 124 (96.8%) | **230 / 240 (95.8%)** | 130,093.6 | 592.3 | Expanded +20 V11 cases + HumanEval execution (notes dedup, focus_window, dl overwrite, B64/SHA256, sets) |
+| **Iterations 123–140** | 2026-12-13 | **116 / 116 (100.0%)** | **124 / 124 (100.0%)** | **240 / 240 (100.0%)** | **124,707.5** | 589.6 | **240 / 240 V11 Pass** + **38 / 38 OK** unit suite + **`16 / 16` Dataset Suite** (5.4s faster vs V11 baseline) |
 
 ## Iteration 0 Category Breakdown
 - **Passed (Dev & Val)**: `general_knowledge`, `logical_reasoning`, `decision_making`, `error_detection`, `multi_step_instruction`, `windows_automation`, `research_retrieval`, `data_analysis`, `creative_thinking`, `real_world_task_execution`.

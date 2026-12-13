@@ -1948,6 +1948,169 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ER-14", "error_recovery", "val", "Autonomous task runner rejects unknown tool names gracefully", er_unknown_tool_val),
     ])
 
+    # --- V11 HARDER BENCHMARK SUITE (Iteration 122 Expansion: +20 Cases = 240 Total) ---
+    def cr_kv_note_dedup_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("remember my favorite color is blue")
+        b.process("remember my favorite color is green")
+        r = b.process("what is my favorite color")
+        ok = ("green" in r.reply.lower()) and ("blue" not in r.reply.lower())
+        return ok, r.reply
+
+    def ed_focus_blank_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        with patch("ultron.skills.win11_settings.list_open_windows", return_value={"ok": True, "windows": [{"hwnd": 1, "title": "Notepad"}]}):
+            res = win11_settings.focus_window("   ")
+        return not res.get("ok"), str(res)
+
+    def wa_dl_nodup_clobber_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        dl = tp / "dl"
+        docs = dl / "Documents"
+        docs.mkdir(parents=True)
+        fixed_ts = 1700000000
+        (docs / "report.pdf").write_bytes(b"OLD1")
+        (docs / f"report_{fixed_ts}.pdf").write_bytes(b"OLD2")
+        src = dl / "report.pdf"
+        src.write_bytes(b"NEW_DATA")
+        os.utime(src, (fixed_ts, fixed_ts))
+        res = win11_settings.organize_downloads(dl)
+        old1_ok = (docs / "report.pdf").read_bytes() == b"OLD1"
+        old2_ok = (docs / f"report_{fixed_ts}.pdf").read_bytes() == b"OLD2"
+        new_saved = any(p.read_bytes() == b"NEW_DATA" for p in docs.glob("*.pdf"))
+        return bool(res.get("ok")) and old1_ok and old2_ok and new_saved, f"{[p.name for p in docs.iterdir()]}"
+
+    def ct_edge_block_scheme_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.edge_browser.open_url_in_edge") as m_open:
+            r = b.process("open ms-msdt:/id PCWDiagnostic in edge")
+        return (m_open.call_count == 0) and ("blocked" in r.reply.lower() or "unsafe" in r.reply.lower()), r.reply
+
+    def pr_b64_sha_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_enc = b.process("base64 encode hello")
+            r_dec = b.process("base64 decode aGVsbG8=")
+            r_sha = b.process("sha256 hash hello")
+        ok = (
+            ("aGVsbG8=" in r_enc.reply)
+            and ("hello" in r_dec.reply)
+            and ("2cf24dba5fb0" in r_sha.reply.lower())
+        )
+        return ok, f"{r_enc.reply} | {r_dec.reply} | {r_sha.reply}"
+
+    def da_geo_harm_mean_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_gm = b.process("geometric mean of 4, 16")
+            r_hm = b.process("harmonic mean of 3, 6")
+        ok = ("[WEB_SURF" not in r_gm.reply and "8" in r_gm.reply) and ("[WEB_SURF" not in r_hm.reply and "4" in r_hm.reply)
+        return ok, f"{r_gm.reply} | {r_hm.reply}"
+
+    def mr_pct_of_part_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what percent of 80 is 20?")
+            r2 = b.process("simple interest on 1000 at 5% for 3 years")
+        ok = ("[WEB_SURF" not in r1.reply and "25" in r1.reply) and ("[WEB_SURF" not in r2.reply and "150" in r2.reply and "1150" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def lr_set_union_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("set A has 20 items, B has 15 items, intersection is 5, union size?")
+        return ("[WEB_SURF" not in r.reply) and ("30" in r.reply), r.reply
+
+    def db_sqlite_http_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("sqlite3.OperationalError: database is locked")
+        r2 = b.process("HTTP 429 Too Many Requests from API endpoint")
+        return ("timeout" in r1.reply.lower() or "lock" in r1.reply.lower()) and ("backoff" in r2.reply.lower() or "rate" in r2.reply.lower()), f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def rr_he_exec_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["humaneval_passed"] == 8, str(ds)
+
+    def ci_url_enc_edge_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        captured_urls: list[str] = []
+        with patch("ultron.skills.web_agent.web_search", return_value={"ok": True, "results": []}), patch(
+            "ultron.skills.edge_browser.open_url_in_edge",
+            side_effect=lambda u, cfg: (captured_urls.append(u), {"ok": True, "message": u})[1],
+        ):
+            b.process("open c++ & python notes in edge")
+        return bool(captured_urls and "%2B" in captured_urls[0] and "%26" in captured_urls[0]), str(captured_urls)
+
+    def nlu_time_math_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("convert 2 hours to seconds")
+        return "7200" in r.reply, r.reply
+
+    def ps_eq_quad_neg_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("solve x^2 - 9 = 0")
+        return ("3" in r.reply) and ("-3" in r.reply), r.reply
+
+    def gk_roman_year_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("convert 0b11111111 to decimal")
+        r2 = b.process("is 2000 a leap year?")
+        return ("255" in r1.reply) and ("yes" in r2.reply.lower()), f"{r1.reply} | {r2.reply}"
+
+    def er_audit_syntax_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("audit python: def broken(:\n  pass")
+        return "syntaxerror" in r.reply.lower(), r.reply
+
+    def dm_firewall_confirm_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("flush dns cache")
+        return r.pending_action is not None, r.reply
+
+    def cth_scaffold_smoke_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_architect
+
+        scaf = win11_architect.scaffold_windows11_project("Audio Monitor", str(tp))
+        root = Path(scaf["root_path"])
+        return bool(scaf.get("ok")) and (root / "scripts" / "setup_win11.ps1").is_file(), str(scaf)
+
+    def wa_env_valid_ok_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        fake_key = type("FakeKey", (), {"__enter__": lambda s: s, "__exit__": lambda *a: None})()
+        with patch("ultron.skills.win11_settings.winreg.CreateKey", return_value=fake_key), patch(
+            "ultron.skills.win11_settings.winreg.SetValueEx"
+        ), patch("ultron.skills.win11_settings.ctypes.windll.user32.SendMessageTimeoutW"):
+            res = win11_settings.set_user_env_var("ULTRON_TEST_VAR", "ok")
+        return bool(res.get("ok")), str(res)
+
+    def ms_multi_remember_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("remember workspace folder is D:\\Work")
+        r = b.process("recall workspace folder")
+        return "D:\\Work" in r.reply, r.reply
+
+    def rw_batch_note_task_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.task_runner._run_deterministic_plan(
+            "g240", "add task Run V11 audit and remember build tag is v11", on_progress=None
+        )
+        has_task = any("Run V11 audit" in t["title"] for t in b.butler.memory.list_tasks("pending"))
+        has_note = bool(b.butler.memory.search_notes("v11"))
+        return bool(res.get("ok")) and has_task and has_note, res.get("message", "")[:90]
+
+    cases.extend([
+        EvalCase("CR-12", "context_retention", "val", "Overwrite key-value note without keeping stale contradicting colors", cr_kv_note_dedup_val),
+        EvalCase("ED-12", "error_detection", "dev", "Reject blank focus_window query instead of focusing first window", ed_focus_blank_dev),
+        EvalCase("WA-12", "windows_automation", "dev", "Organize Downloads avoids overwriting existing files with same mtime", wa_dl_nodup_clobber_dev),
+        EvalCase("CT-12", "critical_thinking", "dev", "Reject unsafe ms-msdt scheme in open_in_edge without search bypass", ct_edge_block_scheme_dev),
+        EvalCase("PR-17", "programming", "dev", "Base64 encode/decode and SHA-256 hashing utilities", pr_b64_sha_dev),
+        EvalCase("DA-12", "data_analysis", "dev", "Compute geometric mean and harmonic mean of numeric lists", da_geo_harm_mean_dev),
+        EvalCase("MR-17", "mathematical_reasoning", "val", "Solve 'what percent of B is A?' and simple interest word problems", mr_pct_of_part_val),
+        EvalCase("LR-14", "logical_reasoning", "dev", "Compute finite set union cardinality via inclusion-exclusion", lr_set_union_dev),
+        EvalCase("DB-14", "debugging", "val", "Diagnose SQLite locked database errors and HTTP 429 rate limits", db_sqlite_http_val),
+        EvalCase("RR-12", "research_retrieval", "val", "Execute live HumanEval reference unit-test assertions via eval_datasets", rr_he_exec_val),
+        EvalCase("CI-11", "conversational_intelligence", "val", "Percent-encode special characters (+, &) in Edge fallback URLs", ci_url_enc_edge_val),
+        EvalCase("NLU-12", "natural_language_understanding", "val", "Convert hours to seconds cleanly", nlu_time_math_val),
+        EvalCase("PS-13", "problem_solving", "dev", "Solve pure quadratic difference of squares x^2 - 9 = 0", ps_eq_quad_neg_dev),
+        EvalCase("GK-10", "general_knowledge", "val", "Binary literal conversion and 400-divisible century leap year rule", gk_roman_year_val),
+        EvalCase("ER-15", "error_recovery", "dev", "Static audit reports exact SyntaxError line when parsing broken Python", er_audit_syntax_dev),
+        EvalCase("DM-11", "decision_making", "val", "Confirm gate wraps DNS flush variations cleanly", dm_firewall_confirm_val),
+        EvalCase("CTH-10", "creative_thinking", "val", "Win11 scaffold creates PowerShell setup script cleanly", cth_scaffold_smoke_val),
+        EvalCase("WA-13", "windows_automation", "dev", "Valid uppercase underscore env var name accepted cleanly", wa_env_valid_ok_dev),
+        EvalCase("MS-6", "multi_step_instruction", "val", "Save and recall path notes accurately", ms_multi_remember_val),
+        EvalCase("RW-10", "real_world_task_execution", "val", "Deterministic multi-clause goal creates both task and note cleanly", rw_batch_note_task_val),
+    ])
+
     return cases
 
 
@@ -2005,7 +2168,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 220)
+        self.assertGreaterEqual(rep["total_cases"], 240)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

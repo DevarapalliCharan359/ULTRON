@@ -1037,6 +1037,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             self.assertIn("git init", brain.process("fatal: not a git repository").reply.lower())
             self.assertTrue(any("zero" in x.lower() for x in AgentBuilder.audit_python_code("x = 5 / 0")))
 
+    def test_mission_iterations_121_to_135_notes_win11_encoding_math(self) -> None:
+        with patch("ultron.skills.win11_settings.list_open_windows", return_value={"ok": True, "windows": [{"hwnd": 1, "title": "Code"}]}):
+            self.assertFalse(win11_settings.focus_window("   ")["ok"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tp / "ultron.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            brain = UltronBrain(cfg)
+
+            brain.process("remember my favorite color is blue")
+            brain.process("remember my favorite color is green")
+            color_reply = brain.process("what is my favorite color").reply.lower()
+            self.assertIn("green", color_reply)
+            self.assertNotIn("blue", color_reply)
+
+            self.assertIn("aGVsbG8=", brain.process("base64 encode hello").reply)
+            self.assertIn("hello", brain.process("base64 decode aGVsbG8=").reply)
+            self.assertIn("2cf24dba5fb0", brain.process("sha256 hash hello").reply.lower())
+            self.assertIn("8", brain.process("geometric mean of 4, 16").reply)
+            self.assertIn("4", brain.process("harmonic mean of 3, 6").reply)
+            self.assertIn("25", brain.process("what percent of 80 is 20?").reply)
+            self.assertIn("1150", brain.process("simple interest on 1000 at 5% for 3 years").reply)
+            self.assertIn("30", brain.process("set A has 20 items, B has 15 items, intersection is 5, union size?").reply)
+            self.assertIn("WAL", brain.process("sqlite3.OperationalError: database is locked").reply)
+            self.assertIn("Blocked", brain.process("open ms-msdt:/id PCW in edge").reply)
+
 
 if __name__ == "__main__":
     unittest.main()

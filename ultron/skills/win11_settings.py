@@ -358,6 +358,8 @@ def focus_window(query: str) -> dict[str, Any]:
     if os.name != "nt":
         return {"ok": False, "message": "Windows only."}
     q = query.lower().strip()
+    if not q:
+        return {"ok": False, "message": "Provide a non-empty window title or app name to focus."}
     res = list_open_windows(limit=60)
     for w in res.get("windows", []):
         if q in w["title"].lower():
@@ -386,6 +388,7 @@ def find_local_files(
         if p.is_dir() and p not in roots:
             roots.append(p)
 
+    skip_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__"}
     matches: list[str] = []
     for root in roots:
         if not root.is_dir():
@@ -394,6 +397,8 @@ def find_local_files(
             if len(matches) >= limit:
                 break
             try:
+                if any(part in skip_dirs for part in p.parts):
+                    continue
                 if p.is_file() and q in p.name.lower():
                     matches.append(str(p))
             except OSError:
@@ -444,7 +449,12 @@ def organize_downloads(downloads_dir: str | Path | None = None) -> dict[str, Any
         target_dir.mkdir(exist_ok=True)
         dest = target_dir / item.name
         if dest.exists():
-            dest = target_dir / f"{item.stem}_{int(item.stat().st_mtime)}{item.suffix}"
+            ts = int(item.stat().st_mtime)
+            dest = target_dir / f"{item.stem}_{ts}{item.suffix}"
+            suffix_idx = 1
+            while dest.exists():
+                dest = target_dir / f"{item.stem}_{ts}_{suffix_idx}{item.suffix}"
+                suffix_idx += 1
         shutil.move(str(item), str(dest))
         moves.append({"src": str(item), "dst": str(dest)})
         moved += 1

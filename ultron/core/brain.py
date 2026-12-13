@@ -480,13 +480,23 @@ class UltronBrain:
 
         # Statistical list math, factorial, primality, leap years, geometry, and rate word math
         stat_m = re.match(
-            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+|compute\s+)?(average|mean|sum|median|standard\s+deviation|stdev|std|variance|range|min|minimum|max|maximum|product)\s+of\s+([0-9.,\s-]+)\??$",
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+|compute\s+)?(average|mean|sum|median|standard\s+deviation|stdev|std|variance|range|min|minimum|max|maximum|product|geometric\s+mean|harmonic\s+mean)\s+of\s+([0-9.,\s-]+)\??$",
             low,
         )
         if stat_m:
             nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", stat_m.group(2))]
             if nums:
                 return {"action": "stat_eval", "op": stat_m.group(1), "nums": nums}
+        enc_m = re.match(r"^(base64\s+(?:encode|decode)|sha256\s+hash)\s+(.+)$", text.strip(), re.IGNORECASE)
+        if enc_m:
+            return {"action": "encode_hash", "op": enc_m.group(1).lower(), "payload": enc_m.group(2)}
+        set_m = re.match(
+            r"^set\s+a\s+has\s+(\d+)\s+items?,?\s*(?:set\s+)?b\s+has\s+(\d+)\s+items?,?\s*(?:and\s+)?intersection\s+is\s+(\d+)(?:,\s*union(?:\s+size)?)?\??$",
+            low,
+        )
+        if set_m:
+            a_c, b_c, i_c = int(set_m.group(1)), int(set_m.group(2)), int(set_m.group(3))
+            return {"action": "math_eval", "expr": f"({a_c} + {b_c}) - {i_c}"}
         hypot_m = re.match(
             r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?hypotenuse\s+of\s+(?:a\s+)?(?:right\s+triangle\s+)?(?:with\s+)?sides?\s+(\d+(?:\.\d+)?)\s*(?:and|,)\s*(\d+(?:\.\d+)?)\??$",
             low,
@@ -658,6 +668,23 @@ class UltronBrain:
         pct_off = re.match(r"^(?:what(?:'s|\s+is)\s+)?(\d+(?:\.\d+)?)\s*%\s+off\s+(\d+(?:\.\d+)?)\??$", low)
         if pct_off:
             return {"action": "math_eval", "expr": f"{pct_off.group(2)} * (1 - ({pct_off.group(1)} / 100.0))"}
+        pct_part_m = re.match(
+            r"^what\s+percent(?:age)?\s+of\s+(\d+(?:\.\d+)?)\s+is\s+(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if pct_part_m and float(pct_part_m.group(1)) != 0:
+            return {"action": "math_eval", "expr": f"({pct_part_m.group(2)} / {pct_part_m.group(1)}) * 100.0"}
+        si_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?simple\s+interest\s+on\s+\$?(\d+(?:\.\d+)?)\s+at\s+(\d+(?:\.\d+)?)%\s+for\s+(\d+(?:\.\d+)?)\s+years?\??$",
+            low,
+        )
+        if si_m:
+            return {
+                "action": "simple_interest",
+                "principal": float(si_m.group(1)),
+                "rate": float(si_m.group(2)),
+                "years": float(si_m.group(3)),
+            }
         pct_chg_m = re.match(
             r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?percent(?:age)?\s+(?:change|increase|decrease|difference)\s+from\s+(-?\d+(?:\.\d+)?)\s+to\s+(-?\d+(?:\.\d+)?)\??$",
             low,
@@ -721,9 +748,10 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof)error|"
+            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational)error|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
-            r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value)",
+            r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
+            r"database\s+is\s+locked|http\s+429|too\s+many\s+requests)",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -1504,10 +1532,47 @@ class UltronBrain:
                 val = max(nums) - min(nums)
             elif norm_op == "product":
                 val = math.prod(nums)
+            elif "geometric" in norm_op:
+                if any(x <= 0 for x in nums):
+                    return BrainResponse(reply="Geometric mean requires strictly positive numbers.")
+                val = math.prod(nums) ** (1.0 / len(nums))
+            elif "harmonic" in norm_op:
+                if any(x == 0 for x in nums):
+                    return BrainResponse(reply="Harmonic mean requires non-zero numbers.")
+                val = len(nums) / sum(1.0 / x for x in nums)
             else:
                 val = sum(nums)
             fmt = int(val) if float(val).is_integer() else round(val, 6)
             return BrainResponse(reply=f"**{op.title()} Result:** `{fmt}`", speak_text=f"The {op} is {fmt}.")
+
+        if action == "encode_hash":
+            import base64
+            import hashlib
+
+            op_e = str(intent.get("op", ""))
+            payload = str(intent.get("payload", ""))
+            if "decode" in op_e:
+                try:
+                    raw = base64.b64decode(payload.strip(), validate=True).decode("utf-8", errors="replace")
+                    return BrainResponse(reply=f"**Base64 Decoded:** `{raw}`")
+                except Exception as exc:
+                    return BrainResponse(reply=f"**Invalid Base64 Input:** {exc}")
+            if "encode" in op_e:
+                enc = base64.b64encode(payload.encode("utf-8")).decode("ascii")
+                return BrainResponse(reply=f"**Base64 Encoded:** `{enc}`")
+            digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+            return BrainResponse(reply=f"**SHA-256 Digest:** `{digest}`")
+
+        if action == "simple_interest":
+            p = float(intent.get("principal", 0.0))
+            r = float(intent.get("rate", 0.0))
+            t = float(intent.get("years", 0.0))
+            si = p * (r / 100.0) * t
+            tot = p + si
+            return BrainResponse(
+                reply=f"**Simple Interest:** Interest = `{round(si, 4):g}`, Total = `{round(tot, 4):g}`",
+                speak_text=f"Simple interest is {round(si, 4):g} with total {round(tot, 4):g}.",
+            )
 
         if action == "speed_eval":
             dist = float(intent.get("distance", 0.0))
@@ -1953,14 +2018,18 @@ class UltronBrain:
             return BrainResponse(reply=opened["message"], speak_text=f"Opening {q} on {site} in Microsoft Edge.")
 
         if action == "open_in_edge":
+            import urllib.parse
+
             raw_t = str(intent.get("target", "")).strip()
             kind, resolved_val = launcher.resolve_target(raw_t)
+            if kind == "blocked":
+                return BrainResponse(reply=f"Blocked unsafe protocol target: `{raw_t}`.")
             if kind == "url":
                 opened = edge_browser.open_url_in_edge(resolved_val, self.config.web)
                 return BrainResponse(reply=opened["message"], speak_text=f"Opening {raw_t} in Microsoft Edge.")
             sr = web_agent.web_search(raw_t, self.config.web, max_results=1)
             hits = sr.get("results", [])
-            url = hits[0]["url"] if hits and hits[0].get("url") else f"https://www.bing.com/search?q={raw_t.replace(' ', '+')}"
+            url = hits[0]["url"] if hits and hits[0].get("url") else f"https://www.bing.com/search?q={urllib.parse.quote_plus(raw_t)}"
             opened = edge_browser.open_url_in_edge(url, self.config.web)
             return BrainResponse(reply=opened["message"], speak_text=f"Opening {raw_t} in Microsoft Edge.")
         if action == "web_search":
@@ -3146,6 +3215,9 @@ class UltronBrain:
             ("ts2339", "TypeScript TS2339", "Property does not exist on type — add the field to the `interface`/`type` declaration or narrow the type."),
             ("ts2322", "TypeScript TS2322", "Type mismatch assignment — ensure the assigned value matches the declared interface/union type."),
             ("enoent", "ENOENT File Error", "Target path does not exist — verify working directory and path existence before filesystem I/O."),
+            ("database is locked", "SQLite OperationalError (Locked)", "Concurrent writer holds the SQLite lock — configure connection `timeout=15`, use short transactions, or enable WAL mode (`PRAGMA journal_mode=WAL;`)."),
+            ("too many requests", "HTTP 429 Rate Limit", "Respect `Retry-After` headers and retry requests using bounded exponential backoff with jitter."),
+            ("http 429", "HTTP 429 Rate Limit", "Rate limit exceeded — slow down polling or implement exponential backoff using the `Retry-After` response header."),
             ("not a git repository", "Git Repository Error", "Initialize a Git repository with `git init` or `cd` into the repository root containing `.git/`."),
             ("borrow of moved value", "Rust Ownership E0382", "Value was moved earlier; pass a borrow (`&val`), call `.clone()`, or reorder ownership usage."),
             ("e0382", "Rust Ownership E0382", "Value was moved earlier; pass a borrow (`&val`) or `.clone()` instead of moving twice."),

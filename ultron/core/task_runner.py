@@ -488,10 +488,13 @@ class AutonomousTaskRunner:
                 }
 
             if tool_name == "system_health":
+                import os
+
                 snap = app_verifier.system_health_snapshot()
+                drv = os.environ.get("SystemDrive", "C:") if os.name == "nt" else "/"
                 msg = (
                     f"CPU {snap['cpu_percent']}% | RAM {snap['ram_percent']}% "
-                    f"({snap['ram_used_gb']}/{snap['ram_total_gb']} GB) | C: {snap['c_free_gb']} GB free"
+                    f"({snap['ram_used_gb']}/{snap['ram_total_gb']} GB) | {drv} {snap['c_free_gb']} GB free"
                 )
                 return {"ok": True, "observation": msg}
 

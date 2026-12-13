@@ -28,6 +28,7 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "id": "HE-1",
         "code": "def intersperse(nums: list[int], delim: int) -> list[int]:\n    out = []\n    for idx, n in enumerate(nums):\n        if idx:\n            out.append(delim)\n        out.append(n)\n    return out\n",
         "expect_clean": True,
+        "tests": ["assert intersperse([], 4) == []", "assert intersperse([1, 2, 3], 4) == [1, 4, 2, 4, 3]"],
     },
     {
         "id": "HE-2",
@@ -43,6 +44,7 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "id": "HE-4",
         "code": "def is_palindrome(text: str) -> bool:\n    clean = ''.join(ch.lower() for ch in text if ch.isalnum())\n    return clean == clean[::-1]\n",
         "expect_clean": True,
+        "tests": ["assert is_palindrome('Race car!') is True", "assert is_palindrome('hello') is False"],
     },
     {
         "id": "HE-5",
@@ -58,6 +60,7 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "id": "HE-7",
         "code": "def mean_abs_dev(vals: list[float]) -> float:\n    if not vals:\n        return 0.0\n    mu = sum(vals) / len(vals)\n    return sum(abs(v - mu) for v in vals) / len(vals)\n",
         "expect_clean": True,
+        "tests": ["assert abs(mean_abs_dev([1.0, 2.0, 3.0, 4.0]) - 1.0) < 1e-6", "assert mean_abs_dev([]) == 0.0"],
     },
     {
         "id": "HE-8",
@@ -118,8 +121,19 @@ def run_dataset_suite(tmp_dir: Path) -> dict[str, Any]:
     gsm_res = evaluate_gsm8k_records(CURATED_GSM8K_ALIGNED, brain)
     he_passed = 0
     for item in CURATED_HUMANEVAL_ALIGNED:
-        issues = AgentBuilder.audit_python_code(str(item["code"]))
-        if (len(issues) == 0) == bool(item["expect_clean"]):
+        code_src = str(item["code"])
+        issues = AgentBuilder.audit_python_code(code_src)
+        ast_ok = (len(issues) == 0) == bool(item["expect_clean"])
+        unit_ok = True
+        if ast_ok and item.get("expect_clean") and item.get("tests"):
+            ns: dict[str, Any] = {}
+            try:
+                exec(compile(code_src, "<humaneval>", "exec"), ns)
+                for expr in item["tests"]:
+                    exec(compile(str(expr), "<humaneval-assert>", "exec"), ns)
+            except Exception:
+                unit_ok = False
+        if ast_ok and unit_ok:
             he_passed += 1
 
     total = gsm_res["total"] + len(CURATED_HUMANEVAL_ALIGNED)

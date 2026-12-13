@@ -236,10 +236,27 @@ class ButlerMemory:
     def add_note(
         self, content: str, key: str = "", project_name: str = ""
     ) -> dict[str, Any]:
+        import re
+
+        clean_content = content.strip()
+        clean_proj = project_name.strip()
+        kv_m = re.match(r"^(?:my\s+)?([a-z0-9 _-]{2,32})\s+is\s+.+$", clean_content.lower())
+        eff_key = key.strip() or (kv_m.group(1).strip() if kv_m else "")
         with self._connect() as conn:
+            if eff_key:
+                conn.execute("DELETE FROM notes WHERE lower(key) = lower(?)", (eff_key,))
+                if kv_m:
+                    conn.execute(
+                        "DELETE FROM notes WHERE lower(content) LIKE ? OR lower(content) LIKE ?",
+                        (f"my {eff_key} is %", f"{eff_key} is %"),
+                    )
+            conn.execute(
+                "DELETE FROM notes WHERE lower(content) = lower(?) AND lower(project_name) = lower(?)",
+                (clean_content, clean_proj),
+            )
             cur = conn.execute(
                 "INSERT INTO notes (key, content, project_name, created_at) VALUES (?, ?, ?, ?)",
-                (key.strip(), content.strip(), project_name.strip(), _utc_now()),
+                (eff_key, clean_content, clean_proj, _utc_now()),
             )
             row = conn.execute("SELECT * FROM notes WHERE id = ?", (cur.lastrowid,)).fetchone()
             return dict(row) if row else {}

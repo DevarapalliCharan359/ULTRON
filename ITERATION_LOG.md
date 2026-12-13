@@ -313,3 +313,21 @@
 ## Next Planned Iterations (121+)
 - **Iterations 121–140**: Fix contradictory `notes` vs `subconscious` key-value recall bug (`remember my favorite color is blue` -> `green` in `memory.py` + `brain.py`), audit remaining `brain.py` command/email/web handlers (`1706–2750`) & `win11_settings.py` remaining helpers (`310–510`), strengthen `eval_datasets.py` with functional unit-execution assertions on HumanEval problems, and expand `eval_intelligence.py` to **240 V11 cases**.
 
+## Iterations 121–122 — Memory Consistency, Win11 Helpers & 240-Case V11 Baseline
+- **Objective**: Audit remaining `win11_settings.py` (`311–514`), `brain.py` (`1706–2400`, `2500–2700`), `memory.py` (`add_note`), and add live HumanEval Python execution assertions to `eval_datasets.py`; expand `eval_intelligence.py` to 240 V11 cases.
+- **Pre-Fix V11 Baseline**: **230 / 240 (95.8%)** (Dev `110/116`, Val `120/124`, `130,093.6 ms`, RSS `592.3 MB`), surfacing 10 real bugs/gaps (`CR-12` contradictory color notes, `ED-12` blank `focus_window`, `WA-12` `organize_downloads` clobbering same-mtime files, `CT-12` blocked URI bypass, `CI-11` unencoded `+`/`&` URLs, `PR-17`, `DA-12`, `MR-17`, `LR-14`, `DB-14`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 123–140 — Note Belief Revision, Anti-Clobber Organizer, Crypto/Math Tools & V11 Verification
+- **Objective**: Eliminate all surfaced V11 bugs cleanly and validate the entire regression + dataset pipeline.
+- **Changes**:
+  - `memory.py`: `add_note()` now deduplicates and supersedes prior `my <key> is ...` notes identically to subconscious memory.
+  - `win11_settings.py`: Guarded `focus_window()` empty queries, skipped build/venv directories in `find_local_files()`, and added sequential collision suffixes in `organize_downloads()`.
+  - `subconscious.py` & `task_runner.py`: Dynamic `SystemDrive` labels in disk insights/observations.
+  - `brain.py`: Enforced blocked protocol guard + `urllib.parse.quote_plus()` in `open_in_edge`; added Base64 encode/decode + SHA-256 digest (`encode_hash`), `geometric`/`harmonic mean`, `what percent of B is A?`, `simple interest`, set union inclusion-exclusion, and SQLite locked / HTTP 429 diagnostics.
+- **Verification**: `eval_intelligence.py`: **240 / 240 (100.0%)** Dev `116/116` + Val `124/124` (`124,707.5 ms`, RSS `589.6 MB`); `eval_datasets.py`: **16 / 16** (with live HumanEval execution); `unittest`: **38 / 38 OK** (`159.628s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (141+)
+- **Iterations 141–160**: Guard scheduled/recurring automations against destructive commands (`check_command_safety`) and `OverflowError` timestamps (`brain.py` & `memory.py`), audit `voice.py` lines 160–tail (`VoiceEngine.speak`/`listen_once`) and `ui/app.py` (`SettingsDialog`), add bitwise operations / matrix determinants / Fibonacci / HTTP status code reference & SQL syntax diagnostics, expand `eval_datasets.py` + `eval_intelligence.py` to **260 V12 cases**.
+

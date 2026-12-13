@@ -154,7 +154,10 @@ class SubconsciousEngine:
             if snap.get("cpu_percent", 0) >= 85:
                 insights.append(f"Sustained CPU spike ({snap['cpu_percent']}%)")
             if snap.get("c_free_gb", 99) <= 8.0:
-                insights.append(f"Low C: disk space ({snap['c_free_gb']} GB free)")
+                import os
+
+                drv = os.environ.get("SystemDrive", "C:") if os.name == "nt" else "/"
+                insights.append(f"Low {drv} disk space ({snap['c_free_gb']} GB free)")
 
         if due:
             insights.append(f"{len(due)} scheduled automation(s) due")
