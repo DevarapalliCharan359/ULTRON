@@ -63,8 +63,14 @@ class UltronBrain:
             for m in self.butler.memory.recent_messages(limit=20, session_id=self.session_id)
         ]
 
-    def process(self, user_text: str, on_stream_chunk: Any = None) -> BrainResponse:
-        """Process a user query and execute or stage the appropriate skill."""
+    def process(
+        self,
+        user_text: str,
+        on_stream_chunk: Any = None,
+        on_progress: Any = None,
+        autonomous: bool = False,
+    ) -> BrainResponse:
+        """Process a user query and execute, autonomously plan, or stage the appropriate skill."""
         text = user_text.strip()
         if not text:
             return BrainResponse(
@@ -79,28 +85,63 @@ class UltronBrain:
             msg = "Blocked: that command matches a destructive system operation."
             return BrainResponse(reply=msg, speak_text=msg)
 
+        # 0. Explicit Autonomous Goal Mode (Plan -> Act -> Observe -> Verify)
+        explicit_goal = re.match(
+            r"^(?:run\s+task|execute\s+goal|run\s+autonomous(?:ly)?|goal\s*:|autonomously\s+do|complete\s+goal)\s+(.+)$",
+            text,
+            re.IGNORECASE,
+        )
+        if autonomous or explicit_goal:
+            goal_str = explicit_goal.group(1).strip() if explicit_goal else text
+            return self._run_autonomous_goal(goal_str, on_progress=on_progress, source_text=text)
+
         # 1. Deterministic fast intent routing (single or 'and then' multi-step chains)
         chained = self._try_chained_steps(text)
         if chained is not None:
             res = self._run_chained_intents(chained, original_text=text)
-            return self._finalize(res)
+            return self._finalize(res, user_text=text, action_name="chained")
 
         intent = self._route_offline_intent(text)
         if intent is not None:
             res = self._execute_intent(intent, original_text=text)
-            return self._finalize(res)
+            return self._finalize(res, user_text=text, action_name=str(intent.get("action", "")))
 
-        # 2. LLM structured tool routing (only if a fast LLM or explicit provider is ready)
+        # Auto-escalate compound action goals ('... and save report', '... and add task ...') to autonomous runner
+        if re.search(
+            r"\band\s+(?:save|write|export|create)\s+(?:a\s+)?(?:report|summary|file|doc|cheatsheet|cheat\s*sheet)|"
+            r"\band\s+(?:add\s+(?:a\s+)?task|remember|save\s+note)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            return self._run_autonomous_goal(text, on_progress=on_progress, source_text=text)
+
+        # 2. LLM structured tool routing (only if a fast LLM is ready and prompt isn't a pure Q&A/coding prompt)
+        is_pure_qa = bool(
+            re.match(
+                r"^(?:how\s+(?:do\s+i|to|can\s+i|does)|what\s+(?:is|are)|why\s+(?:is|are|does|did|won't|can't)|"
+                r"when\s+(?:is|did|was)|where\s+(?:is|do|can)|can\s+you\s+explain|explain(?:\s+how)?|"
+                r"tell\s+me\s+(?:about|how|why)|teach\s+me|write\s+(?:a|an|me)\s+(?:python|code|script|function|program))\b",
+                text,
+                re.IGNORECASE,
+            )
+        )
+        has_action_hint = bool(
+            re.search(
+                r"\b(?:windows|volume|brightness|dark\s+mode|light\s+mode|edge|youtube|email|file|folder|downloads|clipboard|screen|screenshot|project|mcp|reminder|schedule|undo|app|process|service|wi-?fi|dns)\b",
+                text,
+                re.IGNORECASE,
+            )
+        )
         llm_intent = None
-        if self.butler.llm.has_fast_llm():
+        if self.butler.llm.has_fast_llm() and not (is_pure_qa and not has_action_hint):
             llm_intent = self._try_llm_route(text)
             if llm_intent is not None:
                 if isinstance(llm_intent.get("steps"), list) and llm_intent["steps"]:
                     res = self._run_chained_intents(llm_intent["steps"], original_text=text)
-                    return self._finalize(res)
+                    return self._finalize(res, user_text=text, action_name="llm_chain")
                 if llm_intent.get("action") != "chat":
                     res = self._execute_intent(llm_intent, original_text=text)
-                    return self._finalize(res)
+                    return self._finalize(res, user_text=text, action_name=str(llm_intent.get("action", "")))
 
         # 3. Conversational AI Butler (project RAG) or live Web-Surfing Assistant (with follow-up memory)
         proj = self.butler.get_active_project()
@@ -113,23 +154,37 @@ class UltronBrain:
             if on_stream_chunk is not None:
                 proj_name = proj["name"] if proj else ""
                 ctx = self.butler.rag.format_context(text, top_k=self.config.ai.rag_top_k, collection=proj_name)
+                sub_ctx = self.butler.subconscious.recall_context(text, limit=4)
                 chunks: list[str] = []
                 for ch in self.butler.llm.generate_stream(
-                    f"Project Context:\n{ctx}\n\nRequest: {text}",
+                    f"{sub_ctx}\n\nProject Context:\n{ctx}\n\nRequest: {text}".strip(),
                     system_prompt="You are ULTRON, an advanced Windows 11 AI Butler and coding assistant.",
                 ):
                     chunks.append(ch)
                     on_stream_chunk(ch)
                 if chunks:
                     reply = "".join(chunks).strip()
-                    return self._finalize(BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)))
+                    return self._finalize(
+                        BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)),
+                        user_text=text,
+                        action_name="rag_stream",
+                    )
             chat_res = self.butler.chat_with_context(text, session_id=self.session_id)
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
-                return self._finalize(BrainResponse(reply=reply, speak_text=speak))
+                return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="rag_chat")
 
-        if self.config.web.enabled:
+        wants_live_web = bool(
+            re.search(
+                r"\b(?:latest|today|yesterday|news|current|currently|weather|price|stock|score|who\s+won|"
+                r"release\s+date|2025|2026|search\s+online|web\s+search|with\s+sources?|show\s+sources?|cite\s+sources?|include\s+links?)\b",
+                text,
+                re.IGNORECASE,
+            )
+        )
+        use_web_first = self.config.web.enabled and (not self.butler.llm.has_fast_llm() or wants_live_web)
+        if use_web_first:
             wants_sources = bool(
                 re.search(
                     r"\b(with\s+sources?|show\s+sources?|cite\s+sources?|include\s+links?|give\s+links?)\b",
@@ -151,51 +206,99 @@ class UltronBrain:
                         reply=str(web_res["message"]),
                         speak_text=str(web_res.get("speak_text", "")),
                         sources=list(web_res.get("sources") or []),
-                    )
+                    ),
+                    user_text=text,
+                    action_name="web_surf",
                 )
 
         if self.butler.llm.has_fast_llm():
             if on_stream_chunk is not None:
+                sub_ctx = self.butler.subconscious.recall_context(text, limit=4)
                 chunks: list[str] = []
                 for ch in self.butler.llm.generate_stream(
-                    text,
+                    f"{sub_ctx}\n\n{text}".strip(),
                     system_prompt="You are ULTRON, an intelligent Windows 11 AI Butler.",
                 ):
                     chunks.append(ch)
                     on_stream_chunk(ch)
                 if chunks:
                     reply = "".join(chunks).strip()
-                    return self._finalize(BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)))
+                    return self._finalize(
+                        BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)),
+                        user_text=text,
+                        action_name="llm_stream",
+                    )
             chat_res = self.butler.chat_with_context(text, session_id=self.session_id)
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
-                return self._finalize(BrainResponse(reply=reply, speak_text=speak))
+                return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="llm_chat")
+
+        if self.config.web.enabled and not use_web_first:
+            web_res = web_agent.answer_with_web_surf(
+                text,
+                self.config.web,
+                llm_router=self.butler.llm,
+                user_name=self.config.user_name,
+                include_sources=False,
+                history=self.history[:-1],
+            )
+            if web_res.get("ok"):
+                return self._finalize(
+                    BrainResponse(
+                        reply=str(web_res["message"]),
+                        speak_text=str(web_res.get("speak_text", "")),
+                        sources=list(web_res.get("sources") or []),
+                    ),
+                    user_text=text,
+                    action_name="web_surf",
+                )
 
         if llm_intent is not None and llm_intent.get("action") == "chat":
             reply = str(llm_intent.get("reply", "Ready for your command."))
-            return self._finalize(BrainResponse(reply=reply, speak_text=reply))
+            return self._finalize(BrainResponse(reply=reply, speak_text=reply), user_text=text, action_name="chat")
 
         # 4. Offline capability fallback
         reply = (
-            "I'm **ULTRON**, online and ready for Windows 11, Web, Audio, Butler, and Multi-LLM operations.\n\n"
+            "I'm **ULTRON**, online and ready for Autonomous Goals, Subconscious Memory, Windows 11, Web, Audio, and Multi-LLM operations.\n\n"
             "Try commands like:\n"
-            "- `what is quantum computing` / `who is Nikola Tesla` (live web surfing)\n"
-            "- `open mrwhoosetheboss channel in youtube` / `open github.com in edge`\n"
-            "- `daily briefing` / `add task Finish API tests` / `remember that ...`\n"
-            "- `register project C:\\path\\to\\repo` / `index rag C:\\path\\to\\repo` / `build feature ...`\n"
-            "- `list audio devices` / `use microphone ...` / `set volume to 40%`\n"
-            "- `dark mode` / `light mode` / `power plans` / `flush dns` / `take screenshot`\n"
-            "- `list llms` / `use claude` / `ask claude ...` / `ask transformers ...`"
+            "- `run task check system health and save a report` (autonomous goal runner)\n"
+            "- `what do you know about me` / `subconscious status` / `subconscious pulse`\n"
+            "- `what is quantum computing` / `open mrwhoosetheboss channel in youtube`\n"
+            "- `daily briefing` / `remind me in 10 minutes to ...` / `undo last action`\n"
+            "- `register project C:\\path\\to\\repo` / `build feature ...` / `list mcp servers`"
         )
         return self._finalize(
             BrainResponse(
                 reply=reply,
-                speak_text="I am Ultron. Ask me any question to surf the web, or give me a Windows 11 command.",
-            )
+                speak_text="I am Ultron. Give me a goal to execute autonomously, ask any question, or issue a Windows 11 command.",
+            ),
+            user_text=text,
+            action_name="fallback",
+            ok=False,
         )
 
-    def _finalize(self, res: BrainResponse) -> BrainResponse:
+    def _run_autonomous_goal(
+        self, goal: str, on_progress: Any = None, source_text: str = ""
+    ) -> BrainResponse:
+        res = self.butler.task_runner.run_goal(goal, on_progress=on_progress)
+        resp = BrainResponse(
+            reply=str(res.get("message", "")),
+            speak_text=str(res.get("speak_text", "")),
+            pending_action=res.get("pending_action"),
+            artifacts=list(res.get("artifacts") or []),
+            sources=list(res.get("sources") or []),
+        )
+        return self._finalize(
+            resp,
+            user_text=source_text or goal,
+            action_name="autonomous_goal",
+            ok=bool(res.get("ok", True)),
+        )
+
+    def _finalize(
+        self, res: BrainResponse, user_text: str = "", action_name: str = "", ok: bool = True
+    ) -> BrainResponse:
         if not res.speak_text and res.reply:
             fast_llm = self.butler.llm if self.butler.llm.has_fast_llm() else None
             res.speak_text = compose_spoken_response(
@@ -203,10 +306,22 @@ class UltronBrain:
             )
         self.history.append({"role": "assistant", "content": res.reply})
         self.butler.memory.log_message("assistant", res.reply, session_id=self.session_id)
+        if user_text:
+            self.butler.subconscious.reflect_on_turn(
+                user_text, res.reply, action_name=action_name, ok=ok
+            )
         return res
 
     def _route_offline_intent(self, text: str) -> dict[str, Any] | None:
         low = text.lower().strip()
+        is_question_like = bool(
+            re.match(
+                r"^(?:how\s+(?:do\s+i|to|can\s+i|does)|what\s+(?:is|are)|why\s+(?:is|are|does|did|won't|can't)|"
+                r"when\s+(?:is|did|was)|where\s+(?:is|do|can)|can\s+you\s+explain|explain(?:\s+how)?|"
+                r"tell\s+me\s+(?:about|how|why)|teach\s+me|write\s+(?:a|an|me)\s+(?:python|code|script|function|program))\b",
+                low,
+            )
+        )
 
         if low in {"help", "commands", "what can you do", "who are you", "hi", "hello", "hey ultron", "ultron"}:
             return {"action": "help"}
@@ -256,11 +371,18 @@ class UltronBrain:
         if re.search(r"\b(?:list|show|check)\s+(?:llms|models|providers|ai\s+backends)\b", low):
             return {"action": "list_llms"}
 
-        use_llm = re.search(r"^(?:use|switch\s+(?:ai|llm)\s+to)\s+(auto|claude|gemini|openai|ollama|transformers|offline)\b", low)
+        use_llm = re.search(
+            r"^(?:use|switch\s+(?:ai|llm)\s+to)\s+(auto|claude|gemini|openai|ollama|transformers|offline)$",
+            low,
+        )
         if use_llm:
             return {"action": "set_llm", "provider": use_llm.group(1)}
 
-        ask_prov = re.search(r"^ask\s+(claude|gemini|openai|ollama|transformers)\s+(.+)$", text, re.IGNORECASE)
+        ask_prov = re.search(
+            r"^(?:ask|use|using|with)\s+(claude|gemini|openai|ollama|transformers)(?:\s+(?:and|to|for)\s+|[:,]\s*|\s+)(.+)$",
+            text,
+            re.IGNORECASE,
+        )
         if ask_prov:
             return {"action": "ask_llm", "provider": ask_prov.group(1).lower(), "prompt": ask_prov.group(2).strip()}
 
@@ -326,6 +448,27 @@ class UltronBrain:
 
         if re.search(r"\b(?:setup|install|enable)\s+(?:autohotkey|ahk|hotkey)\b", low):
             return {"action": "setup_hotkey"}
+
+        # --- Subconscious Brain & Autonomous Goal History ---
+        if re.search(
+            r"\b(?:subconscious\s+status|show\s+subconscious|cognitive\s+feed|what\s+do\s+you\s+know\s+about\s+me|what\s+have\s+you\s+learned)\b",
+            low,
+        ):
+            return {"action": "subconscious_status"}
+        if re.search(r"\b(?:subconscious\s+pulse|run\s+reflection|trigger\s+subconscious)\b", low):
+            return {"action": "subconscious_pulse"}
+        teach_sub = re.search(
+            r"^(?:teach\s+subconscious|remember\s+preference|save\s+preference|learn\s+fact)\s+(.+)$",
+            text,
+            re.IGNORECASE,
+        )
+        if teach_sub:
+            return {"action": "subconscious_learn", "fact": teach_sub.group(1).strip()}
+        forget_sub = re.search(r"^forget\s+subconscious\s+#?(\d+)$", low)
+        if forget_sub:
+            return {"action": "subconscious_forget", "id": int(forget_sub.group(1))}
+        if re.search(r"\b(?:list\s+goal\s+runs|goal\s+history|autonomous\s+history)\b", low):
+            return {"action": "list_goal_runs"}
 
         # --- Undo, Audit History, Schedules/Reminders, Clipboard, File Analysis, VS Code, Edge CDP & MCP ---
         if low in {"undo", "undo last action", "undo last"} or re.search(r"^undo\s+(?:the\s+)?last\s+action$", low):
@@ -414,7 +557,7 @@ class UltronBrain:
         if re.search(r"\b(?:get|check|what\s+is)\s+(?:the\s+)?volume\b", low):
             return {"action": "get_volume"}
 
-        set_vol = re.search(r"\bset\s+(?:system\s+)?volume\s+(?:to\s+)?(\d{1,3})%?\b", low)
+        set_vol = None if is_question_like else re.search(r"\bset\s+(?:system\s+)?volume\s+(?:to\s+)?(\d{1,3})%?\b", low)
         if set_vol:
             return {"action": "set_volume", "percent": int(set_vol.group(1))}
 
@@ -493,9 +636,9 @@ class UltronBrain:
             return {"action": "web_task", "instruction": web_task_m.group(1).strip()}
 
         # --- Windows 11 Settings & System Changes ---
-        if re.search(r"\b(?:enable|switch\s+to|set)\s+dark\s+mode\b|^dark\s+mode$", low):
+        if not is_question_like and re.search(r"\b(?:enable|switch\s+to|set)\s+dark\s+mode\b|^dark\s+mode$", low):
             return {"action": "set_theme", "dark": True}
-        if re.search(r"\b(?:enable|switch\s+to|set)\s+light\s+mode\b|^light\s+mode$", low):
+        if not is_question_like and re.search(r"\b(?:enable|switch\s+to|set)\s+light\s+mode\b|^light\s+mode$", low):
             return {"action": "set_theme", "dark": False}
         if re.search(r"\b(?:check|get)\s+(?:windows\s+)?theme\b", low):
             return {"action": "get_theme"}
@@ -542,7 +685,9 @@ class UltronBrain:
             return {"action": "screenshot"}
 
         # --- Original ULTRON intents ---
-        if any(p in low for p in ("system health", "pc health", "cpu usage", "ram usage", "memory usage", "disk space")):
+        if any(p in low for p in ("system health", "pc health", "cpu usage", "ram usage", "memory usage", "disk space")) and (
+            not is_question_like or bool(re.search(r"\b(?:my|this\s+pc|current|check)\b", low))
+        ):
             return {"action": "system_health"}
 
         if re.search(r"\b(check|read|fetch|open)\b.*\b(email|emails|inbox|mail)\b", low) and "send" not in low:
@@ -570,7 +715,7 @@ class UltronBrain:
                 body = ""
             return {"action": "send_email", "to": to_addr, "subject": subject, "body": body}
 
-        conv_match = re.search(r"\bconvert\s+[\"']?(.+?)[\"']?\s+to\s+(csv|json|xlsx)\b", text, re.IGNORECASE)
+        conv_match = re.search(r"^(?:please\s+)?convert\s+[\"']?(.+?)[\"']?\s+to\s+(csv|json|xlsx)\b", text, re.IGNORECASE)
         if conv_match:
             return {"action": "convert_data", "path": conv_match.group(1).strip(), "format": conv_match.group(2).lower()}
 
@@ -604,7 +749,7 @@ class UltronBrain:
             m = re.search(r"(?:matching|for|like)\s+(.+)$", text, re.IGNORECASE)
             return {"action": "list_apps", "query": m.group(1).strip() if m else ""}
 
-        verify_match = re.search(r"\b(?:verify|check\s+app|inspect\s+app)\s+(?:app\s+)?(.+)$", text, re.IGNORECASE)
+        verify_match = re.search(r"^(?:please\s+)?(?:verify|check\s+app|inspect\s+app)\s+(?:app\s+)?(.+)$", text, re.IGNORECASE)
         if verify_match:
             target = verify_match.group(1).strip()
             if "update" in target.lower():
@@ -617,19 +762,21 @@ class UltronBrain:
             return {"action": "check_pip"}
         if re.search(r"\b(?:run|start|trigger)\s+windows\s+update\b", low):
             return {"action": "windows_update"}
-        search_pkg = re.search(r"\bsearch\s+(?:winget|package|app)\s+(.+)$", text, re.IGNORECASE)
+        search_pkg = re.search(r"^(?:please\s+)?search\s+(?:winget|package|app)\s+(.+)$", text, re.IGNORECASE)
         if search_pkg:
             return {"action": "search_package", "query": search_pkg.group(1).strip()}
-        install_pkg = re.search(r"\binstall\s+(.+)$", text, re.IGNORECASE)
+        install_pkg = re.search(r"^(?:please\s+)?install\s+(.+)$", text, re.IGNORECASE)
         if install_pkg:
             return {"action": "install_package", "package": install_pkg.group(1).strip()}
-        upgrade_pkg = re.search(r"\b(?:upgrade|update)\s+(.+)$", text, re.IGNORECASE)
+        upgrade_pkg = re.search(r"^(?:please\s+)?(?:upgrade|update)\s+(.+)$", text, re.IGNORECASE)
         if upgrade_pkg:
             return {"action": "upgrade_package", "target": upgrade_pkg.group(1).strip()}
 
         open_match = re.search(r"^(?:please\s+)?(?:open|launch|start|run)\s+(.+)$", text, re.IGNORECASE)
         if open_match:
-            return {"action": "open", "target": open_match.group(1).strip()}
+            target = open_match.group(1).strip()
+            if not re.search(r"\b(?:a\s+python|python\s+(?:script|code|loop|program)|script\s+to|function\s+to|learning)\b", target, re.IGNORECASE):
+                return {"action": "open", "target": target}
 
         return None
 
@@ -728,6 +875,14 @@ class UltronBrain:
             prov = str(intent.get("provider", "auto")).lower()
             self.config.ai.provider = prov
             save_config(self.config)
+            ready_map = {p["name"]: p["ready"] for p in self.butler.llm.available_providers()}
+            if prov in ready_map and not ready_map[prov]:
+                return BrainResponse(
+                    reply=(
+                        f"Active AI provider set to **`{prov}`**.\n"
+                        f"*Note: `{prov}` is not configured yet — add its API key/server in **Settings → AI & RAG** (or switch back to `auto`).*"
+                    )
+                )
             return BrainResponse(reply=f"Active AI provider set to **`{prov}`**.")
 
         if action == "ask_llm":
@@ -736,7 +891,22 @@ class UltronBrain:
             res = self.butler.chat_with_context(prompt, provider_override=prov, session_id=self.session_id)
             if res.get("ok"):
                 return BrainResponse(reply=f"**[{res['provider']} / {res['model']}]**\n\n{res['message']}")
-            return BrainResponse(reply=f"LLM request failed ({prov}): {res.get('error')}")
+            err = str(res.get("error", "not configured"))
+            if self.config.web.enabled:
+                web_res = web_agent.answer_with_web_surf(
+                    prompt,
+                    self.config.web,
+                    llm_router=self.butler.llm,
+                    user_name=self.config.user_name,
+                    history=self.history[:-1],
+                )
+                if web_res.get("ok"):
+                    return BrainResponse(
+                        reply=f"*(Note: `{prov}` unavailable: {err} — answering via web instead)*\n\n{web_res['message']}",
+                        speak_text=str(web_res.get("speak_text", "")),
+                        sources=list(web_res.get("sources") or []),
+                    )
+            return BrainResponse(reply=f"LLM request failed ({prov}): {err}. Open **Settings → AI & RAG** to configure `{prov}`.")
 
         if action == "index_file":
             p = str(intent.get("path", ""))
@@ -1138,6 +1308,36 @@ class UltronBrain:
                 executor=lambda: self._run_ahk_installer(script_path),
             )
             return self._confirm_or_run(pending)
+
+        if action == "subconscious_status":
+            return BrainResponse(reply=self.butler.subconscious.status_summary()["message"])
+
+        if action == "subconscious_pulse":
+            res = self.butler.subconscious.pulse()
+            ins = "\n".join(f"- {i}" for i in res.get("insights", [])) or "- System and memory state nominal."
+            return BrainResponse(
+                reply=f"**Subconscious Awareness Pulse**\n- Pending tasks: {res['pending_tasks']}\n- Due schedules: {res['due_schedules']}\n**Insights:**\n{ins}"
+            )
+
+        if action == "subconscious_learn":
+            fact = str(intent.get("fact", "")).strip()
+            rec = self.butler.subconscious.learn_fact(fact, kind="preference", topic="user_taught")
+            return BrainResponse(reply=f"Subconscious stored memory **#{rec.get('id')}**: *{fact}*")
+
+        if action == "subconscious_forget":
+            mid = int(intent.get("id", 0))
+            ok = self.butler.memory.forget_subconscious(mid)
+            return BrainResponse(reply=f"Forgot subconscious memory **#{mid}**." if ok else f"Memory #{mid} not found.")
+
+        if action == "list_goal_runs":
+            runs = self.butler.memory.list_goal_runs(limit=12)
+            if not runs:
+                return BrainResponse(reply="No autonomous goal runs recorded yet. Try `run task ...` or enable Autonomous mode.")
+            lines = [
+                f"- **`#{r['id']}`** [{r['status']}] {r['goal'][:90]} *({len(r['steps'])} step(s))*"
+                for r in runs
+            ]
+            return BrainResponse(reply="**Autonomous Goal Executions:**\n" + "\n".join(lines))
 
         if action == "undo_last":
             item = self.butler.memory.latest_undoable_action()

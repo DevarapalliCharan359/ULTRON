@@ -55,7 +55,7 @@ class AIConfig:
 
     provider: str = "auto"  # auto | claude | gemini | openai | ollama | transformers | offline
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     anthropic_api_key: str = ""
     claude_model: str = "claude-sonnet-4-5"
     openai_api_key: str = ""
@@ -143,6 +143,13 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
                 "require_confirmation", cfg.require_confirmation
             )
             cfg.ai = _merge_dataclass(AIConfig, raw.get("ai"))
+            if (cfg.ai.gemini_model or "").strip() in {
+                "",
+                "gemini-1.5-flash",
+                "gemini-2.0-flash",
+                "gemini-2.5-flash",
+            }:
+                cfg.ai.gemini_model = "gemini-3.5-flash-lite"
             cfg.voice = _merge_dataclass(VoiceConfig, raw.get("voice"))
             cfg.email = _merge_dataclass(EmailConfig, raw.get("email"))
             cfg.web = _merge_dataclass(WebConfig, raw.get("web"))

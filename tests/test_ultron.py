@@ -529,5 +529,181 @@ class TestUltimateAssistantUpgrades(unittest.TestCase):
                 self.assertIn("pong:1", call_res.reply)
 
 
+class TestAutonomousAndSubconscious(unittest.TestCase):
+    def test_subconscious_learning_recall_pulse_and_secret_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=False)
+            cfg.web.enabled = False
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+
+            # Implicitly learns user preference/project during normal interaction
+            brain.process("I prefer concise technical answers and I work on RocketEngine")
+            ctx = brain.butler.subconscious.recall_context("technical answers RocketEngine")
+            self.assertIn("prefer concise technical answers", ctx)
+
+            # Secrets must never be stored into subconscious memory
+            brain.butler.subconscious.reflect_on_turn("my api_key=sk-secret12345", "ok")
+            mems = brain.butler.memory.list_subconscious()
+            self.assertFalse(any("sk-secret12345" in m["fact"] for m in mems))
+
+            # Explicit teach, status summary, pulse & forget
+            teach_resp = brain.process("teach subconscious Always format timestamps in UTC")
+            self.assertIn("Subconscious stored memory", teach_resp.reply)
+            status_resp = brain.process("what do you know about me")
+            self.assertIn("ULTRON Subconscious Brain", status_resp.reply)
+            pulse_resp = brain.process("subconscious pulse")
+            self.assertIn("Subconscious Awareness Pulse", pulse_resp.reply)
+
+            mem_id = mems[0]["id"]
+            self.assertTrue(brain.butler.memory.forget_subconscious(mem_id))
+
+    def test_autonomous_goal_runner_deterministic_and_react_loop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=False)
+            cfg.web.enabled = False
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+
+            # Blocked destructive goal check
+            blocked = brain.process("format c:", autonomous=True)
+            self.assertIn("Blocked", blocked.reply)
+
+            # Deterministic multi-step goal: check health + add task + save report
+            events: list[dict] = []
+            resp = brain.process(
+                "run task check system health and add task Review telemetry and save a report",
+                on_progress=events.append,
+            )
+            self.assertIn("Autonomous Goal", resp.reply)
+            self.assertGreaterEqual(len(resp.artifacts), 1)
+            self.assertTrue(Path(resp.artifacts[0]).is_file())
+            self.assertTrue(any(ev.get("status") == "completed" for ev in events))
+            self.assertEqual(len(brain.butler.memory.list_tasks(status="pending")), 1)
+            self.assertIn("completed", brain.process("list goal runs").reply)
+
+            # Mocked LLM ReAct 2-step loop (tool -> verify -> done)
+            from ultron.core.llm_providers import LLMResult
+
+            react_replies = [
+                LLMResult(
+                    ok=True,
+                    provider="claude",
+                    model="mock",
+                    text='{"thought":"Add the requested task first","plan":["Add task","Verify"],"tool":"add_task","args":{"title":"Deploy ULTRON v2"}}',
+                ),
+                LLMResult(
+                    ok=True,
+                    provider="claude",
+                    model="mock",
+                    text='{"thought":"Task added cleanly","plan":["Add task","Verify"],"done":true,"answer":"Added **Deploy ULTRON v2** and verified completion."}',
+                ),
+            ]
+            with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                brain.butler.llm, "generate", side_effect=react_replies
+            ):
+                react_resp = brain.process("Deploy ULTRON v2 goal", autonomous=True)
+            self.assertIn("Deploy ULTRON v2", react_resp.reply)
+            self.assertTrue(
+                any("Deploy ULTRON v2" in t["title"] for t in brain.butler.memory.list_tasks(status="pending"))
+            )
+
+    def test_use_provider_prompt_does_not_swallow_question(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=False)
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+
+            with patch.object(
+                brain.butler.llm,
+                "generate_messages",
+                return_value=type("R", (), {"ok": True, "provider": "gemini", "model": "gemini-2.5-flash", "text": 'Use `print("Hello, World!")`.', "error": ""})(),
+            ):
+                resp = brain.process("use gemini and tell me how to print hello world in python")
+            self.assertIn("Hello, World", resp.reply)
+            self.assertEqual(brain.config.ai.provider, "auto")
+
+            with patch("ultron.core.brain.save_config"):
+                sw = brain.process("use gemini")
+            self.assertEqual(brain.config.ai.provider, "gemini")
+            self.assertIn("Active AI provider set to", sw.reply)
+
+    def test_adversarial_routing_json_and_gemini_fallback(self) -> None:
+        from ultron.core.llm_providers import extract_json_object
+
+        # 1. Greedy brace edge case in extract_json_object
+        noisy = 'Sure!\n```json\n{"action": "open", "target": "notepad"}\n```\nNote: ignore {this trailing brace}.'
+        parsed = extract_json_object(noisy)
+        self.assertEqual(parsed, {"action": "open", "target": "notepad"})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=False)
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            cfg.ai.gemini_api_key = "test-key"
+            cfg.ai.gemini_model = "gemini-2.5-flash"
+            brain = UltronBrain(cfg)
+
+            # 2. Question-like prompts must NOT be hijacked by install/convert/dark-mode/run regexes
+            for q in (
+                "how to install pandas in python",
+                "how to convert dict to json in python",
+                "how to enable dark mode in react",
+                "explain how to update pip",
+                "run a python script to print hello world",
+                "how to reduce ram usage in chrome",
+            ):
+                self.assertIsNone(brain._route_offline_intent(q), f"Unexpected hijack for: {q}")
+
+            # 3. Pure Q&A with fast LLM ready goes directly to LLM without web scraping first
+            with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                brain.butler,
+                "chat_with_context",
+                return_value={"ok": True, "message": 'Use `print("Hello")`.'},
+            ) as mock_chat, patch("ultron.skills.web_agent.answer_with_web_surf") as mock_web:
+                r = brain.process("how to print hello in python")
+                self.assertIn("print", r.reply)
+                mock_chat.assert_called_once()
+                mock_web.assert_not_called()
+
+            # 4. Gemini 404 NOT_FOUND automatically falls back to gemini-3.5-flash-lite
+            r404 = type("Resp404", (), {"ok": False, "status_code": 404, "text": "NOT_FOUND"})()
+            r200 = type(
+                "Resp200",
+                (),
+                {
+                    "ok": True,
+                    "status_code": 200,
+                    "json": staticmethod(lambda: {"candidates": [{"content": {"parts": [{"text": "Gemini 3.5 OK"}]}}]}),
+                },
+            )()
+            with patch.dict("sys.modules", {"google": None}), patch(
+                "ultron.core.llm_providers.requests.post", side_effect=[r404, r200]
+            ) as mock_post:
+                g_res = brain.butler.llm._call_gemini("hi", "", 0.2, 100)
+                self.assertTrue(g_res.ok)
+                self.assertEqual(g_res.model, "gemini-3.5-flash-lite")
+                self.assertEqual(mock_post.call_count, 2)
+
+            # 5. Autonomous deterministic planner shouldn't split 'lists and tuples' on 'and'
+            with patch.object(
+                brain.butler.task_runner,
+                "_execute_tool",
+                return_value={"ok": True, "observation": "Python lists and tuples explained."},
+            ) as mock_exec:
+                det = brain.butler.task_runner._run_deterministic_plan(
+                    "t1", "explain python lists and tuples", on_progress=None
+                )
+                self.assertTrue(det["ok"])
+                self.assertEqual(mock_exec.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

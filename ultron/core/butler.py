@@ -11,6 +11,8 @@ from ultron.core.agent_builder import AgentBuilder
 from ultron.core.llm_providers import LLMRouter
 from ultron.core.memory import ButlerMemory
 from ultron.core.rag import RAGEngine
+from ultron.core.subconscious import SubconsciousEngine
+from ultron.core.task_runner import AutonomousTaskRunner
 from ultron.skills import app_verifier
 
 
@@ -39,6 +41,10 @@ class AIButler:
         self.llm = LLMRouter(config.ai)
         self.rag = RAGEngine(config.butler.rag_db_path, llm_router=self.llm)
         self.builder = AgentBuilder(self.llm, self.rag)
+        self.subconscious = SubconsciousEngine(config, self.memory, self.rag, llm=self.llm)
+        self.task_runner = AutonomousTaskRunner(
+            config, self.memory, self.rag, llm=self.llm, subconscious=self.subconscious
+        )
 
     def get_active_project(self) -> dict[str, Any] | None:
         if self.config.butler.active_project:
@@ -163,11 +169,14 @@ class AIButler:
 
         tasks = self.memory.list_tasks(status="pending")[:5]
         notes = self.memory.search_notes(user_text, limit=3)
+        sub_ctx = self.subconscious.recall_context(user_text, limit=5)
         recent = self.memory.recent_messages(limit=8, session_id=session_id)
 
         context_parts = [f"User name: {self.config.user_name}"]
         if proj:
             context_parts.append(f"Active project: {proj['name']} at {proj['path']} ({proj['stack']})")
+        if sub_ctx:
+            context_parts.append(sub_ctx)
         if tasks:
             context_parts.append("Pending tasks: " + "; ".join(f"#{t['id']} {t['title']}" for t in tasks))
         if notes:

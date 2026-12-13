@@ -270,50 +270,67 @@ class LLMRouter:
         messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
         api_key = self.config.gemini_api_key.strip()
-        model = self.config.gemini_model
+        model = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
         if messages:
             conv = "\n".join(f"{m.get('role', 'user').title()}: {m.get('content', '')}" for m in messages)
             combined = f"{system_prompt}\n\n{conv}".strip() if system_prompt else conv
         else:
             combined = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
 
-        # Try official google-genai SDK first if installed
-        try:
-            from google import genai  # type: ignore
+        models_to_try = [model]
+        if model != "gemini-3.5-flash-lite":
+            models_to_try.append("gemini-3.5-flash-lite")
 
-            client = genai.Client(api_key=api_key)
-            resp = client.models.generate_content(model=model, contents=combined)
-            txt = (resp.text or "").strip()
-            if txt:
-                return LLMResult(ok=True, provider="gemini", model=model, text=txt)
-        except ImportError:
-            pass
-        except Exception as exc:
-            return LLMResult(ok=False, provider="gemini", model=model, error=str(exc))
+        last_err = ""
+        for idx, candidate_model in enumerate(models_to_try):
+            has_fallback = idx + 1 < len(models_to_try)
 
-        # Direct HTTPS REST fallback (works with requests only)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        try:
-            resp = requests.post(
-                url,
-                params={"key": api_key},
-                json={
-                    "contents": [{"parts": [{"text": combined}]}],
-                    "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
-                },
-                timeout=30,
-            )
-            if not resp.ok:
-                return LLMResult(ok=False, provider="gemini", model=model, error=f"HTTP {resp.status_code}: {resp.text[:300]}")
-            data = resp.json()
-            candidates = data.get("candidates", [])
-            if candidates:
-                parts = candidates[0].get("content", {}).get("parts", [])
-                txt = "\n".join(p.get("text", "") for p in parts).strip()
-                return LLMResult(ok=bool(txt), provider="gemini", model=model, text=txt)
-            return LLMResult(ok=False, provider="gemini", model=model, error="No candidates returned.")
-        except Exception as exc:
-            return LLMResult(ok=False, provider="gemini", model=model, error=str(exc))
+            # Try official google-genai SDK first if installed
+            try:
+                from google import genai  # type: ignore
+
+                client = genai.Client(api_key=api_key)
+                resp = client.models.generate_content(model=candidate_model, contents=combined)
+                txt = (resp.text or "").strip()
+                if txt:
+                    return LLMResult(ok=True, provider="gemini", model=candidate_model, text=txt)
+            except ImportError:
+                pass
+            except Exception as exc:
+                last_err = str(exc)
+                if has_fallback and ("404" in last_err or "NOT_FOUND" in last_err):
+                    continue
+                return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
+
+            # Direct HTTPS REST fallback (works with requests only)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+            try:
+                resp = requests.post(
+                    url,
+                    params={"key": api_key},
+                    json={
+                        "contents": [{"parts": [{"text": combined}]}],
+                        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+                    },
+                    timeout=30,
+                )
+                if not resp.ok:
+                    last_err = f"HTTP {resp.status_code}: {resp.text[:300]}"
+                    if has_fallback and resp.status_code == 404:
+                        continue
+                    return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
+                data = resp.json()
+                candidates = data.get("candidates", [])
+                if candidates:
+                    parts = candidates[0].get("content", {}).get("parts", [])
+                    txt = "\n".join(p.get("text", "") for p in parts).strip()
+                    return LLMResult(ok=bool(txt), provider="gemini", model=candidate_model, text=txt)
+                last_err = "No candidates returned."
+            except Exception as exc:
+                last_err = str(exc)
+                return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
+
+        return LLMResult(ok=False, provider="gemini", model=model, error=last_err or "Gemini request failed.")
 
     def _call_openai(
         self,
@@ -484,31 +501,36 @@ class LLMRouter:
                     pass
 
             if prov == "gemini" and self.config.gemini_api_key.strip():
-                try:
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.config.gemini_model}:generateContent"
-                    resp = requests.post(
-                        url,
-                        params={"key": self.config.gemini_api_key.strip()},
-                        json={
-                            "contents": [
-                                {
-                                    "parts": [
-                                        {"text": f"{system_prompt}\n\n{prompt}".strip()},
-                                        {"inline_data": {"mime_type": mime, "data": b64}},
-                                    ]
-                                }
-                            ]
-                        },
-                        timeout=35,
-                    )
-                    if resp.ok:
-                        cands = resp.json().get("candidates", [])
-                        if cands:
-                            txt = "\n".join(pt.get("text", "") for pt in cands[0].get("content", {}).get("parts", [])).strip()
-                            if txt:
-                                return LLMResult(ok=True, provider="gemini", model=self.config.gemini_model, text=txt)
-                except Exception:
-                    pass
+                g_model = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
+                for candidate_model in ([g_model] if g_model == "gemini-3.5-flash-lite" else [g_model, "gemini-3.5-flash-lite"]):
+                    try:
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+                        resp = requests.post(
+                            url,
+                            params={"key": self.config.gemini_api_key.strip()},
+                            json={
+                                "contents": [
+                                    {
+                                        "parts": [
+                                            {"text": f"{system_prompt}\n\n{prompt}".strip()},
+                                            {"inline_data": {"mime_type": mime, "data": b64}},
+                                        ]
+                                    }
+                                ]
+                            },
+                            timeout=35,
+                        )
+                        if resp.status_code == 404:
+                            continue
+                        if resp.ok:
+                            cands = resp.json().get("candidates", [])
+                            if cands:
+                                parts = cands[0].get("content", {}).get("parts", [])
+                                txt = "\n".join(pt.get("text", "") for pt in parts).strip()
+                                if txt:
+                                    return LLMResult(ok=True, provider="gemini", model=candidate_model, text=txt)
+                    except Exception:
+                        pass
 
             if prov == "openai" and self.config.openai_api_key.strip():
                 try:
@@ -663,14 +685,18 @@ class LLMRouter:
 
 
 def extract_json_object(raw: str) -> dict[str, Any] | None:
-    """Extract the first JSON object from an LLM response string."""
-    import re
-
-    match = re.search(r"\{.*\}", raw, re.DOTALL)
-    if not match:
-        return None
-    try:
-        obj = json.loads(match.group(0))
-        return obj if isinstance(obj, dict) else None
-    except ValueError:
-        return None
+    """Extract the first valid JSON object from an LLM response string."""
+    decoder = json.JSONDecoder()
+    idx = 0
+    while idx < len(raw):
+        start = raw.find("{", idx)
+        if start < 0:
+            return None
+        try:
+            obj, _ = decoder.raw_decode(raw, start)
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            pass
+        idx = start + 1
+    return None

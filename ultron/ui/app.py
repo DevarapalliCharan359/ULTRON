@@ -14,6 +14,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
+import psutil
 from PySide6.QtCore import QAbstractNativeEventFilter, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -33,6 +35,8 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QPushButton,
+    QScrollArea,
+    QSlider,
     QSpinBox,
     QSystemTrayIcon,
     QTabWidget,
@@ -124,27 +128,49 @@ def _render_markdown_html(text: str) -> str:
     code_blocks: list[str] = []
 
     def _stash_code(m: re.Match[str]) -> str:
+        lang = (m.group(1) or "").strip().lower()
+        body = m.group(2).strip()
+        if lang == "diff":
+            diff_lines = []
+            for raw_ln in body.splitlines():
+                esc = html.escape(raw_ln)
+                if raw_ln.startswith("+") and not raw_ln.startswith("+++"):
+                    diff_lines.append(f'<span style="color:#4ade80;">{esc}</span>')
+                elif raw_ln.startswith("-") and not raw_ln.startswith("---"):
+                    diff_lines.append(f'<span style="color:#f87171;">{esc}</span>')
+                elif raw_ln.startswith("@@"):
+                    diff_lines.append(f'<span style="color:#38bdf8;">{esc}</span>')
+                else:
+                    diff_lines.append(esc)
+            inner_html = "\n".join(diff_lines)
+        else:
+            inner_html = html.escape(body)
         code_html = (
-            '<pre style="background-color:#0f172a; border:1px solid #1e293b; '
-            'border-radius:6px; padding:8px 10px; margin:6px 0; '
+            '<pre style="background-color:#0b1220; border:1px solid #1e293b; '
+            'border-radius:8px; padding:10px 12px; margin:7px 0; '
             'font-family:Consolas,monospace; font-size:12px; color:#bae6fd; white-space:pre-wrap;">'
-            f"{html.escape(m.group(1).strip())}</pre>"
+            f"{inner_html}</pre>"
         )
         token = f"@@ULTRON_CODE_{len(code_blocks)}@@"
         code_blocks.append(code_html)
         return token
 
-    working = re.sub(r"```(?:[a-zA-Z0-9_+-]+)?\n([\s\S]*?)```", _stash_code, text)
+    working = re.sub(r"```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```", _stash_code, text)
     safe = html.escape(working)
 
     safe = re.sub(
         r"(?m)^#{1,3}\s+(.+)$",
-        r'<div style="color:#7dd3fc; font-weight:bold; font-size:14px; margin:6px 0 3px 0;">\1</div>',
+        r'<div style="color:#7dd3fc; font-weight:bold; font-size:14px; margin:7px 0 3px 0;">\1</div>',
+        safe,
+    )
+    safe = re.sub(
+        r"(?m)^&gt;\s+(.+)$",
+        r'<div style="border-left:2px solid #334155; padding-left:8px; color:#94a3b8; margin:3px 0;">\1</div>',
         safe,
     )
     safe = re.sub(
         r"`([^`\n]+)`",
-        r'<code style="background-color:#1e293b; color:#7dd3fc; padding:1px 5px; border-radius:4px; font-family:Consolas,monospace;">\1</code>',
+        r'<code style="background-color:#1e293b; color:#7dd3fc; padding:1px 6px; border-radius:4px; font-family:Consolas,monospace;">\1</code>',
         safe,
     )
     safe = re.sub(r"\*\*([^\*\n]+)\*\*", r'<b style="color:#f8fafc;">\1</b>', safe)
@@ -166,20 +192,34 @@ def _render_markdown_html(text: str) -> str:
 
 
 class TaskWorker(QThread):
-    """Runs any callable off the UI thread."""
+    """Runs any callable off the UI thread with optional streaming chunks and goal progress events."""
 
     finished_with_result = Signal(object)
     chunk_received = Signal(str)
+    progress_updated = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, fn: Callable[..., Any], pass_stream: bool = False) -> None:
+    def __init__(
+        self,
+        fn: Callable[..., Any],
+        pass_stream: bool = False,
+        pass_progress: bool = False,
+    ) -> None:
         super().__init__()
         self._fn = fn
         self._pass_stream = pass_stream
+        self._pass_progress = pass_progress
 
     def run(self) -> None:
         try:
-            res = self._fn(self.chunk_received.emit) if self._pass_stream else self._fn()
+            if self._pass_stream and self._pass_progress:
+                res = self._fn(self.chunk_received.emit, self.progress_updated.emit)
+            elif self._pass_stream:
+                res = self._fn(self.chunk_received.emit)
+            elif self._pass_progress:
+                res = self._fn(self.progress_updated.emit)
+            else:
+                res = self._fn()
             self.finished_with_result.emit(res)
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -508,87 +548,265 @@ class UltronWindow(QMainWindow):
 
         self._orb_icon = _create_orb_icon()
         self.setWindowIcon(self._orb_icon)
-        self.setWindowTitle("ULTRON — Windows 11 AI Butler & Multi-LLM Assistant")
-        self.resize(1160, 790)
+        self.setWindowTitle("ULTRON — Autonomous AI Butler & Subconscious Command Center")
+        self.resize(1340, 840)
         self.setAcceptDrops(True)
 
         self._build_ui()
         self._apply_styles()
         self._refresh_sidebar()
+        self._refresh_inspector()
         self._setup_tray()
         self._start_ipc_and_hotkey()
         self._start_proactive_monitor()
         self.voice.warmup()
+        self.butler_initial_greeting()
 
+    def butler_initial_greeting(self) -> None:
         self._append_message(
             "ULTRON",
-            f"Systems online, {self.cfg.user_name}. Press `Ctrl+Alt+U` anytime to summon me. Ready for internet answers, Edge browsing, screen vision, connected audio devices, RAG projects, and Windows 11 automation.",
+            f"Neural systems online, {self.cfg.user_name}. Autonomous Goal Runner, Subconscious Memory, live Web Surfing, Edge Profile, Audio Devices, and Windows 11 Controls are standing by. Toggle **⚡ Auto-Goal** for multi-step autonomous completion or press `Ctrl+Alt+U` anytime.",
         )
+
+    def _build_left_sidebar(self) -> QWidget:
+        sidebar = QWidget()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(250)
+        sb = QVBoxLayout(sidebar)
+        sb.setContentsMargins(12, 12, 12, 12)
+        sb.setSpacing(8)
+
+        hero_box = QVBoxLayout()
+        hero_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.side_avatar = QLabel()
+        self.side_avatar.setPixmap(_load_ultron_avatar_pixmap(76, "#ef4444"))
+        self.side_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hero_title = QLabel("ULTRON CORE v2")
+        hero_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hero_title.setStyleSheet("color:#f8fafc; font-weight:700; letter-spacing:2px; font-size:12px;")
+        hero_badge = QLabel("AUTONOMOUS • SUBCONSCIOUS")
+        hero_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hero_badge.setStyleSheet("color:#38bdf8; font-size:10px; letter-spacing:1px;")
+        hero_box.addWidget(self.side_avatar)
+        hero_box.addWidget(hero_title)
+        hero_box.addWidget(hero_badge)
+        sb.addLayout(hero_box)
+
+        new_chat_btn = QPushButton("+ New Session")
+        new_chat_btn.setObjectName("SendBtn")
+        new_chat_btn.clicked.connect(self._new_chat)
+        sb.addWidget(new_chat_btn)
+
+        prov_row = QHBoxLayout()
+        prov_lbl = QLabel("Brain:")
+        prov_lbl.setStyleSheet("color:#94a3b8; font-size:11px; font-weight:600;")
+        self.quick_provider_combo = QComboBox()
+        self.quick_provider_combo.addItems(["auto", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
+        self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
+        self.quick_provider_combo.currentTextChanged.connect(self._on_quick_provider_changed)
+        prov_row.addWidget(prov_lbl)
+        prov_row.addWidget(self.quick_provider_combo, stretch=1)
+        sb.addLayout(prov_row)
+
+        proj_row = QHBoxLayout()
+        self.active_proj_lbl = QLabel("Project: None")
+        self.active_proj_lbl.setWordWrap(True)
+        self.active_proj_lbl.setStyleSheet("color:#7dd3fc; font-size:11px;")
+        proj_btn = QPushButton("Open")
+        proj_btn.setFixedWidth(56)
+        proj_btn.clicked.connect(self._pick_project_folder)
+        proj_row.addWidget(self.active_proj_lbl, stretch=1)
+        proj_row.addWidget(proj_btn)
+        sb.addLayout(proj_row)
+
+        sess_hdr = QLabel("Conversations")
+        sess_hdr.setStyleSheet("color:#94a3b8; font-weight:bold; font-size:11px;")
+        sb.addWidget(sess_hdr)
+
+        self.sessions_list = QListWidget()
+        self.sessions_list.setObjectName("SideList")
+        self.sessions_list.itemClicked.connect(self._on_session_clicked)
+        sb.addWidget(self.sessions_list, stretch=1)
+
+        task_hdr = QLabel("Pending Tasks (double-click to finish)")
+        task_hdr.setStyleSheet("color:#94a3b8; font-weight:bold; font-size:11px;")
+        sb.addWidget(task_hdr)
+
+        add_task_row = QHBoxLayout()
+        self.quick_task_input = QLineEdit()
+        self.quick_task_input.setPlaceholderText("Quick add task...")
+        self.quick_task_input.returnPressed.connect(self._on_quick_add_task)
+        add_task_btn = QPushButton("+")
+        add_task_btn.setFixedWidth(34)
+        add_task_btn.clicked.connect(self._on_quick_add_task)
+        add_task_row.addWidget(self.quick_task_input, stretch=1)
+        add_task_row.addWidget(add_task_btn)
+        sb.addLayout(add_task_row)
+
+        self.tasks_list = QListWidget()
+        self.tasks_list.setObjectName("SideList")
+        self.tasks_list.itemDoubleClicked.connect(self._on_task_double_clicked)
+        sb.addWidget(self.tasks_list, stretch=1)
+        return sidebar
+
+    def _build_right_inspector(self) -> QWidget:
+        panel = QWidget()
+        panel.setObjectName("InspectorPanel")
+        panel.setFixedWidth(315)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+
+        hdr_row = QHBoxLayout()
+        title = QLabel("NEURAL INSPECTOR")
+        title.setStyleSheet("color:#f8fafc; font-weight:700; letter-spacing:1.5px; font-size:11px;")
+        pulse_btn = QPushButton("Pulse")
+        pulse_btn.setFixedWidth(60)
+        pulse_btn.clicked.connect(lambda: (self.brain.butler.subconscious.pulse(), self._refresh_inspector()))
+        hdr_row.addWidget(title)
+        hdr_row.addStretch()
+        hdr_row.addWidget(pulse_btn)
+        layout.addLayout(hdr_row)
+
+        tabs = QTabWidget()
+        tabs.setObjectName("InspectorTabs")
+
+        # Tab 1: Subconscious Mind
+        sub_tab = QWidget()
+        sub_l = QVBoxLayout(sub_tab)
+        sub_l.setSpacing(6)
+        feed_lbl = QLabel("Cognitive Stream")
+        feed_lbl.setStyleSheet("color:#38bdf8; font-weight:600; font-size:11px;")
+        self.sub_feed_list = QListWidget()
+        self.sub_feed_list.setObjectName("SideList")
+        mem_lbl = QLabel("Subconscious Memories (double-click forget)")
+        mem_lbl.setStyleSheet("color:#f87171; font-weight:600; font-size:11px;")
+        self.sub_mem_list = QListWidget()
+        self.sub_mem_list.setObjectName("SideList")
+        self.sub_mem_list.itemDoubleClicked.connect(self._on_sub_mem_double_clicked)
+
+        teach_row = QHBoxLayout()
+        self.teach_input = QLineEdit()
+        self.teach_input.setPlaceholderText("Teach preference / fact...")
+        self.teach_input.returnPressed.connect(self._on_teach_subconscious)
+        teach_btn = QPushButton("Learn")
+        teach_btn.setFixedWidth(62)
+        teach_btn.clicked.connect(self._on_teach_subconscious)
+        teach_row.addWidget(self.teach_input, stretch=1)
+        teach_row.addWidget(teach_btn)
+
+        sub_l.addWidget(feed_lbl)
+        sub_l.addWidget(self.sub_feed_list, stretch=1)
+        sub_l.addWidget(mem_lbl)
+        sub_l.addWidget(self.sub_mem_list, stretch=1)
+        sub_l.addLayout(teach_row)
+        tabs.addTab(sub_tab, "Subconscious")
+
+        # Tab 2: Autonomous Goals & Schedules
+        goal_tab = QWidget()
+        goal_l = QVBoxLayout(goal_tab)
+        goal_l.setSpacing(6)
+        g_lbl = QLabel("Autonomous Goal Runs")
+        g_lbl.setStyleSheet("color:#38bdf8; font-weight:600; font-size:11px;")
+        self.goals_list = QListWidget()
+        self.goals_list.setObjectName("SideList")
+        s_lbl = QLabel("Reminders & Schedules (double-click cancel)")
+        s_lbl.setStyleSheet("color:#94a3b8; font-weight:600; font-size:11px;")
+        self.scheds_list = QListWidget()
+        self.scheds_list.setObjectName("SideList")
+        self.scheds_list.itemDoubleClicked.connect(self._on_sched_double_clicked)
+
+        rem_row = QHBoxLayout()
+        self.quick_rem_input = QLineEdit()
+        self.quick_rem_input.setPlaceholderText("e.g. remind me in 10m to stretch")
+        self.quick_rem_input.returnPressed.connect(self._on_quick_schedule)
+        rem_btn = QPushButton("Add")
+        rem_btn.setFixedWidth(54)
+        rem_btn.clicked.connect(self._on_quick_schedule)
+        rem_row.addWidget(self.quick_rem_input, stretch=1)
+        rem_row.addWidget(rem_btn)
+
+        goal_l.addWidget(g_lbl)
+        goal_l.addWidget(self.goals_list, stretch=1)
+        goal_l.addWidget(s_lbl)
+        goal_l.addWidget(self.scheds_list, stretch=1)
+        goal_l.addLayout(rem_row)
+        tabs.addTab(goal_tab, "Goals & Timers")
+
+        # Tab 3: Windows 11 Quick Controls
+        tabs.addTab(self._build_win11_controls_tab(), "Win11 Deck")
+
+        layout.addWidget(tabs, stretch=1)
+        return panel
+
+    def _build_win11_controls_tab(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        container = QWidget()
+        col = QVBoxLayout(container)
+        col.setSpacing(10)
+
+        vol_hdr = QLabel("Master Volume")
+        vol_hdr.setStyleSheet("color:#7dd3fc; font-weight:600; font-size:11px;")
+        self.vol_slider = QSlider(Qt.Orientation.Horizontal)
+        self.vol_slider.setRange(0, 100)
+        self.vol_slider.setValue(50)
+        self.vol_slider.sliderReleased.connect(lambda: self._submit_text(f"set volume to {self.vol_slider.value()}%"))
+
+        br_hdr = QLabel("Display Brightness")
+        br_hdr.setStyleSheet("color:#7dd3fc; font-weight:600; font-size:11px;")
+        self.bright_slider = QSlider(Qt.Orientation.Horizontal)
+        self.bright_slider.setRange(10, 100)
+        self.bright_slider.setValue(75)
+        self.bright_slider.sliderReleased.connect(lambda: self._submit_text(f"set brightness to {self.bright_slider.value()}%"))
+
+        col.addWidget(vol_hdr)
+        col.addWidget(self.vol_slider)
+        col.addWidget(br_hdr)
+        col.addWidget(self.bright_slider)
+
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        deck_buttons = [
+            ("Dark Mode", "dark mode"),
+            ("Light Mode", "light mode"),
+            ("Play / Pause", "play pause"),
+            ("Next Track", "next track"),
+            ("Mute Audio", "mute"),
+            ("Unmute Audio", "unmute"),
+            ("Screenshot", "take screenshot"),
+            ("Open Windows", "list open windows"),
+            ("Flush DNS", "flush dns"),
+            ("Net Status", "network status"),
+            ("Organize DL", "organize downloads"),
+            ("Edge Tabs", "list edge tabs"),
+            ("MCP Servers", "list mcp servers"),
+            ("Audit Log", "action history"),
+        ]
+        for idx, (lbl, cmd) in enumerate(deck_buttons):
+            b = QPushButton(lbl)
+            b.setObjectName("DeckBtn")
+            b.clicked.connect(lambda _=False, c=cmd: self._submit_text(c))
+            grid.addWidget(b, idx // 2, idx % 2)
+        col.addLayout(grid)
+        col.addStretch()
+        scroll.setWidget(container)
+        return scroll
 
     def _build_ui(self) -> None:
         root = QWidget()
         self.setCentralWidget(root)
         outer = QHBoxLayout(root)
         outer.setContentsMargins(12, 12, 12, 12)
-        outer.setSpacing(12)
+        outer.setSpacing(10)
 
-        # --- Left Butler Sidebar ---
-        self.sidebar = QWidget()
-        self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(245)
-        sb_layout = QVBoxLayout(self.sidebar)
-        sb_layout.setContentsMargins(12, 12, 12, 12)
-        sb_layout.setSpacing(8)
-
-        hero_box = QVBoxLayout()
-        hero_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.side_avatar = QLabel()
-        self.side_avatar.setPixmap(_load_ultron_avatar_pixmap(74, "#ef4444"))
-        self.side_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hero_title = QLabel("ULTRON CORE")
-        hero_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hero_title.setStyleSheet("color:#f8fafc; font-weight:700; letter-spacing:2px; font-size:12px;")
-        hero_badge = QLabel("CTRL+ALT+U • WIN11")
-        hero_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hero_badge.setStyleSheet("color:#38bdf8; font-size:10px; letter-spacing:1px;")
-        hero_box.addWidget(self.side_avatar)
-        hero_box.addWidget(hero_title)
-        hero_box.addWidget(hero_badge)
-        sb_layout.addLayout(hero_box)
-
-        new_chat_btn = QPushButton("+ New Chat")
-        new_chat_btn.setObjectName("SendBtn")
-        new_chat_btn.clicked.connect(self._new_chat)
-        sb_layout.addWidget(new_chat_btn)
-
-        self.active_proj_lbl = QLabel("Project: None")
-        self.active_proj_lbl.setWordWrap(True)
-        self.active_proj_lbl.setStyleSheet("color:#7dd3fc; font-size:11px; padding:4px;")
-        sb_layout.addWidget(self.active_proj_lbl)
-
-        sess_hdr = QLabel("Conversations")
-        sess_hdr.setStyleSheet("color:#94a3b8; font-weight:bold; font-size:11px;")
-        sb_layout.addWidget(sess_hdr)
-
-        self.sessions_list = QListWidget()
-        self.sessions_list.setObjectName("SideList")
-        self.sessions_list.itemClicked.connect(self._on_session_clicked)
-        sb_layout.addWidget(self.sessions_list, stretch=1)
-
-        task_hdr = QLabel("Pending Tasks (double-click to finish)")
-        task_hdr.setStyleSheet("color:#94a3b8; font-weight:bold; font-size:11px;")
-        sb_layout.addWidget(task_hdr)
-
-        self.tasks_list = QListWidget()
-        self.tasks_list.setObjectName("SideList")
-        self.tasks_list.itemDoubleClicked.connect(self._on_task_double_clicked)
-        sb_layout.addWidget(self.tasks_list, stretch=1)
-
+        self.sidebar = self._build_left_sidebar()
         outer.addWidget(self.sidebar)
 
-        # --- Right Main HUD ---
+        # --- Center Main Neural HUD ---
         main = QVBoxLayout()
-        main.setSpacing(10)
+        main.setSpacing(9)
 
         header = QHBoxLayout()
         self.sidebar_btn = QPushButton("☰")
@@ -610,7 +828,10 @@ class UltronWindow(QMainWindow):
         title_col.addWidget(title)
         title_col.addWidget(self.status_label)
 
-        self.wake_btn = QPushButton("Wake Word: OFF")
+        self.telemetry_pill = QLabel("CPU --% • RAM --% • C: --GB")
+        self.telemetry_pill.setObjectName("TelemetryPill")
+
+        self.wake_btn = QPushButton("Wake: OFF")
         self.wake_btn.setCheckable(True)
         self.wake_btn.clicked.connect(self._toggle_wake_mode)
 
@@ -619,16 +840,21 @@ class UltronWindow(QMainWindow):
         self.tts_btn.setChecked(self.cfg.voice.tts_enabled)
         self.tts_btn.clicked.connect(self._toggle_tts)
 
-        stop_spk_btn = QPushButton("Mute Speech")
+        stop_spk_btn = QPushButton("Mute")
         stop_spk_btn.clicked.connect(self.voice.stop_speaking)
 
-        copy_btn = QPushButton("Copy Reply")
+        copy_btn = QPushButton("Copy")
         copy_btn.clicked.connect(self._copy_last_reply)
 
         self.compact_btn = QPushButton("Spotlight")
         self.compact_btn.setCheckable(True)
         self.compact_btn.setToolTip("Toggle Compact Spotlight Bar vs Full Butler HUD")
         self.compact_btn.clicked.connect(lambda checked: self.set_compact_mode(checked))
+
+        self.inspector_btn = QPushButton("Inspector")
+        self.inspector_btn.setCheckable(True)
+        self.inspector_btn.setChecked(True)
+        self.inspector_btn.clicked.connect(lambda c: self.inspector.setVisible(c))
 
         settings_btn = QPushButton("Settings")
         settings_btn.clicked.connect(self._open_settings)
@@ -637,26 +863,28 @@ class UltronWindow(QMainWindow):
         header.addWidget(self.orb_label)
         header.addLayout(title_col)
         header.addStretch()
+        header.addWidget(self.telemetry_pill)
         header.addWidget(self.wake_btn)
         header.addWidget(self.tts_btn)
         header.addWidget(stop_spk_btn)
         header.addWidget(copy_btn)
         header.addWidget(self.compact_btn)
+        header.addWidget(self.inspector_btn)
         header.addWidget(settings_btn)
         main.addLayout(header)
 
         self.chips_bar = QWidget()
         chips = QHBoxLayout(self.chips_bar)
         chips.setContentsMargins(0, 0, 0, 0)
+        chips.setSpacing(6)
         quick_actions = [
             ("Briefing", lambda: self._submit_text("daily briefing")),
-            ("Look at Screen", lambda: self._submit_text("look at my screen")),
+            ("Screen AI", lambda: self._submit_text("look at my screen")),
             ("Clipboard AI", lambda: self._submit_text("analyze clipboard")),
-            ("Audio Devices", lambda: self._submit_text("list audio devices")),
-            ("Register Project...", self._pick_project_folder),
-            ("Analyze File...", self._pick_any_file),
+            ("Subconscious", lambda: self._submit_text("subconscious status")),
+            ("VS Code", lambda: self._submit_text("open project in vscode")),
+            ("Audio", lambda: self._submit_text("list audio devices")),
             ("Undo", lambda: self._submit_text("undo last action")),
-            ("Setup Ctrl+Alt+U", lambda: self._submit_text("setup hotkey")),
         ]
         for label, cb in quick_actions:
             btn = QPushButton(label)
@@ -664,6 +892,37 @@ class UltronWindow(QMainWindow):
             btn.clicked.connect(cb)
             chips.addWidget(btn)
         main.addWidget(self.chips_bar)
+
+        # Quick Mission Launch Cards
+        self.welcome_cards = QWidget()
+        cards_row = QHBoxLayout(self.welcome_cards)
+        cards_row.setContentsMargins(0, 0, 0, 0)
+        cards_row.setSpacing(8)
+        starter_missions = [
+            ("⚡ Research & Save Report", "Research latest AI agents & save summary report", "run task research latest AI agents breakthroughs and save a report"),
+            ("🛠 Check Health & Tasks", "Audit Windows 11 health + pending tasks", "check system health and then list tasks"),
+            ("🧠 What Do You Know?", "Inspect subconscious learned preferences & memory", "subconscious status"),
+            ("🌐 Open Edge Tabs", "Inspect active Edge browser tabs via CDP", "list edge tabs"),
+        ]
+        for title_c, tip_c, prompt_c in starter_missions:
+            card_btn = QPushButton(title_c)
+            card_btn.setObjectName("MissionCard")
+            card_btn.setToolTip(tip_c)
+            card_btn.clicked.connect(lambda _=False, p=prompt_c: self._submit_text(p))
+            cards_row.addWidget(card_btn, stretch=1)
+        main.addWidget(self.welcome_cards)
+
+        # Live Autonomous Goal Execution Tracker
+        self.goal_progress_card = QWidget()
+        self.goal_progress_card.setObjectName("GoalProgressCard")
+        gp_l = QVBoxLayout(self.goal_progress_card)
+        gp_l.setContentsMargins(10, 8, 10, 8)
+        self.goal_progress_lbl = QLabel("Autonomous Execution")
+        self.goal_progress_lbl.setWordWrap(True)
+        self.goal_progress_lbl.setStyleSheet("color:#bae6fd; font-size:12px;")
+        gp_l.addWidget(self.goal_progress_lbl)
+        self.goal_progress_card.hide()
+        main.addWidget(self.goal_progress_card)
 
         self.chat_view = QTextBrowser()
         self.chat_view.setOpenLinks(False)
@@ -678,7 +937,6 @@ class UltronWindow(QMainWindow):
         self.stream_preview.hide()
         main.addWidget(self.stream_preview)
 
-        # Collapsible / dropdown Sources bar
         self.sources_panel = QWidget()
         self.sources_panel.setObjectName("SourcesPanel")
         src_layout = QHBoxLayout(self.sources_panel)
@@ -686,7 +944,7 @@ class UltronWindow(QMainWindow):
         src_label = QLabel("Sources:")
         src_label.setStyleSheet("color: #94a3b8; font-weight: 600;")
         self.sources_combo = QComboBox()
-        self.sources_combo.setMinimumWidth(360)
+        self.sources_combo.setMinimumWidth(320)
         self.sources_open_btn = QPushButton("Open in Edge")
         self.sources_open_btn.clicked.connect(self._open_selected_source)
         src_layout.addWidget(src_label)
@@ -712,11 +970,21 @@ class UltronWindow(QMainWindow):
         main.addWidget(self.confirm_panel)
 
         input_row = QHBoxLayout()
+        attach_btn = QPushButton("+ File")
+        attach_btn.setToolTip("Attach or drag-and-drop PDF, DOCX, CSV, Code, or Image")
+        attach_btn.clicked.connect(self._pick_any_file)
+
+        self.goal_mode_btn = QPushButton("⚡ Auto-Goal")
+        self.goal_mode_btn.setObjectName("GoalModeBtn")
+        self.goal_mode_btn.setCheckable(True)
+        self.goal_mode_btn.setToolTip("When enabled, ULTRON plans & runs multi-step tools autonomously to complete your goal")
+        self.goal_mode_btn.toggled.connect(self._on_goal_mode_toggled)
+
         self.input_box = QLineEdit()
-        self.input_box.setPlaceholderText("Ask ULTRON anything, look at screen, open YouTube/apps, or press Mic...")
+        self.input_box.setPlaceholderText("Ask anything, drop a file, or toggle ⚡ Auto-Goal to complete multi-step missions...")
         self.input_box.returnPressed.connect(self._on_send_clicked)
 
-        self.mic_btn = QPushButton("Mic (Speak)")
+        self.mic_btn = QPushButton("Mic")
         self.mic_btn.setObjectName("MicBtn")
         self.mic_btn.clicked.connect(self._on_mic_clicked)
 
@@ -724,6 +992,8 @@ class UltronWindow(QMainWindow):
         self.send_btn.setObjectName("SendBtn")
         self.send_btn.clicked.connect(self._on_send_clicked)
 
+        input_row.addWidget(attach_btn)
+        input_row.addWidget(self.goal_mode_btn)
         input_row.addWidget(self.input_box, stretch=1)
         input_row.addWidget(self.mic_btn)
         input_row.addWidget(self.send_btn)
@@ -731,22 +1001,34 @@ class UltronWindow(QMainWindow):
 
         outer.addLayout(main, stretch=1)
 
+        self.inspector = self._build_right_inspector()
+        outer.addWidget(self.inspector)
+
     def _apply_styles(self) -> None:
         self.setStyleSheet(
             """
             QMainWindow, QDialog { background-color: #050811; color: #e2e8f0; font-family: 'Segoe UI'; }
             #TitleLabel { color: #f8fafc; letter-spacing: 3px; }
             #StatusLabel { color: #38bdf8; font-size: 11px; letter-spacing: 1px; }
-            #OrbLabel { padding-right: 4px; }
-            #Sidebar {
-                background-color: #0a101f;
+            #TelemetryPill {
+                background-color: #0b1324;
                 border: 1px solid #1e293b;
                 border-radius: 12px;
+                padding: 5px 10px;
+                color: #7dd3fc;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            #OrbLabel { padding-right: 4px; }
+            #Sidebar, #InspectorPanel {
+                background-color: #090f1d;
+                border: 1px solid #1e293b;
+                border-radius: 14px;
             }
             #SideList {
                 background-color: #060a14;
                 border: 1px solid #1e293b;
-                border-radius: 8px;
+                border-radius: 9px;
                 color: #cbd5e1;
                 font-size: 12px;
                 padding: 4px;
@@ -754,21 +1036,37 @@ class UltronWindow(QMainWindow):
             #SideList::item { padding: 6px; border-radius: 5px; }
             #SideList::item:selected { background-color: #0284c7; color: #ffffff; }
             #ChatView, #StreamPreview {
-                background-color: #090f1d;
+                background-color: #080e1b;
                 border: 1px solid #1e293b;
-                border-radius: 12px;
+                border-radius: 14px;
                 padding: 14px;
                 color: #e2e8f0;
                 font-size: 13px;
             }
             #StreamPreview { border-left: 3px solid #ef4444; background-color: #0d1527; }
-            QLineEdit, QComboBox, QSpinBox {
-                background-color: #0e1628;
+            #GoalProgressCard {
+                background-color: #0c1930;
+                border: 1px solid #0284c7;
+                border-left: 4px solid #38bdf8;
+                border-radius: 10px;
+            }
+            #MissionCard {
+                background-color: #0b1426;
+                border: 1px solid #1e3a5f;
+                border-radius: 10px;
+                padding: 8px 10px;
+                font-size: 11px;
+                color: #bae6fd;
+                text-align: left;
+            }
+            #MissionCard:hover { background-color: #12213d; border-color: #38bdf8; color: #ffffff; }
+            QLineEdit, QComboBox, QSpinBox, QTextEdit {
+                background-color: #0d1527;
                 border: 1px solid #334155;
                 border-radius: 9px;
-                padding: 9px 12px;
+                padding: 7px 11px;
                 color: #f8fafc;
-                font-size: 13px;
+                font-size: 12px;
             }
             QComboBox QAbstractItemView {
                 background-color: #0f172a;
@@ -777,21 +1075,25 @@ class UltronWindow(QMainWindow):
                 selection-background-color: #0284c7;
                 selection-color: #ffffff;
             }
-            QLineEdit:focus { border-color: #ef4444; }
+            QLineEdit:focus, QTextEdit:focus { border-color: #ef4444; }
             QPushButton {
                 background-color: #162033;
                 color: #e2e8f0;
                 border: 1px solid #2b3b55;
                 border-radius: 8px;
-                padding: 8px 12px;
+                padding: 7px 11px;
                 font-weight: 600;
+                font-size: 12px;
             }
             QPushButton:hover { background-color: #23324d; border-color: #38bdf8; }
-            #ChipBtn { font-size: 12px; padding: 6px 11px; border-radius: 14px; background-color: #0d1526; }
+            QPushButton:checked { background-color: #1e3a5f; border-color: #38bdf8; color: #ffffff; }
+            #ChipBtn { font-size: 11px; padding: 5px 10px; border-radius: 13px; background-color: #0c1526; }
+            #DeckBtn { font-size: 11px; padding: 7px 8px; border-radius: 8px; background-color: #0e182c; }
             #SendBtn { background-color: #b91c1c; border-color: #ef4444; color: #ffffff; }
             #SendBtn:hover { background-color: #dc2626; }
             #MicBtn { background-color: #0369a1; border-color: #38bdf8; color: #ffffff; }
             #MicBtn:hover { background-color: #0284c7; }
+            #GoalModeBtn:checked { background-color: #7c2d12; border-color: #f97316; color: #ffedd5; }
             #ConfirmPanel {
                 background-color: #172554;
                 border: 1px solid #38bdf8;
@@ -804,6 +1106,22 @@ class UltronWindow(QMainWindow):
                 border-radius: 9px;
             }
             #ConfirmYesBtn { background-color: #15803d; border-color: #22c55e; color: #ffffff; }
+            QTabWidget::pane { border: 1px solid #1e293b; border-radius: 8px; background-color: #070c17; padding: 6px; }
+            QTabBar::tab {
+                background-color: #0d1527;
+                color: #94a3b8;
+                padding: 6px 10px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                margin-right: 2px;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            QTabBar::tab:selected { background-color: #16233b; color: #38bdf8; border-bottom: 2px solid #ef4444; }
+            QScrollBar:vertical { background: #050811; width: 8px; border-radius: 4px; }
+            QScrollBar::handle:vertical { background: #293855; border-radius: 4px; min-height: 24px; }
+            QScrollBar::handle:vertical:hover { background: #38bdf8; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
             """
         )
 
@@ -858,10 +1176,25 @@ class UltronWindow(QMainWindow):
         self._proactive_timer.timeout.connect(self._check_proactive_health)
         self._proactive_timer.start()
 
+        self._telemetry_timer = QTimer(self)
+        self._telemetry_timer.setInterval(5000)
+        self._telemetry_timer.timeout.connect(self._refresh_telemetry)
+        self._telemetry_timer.start()
+        self._refresh_telemetry()
+
         self._schedule_timer = QTimer(self)
         self._schedule_timer.setInterval(15 * 1000)
         self._schedule_timer.timeout.connect(self._tick_automations)
         self._schedule_timer.start()
+
+    def _refresh_telemetry(self) -> None:
+        try:
+            cpu = psutil.cpu_percent(interval=None)
+            ram = psutil.virtual_memory().percent
+            disk_gb = round(psutil.disk_usage("C:\\").free / (1024**3), 1)
+            self.telemetry_pill.setText(f"CPU {cpu:.0f}% • RAM {ram:.0f}% • C: {disk_gb}GB")
+        except Exception:
+            pass
 
     def _tick_automations(self) -> None:
         if not getattr(self, "_sched_busy", False):
@@ -875,6 +1208,14 @@ class UltronWindow(QMainWindow):
                     worker.start()
             except Exception:
                 self._sched_busy = False
+
+        if not getattr(self, "_pulse_busy", False):
+            self._pulse_busy = True
+            pw = TaskWorker(self.brain.butler.subconscious.pulse)
+            pw.finished_with_result.connect(lambda _r: (setattr(self, "_pulse_busy", False), self._refresh_inspector()))
+            pw.failed.connect(lambda _e: setattr(self, "_pulse_busy", False))
+            self._track_worker(pw)
+            pw.start()
 
         if self.cfg.butler.auto_watch_downloads:
             try:
@@ -932,21 +1273,26 @@ class UltronWindow(QMainWindow):
         if self._compact_mode:
             self._normal_geometry = self.geometry()
             self.sidebar.hide()
+            self.inspector.hide()
             self.chips_bar.hide()
+            self.welcome_cards.hide()
             self.chat_view.setMaximumHeight(240)
-            self.resize(780, 390)
+            self.resize(800, 395)
             screen = QApplication.primaryScreen()
             if screen is not None:
                 geo = screen.availableGeometry()
                 self.move(geo.center().x() - self.width() // 2, geo.top() + 80)
         else:
             self.sidebar.show()
+            if hasattr(self, "inspector_btn") and self.inspector_btn.isChecked():
+                self.inspector.show()
             self.chips_bar.show()
+            self.welcome_cards.show()
             self.chat_view.setMaximumHeight(16777215)
             if self._normal_geometry is not None:
                 self.setGeometry(self._normal_geometry)
             else:
-                self.resize(1160, 790)
+                self.resize(1340, 840)
 
     def activate_from_tray(self) -> None:
         if self.cfg.butler.compact_on_hotkey and not self._compact_mode:
@@ -982,6 +1328,82 @@ class UltronWindow(QMainWindow):
             item = QListWidgetItem(f"#{t['id']} {t['title']}")
             item.setData(Qt.ItemDataRole.UserRole, t["id"])
             self.tasks_list.addItem(item)
+
+        if hasattr(self, "quick_provider_combo"):
+            self.quick_provider_combo.blockSignals(True)
+            self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
+            self.quick_provider_combo.blockSignals(False)
+
+    def _refresh_inspector(self) -> None:
+        if hasattr(self, "sub_feed_list"):
+            self.sub_feed_list.clear()
+            for ev in self.brain.butler.memory.list_subconscious_feed(limit=18):
+                self.sub_feed_list.addItem(f"[{ev['category']}] {ev['message']}")
+
+        if hasattr(self, "sub_mem_list"):
+            self.sub_mem_list.clear()
+            for m in self.brain.butler.memory.list_subconscious(limit=20):
+                it = QListWidgetItem(f"#{m['id']} [{m['kind']}] {m['fact']}")
+                it.setData(Qt.ItemDataRole.UserRole, m["id"])
+                self.sub_mem_list.addItem(it)
+
+        if hasattr(self, "goals_list"):
+            self.goals_list.clear()
+            for g in self.brain.butler.memory.list_goal_runs(limit=12):
+                self.goals_list.addItem(f"[{g['status']}] {g['goal'][:70]} ({len(g['steps'])} steps)")
+
+        if hasattr(self, "scheds_list"):
+            self.scheds_list.clear()
+            for s in self.brain.butler.memory.list_schedules():
+                it = QListWidgetItem(f"#{s['id']} {s['name']} @ {s['run_at']}")
+                it.setData(Qt.ItemDataRole.UserRole, s["id"])
+                self.scheds_list.addItem(it)
+
+    def _on_quick_provider_changed(self, provider: str) -> None:
+        self.cfg.ai.provider = provider
+        save_config(self.cfg)
+        self._set_status(f"AI BACKEND: {provider.upper()}", "#38bdf8")
+
+    def _on_quick_add_task(self) -> None:
+        title = self.quick_task_input.text().strip()
+        if not title:
+            return
+        self.quick_task_input.clear()
+        self.brain.butler.memory.add_task(title, project_name=self.cfg.butler.active_project)
+        self._refresh_sidebar()
+
+    def _on_sub_mem_double_clicked(self, item: QListWidgetItem) -> None:
+        mid = item.data(Qt.ItemDataRole.UserRole)
+        if mid is not None:
+            self.brain.butler.memory.forget_subconscious(int(mid))
+            self._refresh_inspector()
+
+    def _on_teach_subconscious(self) -> None:
+        txt = self.teach_input.text().strip()
+        if not txt:
+            return
+        self.teach_input.clear()
+        self.brain.butler.subconscious.learn_fact(txt, kind="preference", topic="user_taught")
+        self._refresh_inspector()
+
+    def _on_sched_double_clicked(self, item: QListWidgetItem) -> None:
+        sid = item.data(Qt.ItemDataRole.UserRole)
+        if sid is not None:
+            self.brain.butler.memory.delete_schedule(int(sid))
+            self._refresh_inspector()
+
+    def _on_quick_schedule(self) -> None:
+        txt = self.quick_rem_input.text().strip()
+        if not txt:
+            return
+        self.quick_rem_input.clear()
+        self._submit_text(txt)
+
+    def _on_goal_mode_toggled(self, active: bool) -> None:
+        if active:
+            self.input_box.setPlaceholderText("⚡ AUTONOMOUS GOAL MODE: Describe any multi-step mission to complete...")
+        else:
+            self.input_box.setPlaceholderText("Ask anything, drop a file, or toggle ⚡ Auto-Goal to complete multi-step missions...")
 
     def _new_chat(self) -> None:
         title, ok = QInputDialog.getText(self, "New ULTRON Session", "Session title:", text="Work Session")
@@ -1090,6 +1512,10 @@ class UltronWindow(QMainWindow):
             dlg.apply_to_config()
             self.tts_btn.setChecked(self.cfg.voice.tts_enabled)
             self.tts_btn.setText("Voice: ON" if self.cfg.voice.tts_enabled else "Voice: OFF")
+            if hasattr(self, "quick_provider_combo"):
+                self.quick_provider_combo.blockSignals(True)
+                self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
+                self.quick_provider_combo.blockSignals(False)
             self._append_message("ULTRON", "Settings saved.")
 
     def _pick_project_folder(self) -> None:
@@ -1133,16 +1559,39 @@ class UltronWindow(QMainWindow):
     def _submit_text(self, text: str) -> None:
         self._query_started_at = time.monotonic()
         self._append_message("YOU", text)
-        self._set_status("THINKING...", "#f59e0b")
+        auto_mode = bool(hasattr(self, "goal_mode_btn") and self.goal_mode_btn.isChecked())
+        self._set_status("AUTONOMOUS PLANNING..." if auto_mode else "THINKING...", "#f59e0b")
         self._stream_chunks.clear()
         self.stream_preview.clear()
         self.stream_preview.hide()
-        worker = TaskWorker(lambda cb: self.brain.process(text, on_stream_chunk=cb), pass_stream=True)
+        self.goal_progress_card.hide()
+        worker = TaskWorker(
+            lambda cb, prog: self.brain.process(
+                text, on_stream_chunk=cb, on_progress=prog, autonomous=auto_mode
+            ),
+            pass_stream=True,
+            pass_progress=True,
+        )
         worker.chunk_received.connect(self._on_stream_chunk)
+        worker.progress_updated.connect(self._on_goal_progress)
         worker.finished_with_result.connect(self._on_brain_response)
         worker.failed.connect(self._on_worker_error)
         self._track_worker(worker)
         worker.start()
+
+    def _on_goal_progress(self, data: dict[str, Any]) -> None:
+        goal_txt = html.escape(str(data.get("goal", ""))[:90])
+        steps = data.get("steps") or []
+        lines = []
+        for s in steps[-6:]:
+            st = s.get("status", "running")
+            icon = "✅" if st == "done" else ("⚠️" if st == "error" else "⏳")
+            lbl = html.escape(str(s.get("title") or s.get("tool") or f"Step {s.get('step', '')}"))
+            lines.append(f"{icon} <b>Step {s.get('step')}</b>: {lbl}")
+        body = "<br>".join(lines) or "Planning autonomous steps..."
+        self.goal_progress_lbl.setText(f"<b>⚡ Goal #{data.get('run_id', '')}:</b> {goal_txt}<br>{body}")
+        self.goal_progress_card.show()
+        self._set_status(f"AUTONOMOUS STEP {len(steps)}...", "#38bdf8")
 
     def _on_stream_chunk(self, chunk: str) -> None:
         self._stream_chunks.append(chunk)
@@ -1178,11 +1627,13 @@ class UltronWindow(QMainWindow):
     def _on_brain_response(self, res: BrainResponse) -> None:
         self.stream_preview.hide()
         self.stream_preview.clear()
+        self.goal_progress_card.hide()
         elapsed = max(0.01, time.monotonic() - self._query_started_at) if self._query_started_at else 0.0
         speed_tag = f"{elapsed:.2f}s • " if elapsed > 0 else ""
         self._append_message("ULTRON", res.reply)
         self._update_sources_panel(res.sources)
         self._refresh_sidebar()
+        self._refresh_inspector()
         if res.pending_action is not None:
             self.pending_action = res.pending_action
             self.confirm_label.setText(f"Confirm: {res.pending_action.title}")
@@ -1219,6 +1670,7 @@ class UltronWindow(QMainWindow):
         self._set_status("ONLINE • CTRL+ALT+U READY", "#ef4444")
         self._update_sources_panel(list(result.get("sources") or []))
         self._refresh_sidebar()
+        self._refresh_inspector()
         msg = result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
         self._append_message("ULTRON", str(msg))
         if self.cfg.voice.tts_enabled:
@@ -1227,6 +1679,7 @@ class UltronWindow(QMainWindow):
     def _on_worker_error(self, err: str) -> None:
         self.stream_preview.hide()
         self.stream_preview.clear()
+        self.goal_progress_card.hide()
         self.mic_btn.setEnabled(True)
         self._set_status("ERROR • CHECK OUTPUT", "#ef4444")
         self._append_message("ULTRON", f"Error: {err}")

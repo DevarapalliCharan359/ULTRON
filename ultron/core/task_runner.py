@@ -46,6 +46,11 @@ TOOL_CATALOG_PROMPT = """Available tools (pick ONE per step):
 - read_clipboard: {} -> Read Windows clipboard text.
 - write_report: {"filename": "report.md", "content": "..."} -> Save a report/document in outputs/tasks/.
 - open_edge: {"url": "https://..."} -> Open an HTTPS URL in the user's Microsoft Edge profile.
+- open_app: {"target": "..."} -> Launch an application, Windows Settings page, or website.
+- set_volume: {"percent": 50} -> Set Windows 11 master volume (0-100).
+- set_brightness: {"percent": 70} -> Set screen brightness (0-100).
+- set_theme: {"dark": true} -> Switch Windows 11 dark/light mode.
+- network_status: {} -> Check Wi-Fi / network / IP status.
 - mcp_list: {} -> List configured MCP servers.
 - mcp_call: {"server": "...", "tool": "...", "arguments": {...}} -> Call a read/query MCP tool.
 """
@@ -262,7 +267,12 @@ class AutonomousTaskRunner:
         """Decompose and execute multi-step goals deterministically without requiring an external LLM key."""
         clauses = [
             c.strip()
-            for c in re.split(r"\s*(?:and\s+then|;\s*then|;|,\s*then|\band\b)\s*", goal, flags=re.IGNORECASE)
+            for c in re.split(
+                r"\s*(?:and\s+then|;\s*then|;|,\s*then|"
+                r"\band\s+(?=(?:save|write|export|create|add|check|list|show|run|open|find|locate|capture|read|remember|summarize|organize|set|enable|disable|tell)\b))\s*",
+                goal,
+                flags=re.IGNORECASE,
+            )
             if c.strip()
         ]
         if not clauses:
@@ -395,6 +405,19 @@ class AutonomousTaskRunner:
 
     def _execute_tool(self, tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
         """Dispatch a typed autonomous tool safely and return standardized observation."""
+        aliases = {
+            "run_tests": "project_run_tests",
+            "test_project": "project_run_tests",
+            "search_web": "web_search",
+            "web_qa": "web_surf_qa",
+            "read_screen": "screenshot_ocr",
+            "capture_screen": "screenshot_ocr",
+            "check_health": "system_health",
+            "get_clipboard": "read_clipboard",
+            "save_report": "write_report",
+            "open_url": "open_edge",
+        }
+        tool_name = aliases.get(tool_name, tool_name)
         try:
             if tool_name == "web_surf_qa":
                 q = str(args.get("question") or args.get("query") or "")
@@ -535,6 +558,30 @@ class AutonomousTaskRunner:
 
             if tool_name == "open_edge":
                 res = edge_browser.open_url_in_edge(str(args.get("url", "")), self.config.web)
+                return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
+
+            if tool_name == "open_app":
+                from ultron.skills import launcher
+
+                res = launcher.launch_target(str(args.get("target", "")), self.config.web)
+                return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
+
+            if tool_name == "set_volume":
+                pct = max(0, min(100, int(args.get("percent", 50))))
+                res = audio_devices.set_system_volume(pct)
+                return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
+
+            if tool_name == "set_brightness":
+                pct = max(0, min(100, int(args.get("percent", 70))))
+                res = win11_settings.set_brightness(pct)
+                return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
+
+            if tool_name == "set_theme":
+                res = win11_settings.set_theme_mode(bool(args.get("dark", True)))
+                return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
+
+            if tool_name == "network_status":
+                res = win11_settings.get_network_status()
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
 
             if tool_name == "mcp_list":
