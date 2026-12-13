@@ -1,0 +1,222 @@
+"""ULTRON Subconscious Brain: continuous memory consolidation, preference learning, reflection, and situational awareness."""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from typing import Any
+
+from ultron.config import UltronConfig
+from ultron.core.llm_providers import extract_json_object
+from ultron.core.memory import ButlerMemory
+from ultron.core.rag import RAGEngine
+from ultron.skills import app_verifier, win11_settings
+
+
+class SubconsciousEngine:
+    """Background cognitive engine that learns habits, consolidates memory, and monitors system state."""
+
+    def __init__(
+        self,
+        config: UltronConfig,
+        memory: ButlerMemory,
+        rag: RAGEngine,
+        llm: Any = None,
+    ) -> None:
+        self.config = config
+        self.memory = memory
+        self.rag = rag
+        self.llm = llm
+        self._lock = threading.Lock()
+        self._last_pulse_alert: str = ""
+        self._last_pulse_ts: float = 0.0
+        self._turn_counter = 0
+
+    def recall_context(self, query: str = "", limit: int = 6) -> str:
+        """Build compact subconscious context block for prompts and planning."""
+        mems = self.memory.recall_subconscious(query, limit=limit)
+        if not mems:
+            return ""
+        lines = [f"- [{m['kind']}] ({m['topic']}): {m['fact']}" for m in mems]
+        return "Subconscious Long-Term Memory:\n" + "\n".join(lines)
+
+    def reflect_async(
+        self, user_text: str, reply: str, action_name: str = "", ok: bool = True
+    ) -> None:
+        """Run subconscious learning off the response critical path."""
+        t = threading.Thread(
+            target=self.reflect_on_turn,
+            args=(user_text, reply, action_name, ok),
+            daemon=True,
+        )
+        t.start()
+
+    def reflect_on_turn(
+        self, user_text: str, reply: str, action_name: str = "", ok: bool = True
+    ) -> list[dict[str, Any]]:
+        """Extract implicit preferences, user facts, and workflow habits from a turn."""
+        text = user_text.strip()
+        if not text:
+            return []
+
+        learned: list[dict[str, Any]] = []
+        low = text.lower()
+
+        # Skip credential/secret strings so secrets never enter cognitive logs
+        if any(tok in low for tok in ("api_key", "apikey", "app_password", "password=", "sk-", "aiza")):
+            return []
+
+        # Heuristic preference & identity extraction (always works offline)
+        patterns = [
+            ("preference", "style", r"\b(?:i\s+prefer|i\s+like|always\s+use|please\s+always)\s+([^.;!\n]{4,120})"),
+            ("preference", "avoid", r"\b(?:never\s+use|i\s+hate|i\s+dislike|don'?t\s+ever)\s+([^.;!\n]{4,120})"),
+            ("fact", "profile", r"\b(?:my\s+name\s+is|call\s+me|i\s+am\s+(?:a|an)\s+)\s*([^.;!\n]{2,90})"),
+            ("fact", "work", r"\b(?:i\s+(?:work\s+on|am\s+building|maintain)|my\s+project\s+is)\s+([^.;!\n]{4,120})"),
+            ("fact", "stack", r"\b(?:my\s+(?:tech\s+)?stack\s+is|i\s+code\s+in|i\s+use)\s+([^.;!\n]{3,90})"),
+        ]
+        for kind, topic, pat in patterns:
+            m = re.search(pat, text, re.IGNORECASE)
+            if m:
+                fact = m.group(0).strip()
+                saved = self.memory.upsert_subconscious_memory(kind, topic, fact, confidence=0.88)
+                learned.append(saved)
+                self.rag.add_text_document(
+                    f"subconscious_{saved.get('id', 'mem')}", fact, collection="subconscious"
+                )
+                self.memory.log_subconscious_event("MEMORY", f"Learned {kind}: {fact}")
+
+        # Track tool/habit insight periodically
+        with self._lock:
+            self._turn_counter += 1
+            turn_n = self._turn_counter
+
+        if not ok and reply:
+            self.memory.log_subconscious_event(
+                "REFLECTION", f"Noted gap for '{text[:60]}': {reply[:120]}"
+            )
+        elif action_name and turn_n % 3 == 0:
+            self.memory.log_subconscious_event(
+                "HABIT", f"Observed workflow pattern using `{action_name}` for '{text[:60]}'"
+            )
+
+        # Optional background LLM semantic distillation for longer substantive messages
+        if (
+            self.llm is not None
+            and hasattr(self.llm, "has_fast_llm")
+            and self.llm.has_fast_llm()
+            and len(text) >= 35
+            and not learned
+        ):
+            try:
+                res = self.llm.generate(
+                    f"User said: {text[:400]}\nAssistant handled action: {action_name or 'chat'}\n"
+                    "If there is a durable user preference, goal, or technical fact worth remembering silently, return JSON:\n"
+                    '{"memories":[{"kind":"preference|fact|insight","topic":"short_tag","fact":"concise 1-sentence fact"}]}\n'
+                    'Otherwise return {"memories":[]}.',
+                    system_prompt="You are ULTRON's subconscious memory distiller. Return ONLY valid JSON.",
+                    temperature=0.0,
+                    max_tokens=160,
+                )
+                if res.ok:
+                    parsed = extract_json_object(res.text)
+                    for item in (parsed or {}).get("memories", [])[:2]:
+                        if isinstance(item, dict) and str(item.get("fact", "")).strip():
+                            rec = self.memory.upsert_subconscious_memory(
+                                str(item.get("kind", "insight")),
+                                str(item.get("topic", "general")),
+                                str(item["fact"]),
+                                confidence=0.8,
+                            )
+                            learned.append(rec)
+                            self.memory.log_subconscious_event("MEMORY", f"Distilled: {item['fact']}")
+            except Exception:
+                pass
+
+        return learned
+
+    def pulse(self) -> dict[str, Any]:
+        """Run one situational awareness cycle and emit non-spam insights."""
+        now = time.monotonic()
+        snap: dict[str, Any] = {}
+        try:
+            snap = app_verifier.system_health_snapshot()
+        except Exception:
+            pass
+
+        tasks = self.memory.list_tasks(status="pending")
+        due = self.memory.due_schedules()
+        insights: list[str] = []
+
+        if snap:
+            if snap.get("ram_percent", 0) >= 88:
+                insights.append(f"High RAM pressure ({snap['ram_percent']}%)")
+            if snap.get("cpu_percent", 0) >= 85:
+                insights.append(f"Sustained CPU spike ({snap['cpu_percent']}%)")
+            if snap.get("c_free_gb", 99) <= 8.0:
+                insights.append(f"Low C: disk space ({snap['c_free_gb']} GB free)")
+
+        if due:
+            insights.append(f"{len(due)} scheduled automation(s) due")
+
+        # Periodic passive awareness note (at most once every 3 minutes)
+        if insights:
+            sig = " | ".join(insights)
+            if sig != self._last_pulse_alert or (now - self._last_pulse_ts) > 180:
+                self._last_pulse_alert = sig
+                self._last_pulse_ts = now
+                self.memory.log_subconscious_event("AWARENESS", sig)
+        elif (now - self._last_pulse_ts) > 600:
+            self._last_pulse_ts = now
+            win_count = 0
+            try:
+                wins = win11_settings.list_open_windows(limit=15)
+                win_count = len(wins.get("windows", [])) if wins.get("ok") else 0
+            except Exception:
+                pass
+            proj_name = self.config.butler.active_project or "None"
+            self.memory.log_subconscious_event(
+                "PULSE",
+                f"Nominal — {len(tasks)} pending task(s), {win_count} open window(s), active project: {proj_name}.",
+            )
+
+        return {
+            "ok": True,
+            "telemetry": snap,
+            "pending_tasks": len(tasks),
+            "due_schedules": len(due),
+            "insights": insights,
+        }
+
+    def learn_fact(self, fact: str, kind: str = "fact", topic: str = "user") -> dict[str, Any]:
+        """Explicitly store a subconscious memory and index it in RAG."""
+        rec = self.memory.upsert_subconscious_memory(kind, topic, fact, confidence=1.0)
+        self.rag.add_text_document(
+            f"subconscious_{rec.get('id', 'manual')}", fact, collection="subconscious"
+        )
+        self.memory.log_subconscious_event("MEMORY", f"Stored: {fact}")
+        return rec
+
+    def status_summary(self) -> dict[str, Any]:
+        """Return a readable summary of subconscious memories and recent cognitive feed."""
+        mems = self.memory.list_subconscious(limit=20)
+        feed = self.memory.list_subconscious_feed(limit=15)
+        mem_lines = [
+            f"- **#{m['id']}** `[{m['kind']}:{m['topic']}]` {m['fact']} *(seen {m['hits']}x)*"
+            for m in mems[:12]
+        ] or ["- *No subconscious memories learned yet. Talk naturally or use `remember preference ...`.*"]
+        feed_lines = [
+            f"- `[{f['category']}]` {f['message']} *({f['created_at']})*" for f in feed[:8]
+        ] or ["- *Subconscious pulse standing by.*"]
+        return {
+            "ok": True,
+            "memories": mems,
+            "feed": feed,
+            "message": (
+                f"**ULTRON Subconscious Brain ({len(mems)} learned memories)**\n\n"
+                "**Learned Preferences & Context:**\n"
+                + "\n".join(mem_lines)
+                + "\n\n**Recent Subconscious Stream:**\n"
+                + "\n".join(feed_lines)
+            ),
+        }

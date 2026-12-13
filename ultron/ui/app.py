@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
     QTabWidget,
     QTextBrowser,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -45,7 +46,7 @@ from ultron.config import UltronConfig, load_config, save_config
 from ultron.core.brain import BrainResponse, UltronBrain
 from ultron.core.safety import PendingAction
 from ultron.core.voice import ListenResult, VoiceEngine
-from ultron.skills import app_verifier, audio_devices, edge_browser
+from ultron.skills import app_verifier, audio_devices, edge_browser, win11_settings
 from ultron.ui.avatar_data import ULTRON_AVATAR_B64
 
 _RAW_AVATAR_PM: QPixmap | None = None
@@ -377,6 +378,10 @@ class SettingsDialog(QDialog):
         self.tray_chk.setChecked(cfg.butler.minimize_to_tray)
         self.proactive_chk = QCheckBox("Enable proactive system health notifications in tray")
         self.proactive_chk.setChecked(cfg.butler.proactive_alerts)
+        self.compact_hotkey_chk = QCheckBox("Open in Compact Spotlight bar on Ctrl+Alt+U")
+        self.compact_hotkey_chk.setChecked(cfg.butler.compact_on_hotkey)
+        self.watch_dl_chk = QCheckBox("Auto-organize finished files in Downloads folder")
+        self.watch_dl_chk.setChecked(cfg.butler.auto_watch_downloads)
         self.web_enabled = QCheckBox("Enable secure internet access (HTTPS + SSRF protection)")
         self.web_enabled.setChecked(cfg.web.enabled)
         self.https_only = QCheckBox("Enforce HTTPS-only requests")
@@ -389,11 +394,15 @@ class SettingsDialog(QDialog):
         self.email_pass.setEchoMode(QLineEdit.EchoMode.Password)
         self.smtp_host = QLineEdit(cfg.email.smtp_host)
         self.imap_host = QLineEdit(cfg.email.imap_host)
+        privacy_lbl = QLabel("All API keys & passwords are encrypted at rest with Windows DPAPI.")
+        privacy_lbl.setStyleSheet("color:#22c55e; font-size:11px;")
 
         sys_form.addRow("Your Name:", self.user_name)
         sys_form.addRow("", self.confirm_chk)
         sys_form.addRow("", self.tray_chk)
         sys_form.addRow("", self.proactive_chk)
+        sys_form.addRow("", self.compact_hotkey_chk)
+        sys_form.addRow("", self.watch_dl_chk)
         sys_form.addRow("", self.web_enabled)
         sys_form.addRow("", self.https_only)
         sys_form.addRow("", self.use_edge_chk)
@@ -402,7 +411,22 @@ class SettingsDialog(QDialog):
         sys_form.addRow("Email App Password:", self.email_pass)
         sys_form.addRow("SMTP Host:", self.smtp_host)
         sys_form.addRow("IMAP Host:", self.imap_host)
+        sys_form.addRow("Security:", privacy_lbl)
         tabs.addTab(sys_tab, "Butler, Web & Email")
+
+        # --- Tab 4: MCP Servers ---
+        mcp_tab = QWidget()
+        mcp_layout = QVBoxLayout(mcp_tab)
+        self.mcp_enabled = QCheckBox("Enable Model Context Protocol (MCP) tools")
+        self.mcp_enabled.setChecked(cfg.mcp.enabled)
+        mcp_hint = QLabel("MCP Servers JSON (name -> {\"command\":\"...\",\"args\":[...]} or {\"url\":\"https://...\"}):")
+        mcp_hint.setWordWrap(True)
+        self.mcp_json_edit = QTextEdit()
+        self.mcp_json_edit.setPlainText(json.dumps(cfg.mcp.servers, indent=2))
+        mcp_layout.addWidget(self.mcp_enabled)
+        mcp_layout.addWidget(mcp_hint)
+        mcp_layout.addWidget(self.mcp_json_edit)
+        tabs.addTab(mcp_tab, "MCP Servers")
 
         root.addWidget(tabs)
         buttons = QDialogButtonBox(
@@ -443,6 +467,8 @@ class SettingsDialog(QDialog):
         self.cfg.require_confirmation = self.confirm_chk.isChecked()
         self.cfg.butler.minimize_to_tray = self.tray_chk.isChecked()
         self.cfg.butler.proactive_alerts = self.proactive_chk.isChecked()
+        self.cfg.butler.compact_on_hotkey = self.compact_hotkey_chk.isChecked()
+        self.cfg.butler.auto_watch_downloads = self.watch_dl_chk.isChecked()
         self.cfg.web.enabled = self.web_enabled.isChecked()
         self.cfg.web.https_only = self.https_only.isChecked()
         self.cfg.web.use_edge_profile = self.use_edge_chk.isChecked()
@@ -451,6 +477,13 @@ class SettingsDialog(QDialog):
         self.cfg.email.app_password = self.email_pass.text().strip()
         self.cfg.email.smtp_host = self.smtp_host.text().strip() or "smtp.gmail.com"
         self.cfg.email.imap_host = self.imap_host.text().strip() or "imap.gmail.com"
+        self.cfg.mcp.enabled = self.mcp_enabled.isChecked()
+        try:
+            parsed_mcp = json.loads(self.mcp_json_edit.toPlainText().strip() or "{}")
+            if isinstance(parsed_mcp, dict):
+                self.cfg.mcp.servers = parsed_mcp
+        except ValueError:
+            pass
         save_config(self.cfg)
 
 
@@ -470,11 +503,14 @@ class UltronWindow(QMainWindow):
         self._stream_chunks: list[str] = []
         self._hotkey_registered = False
         self._query_started_at: float = 0.0
+        self._compact_mode = False
+        self._normal_geometry: Any = None
 
         self._orb_icon = _create_orb_icon()
         self.setWindowIcon(self._orb_icon)
         self.setWindowTitle("ULTRON — Windows 11 AI Butler & Multi-LLM Assistant")
         self.resize(1160, 790)
+        self.setAcceptDrops(True)
 
         self._build_ui()
         self._apply_styles()
@@ -589,6 +625,11 @@ class UltronWindow(QMainWindow):
         copy_btn = QPushButton("Copy Reply")
         copy_btn.clicked.connect(self._copy_last_reply)
 
+        self.compact_btn = QPushButton("Spotlight")
+        self.compact_btn.setCheckable(True)
+        self.compact_btn.setToolTip("Toggle Compact Spotlight Bar vs Full Butler HUD")
+        self.compact_btn.clicked.connect(lambda checked: self.set_compact_mode(checked))
+
         settings_btn = QPushButton("Settings")
         settings_btn.clicked.connect(self._open_settings)
 
@@ -600,17 +641,21 @@ class UltronWindow(QMainWindow):
         header.addWidget(self.tts_btn)
         header.addWidget(stop_spk_btn)
         header.addWidget(copy_btn)
+        header.addWidget(self.compact_btn)
         header.addWidget(settings_btn)
         main.addLayout(header)
 
-        chips = QHBoxLayout()
+        self.chips_bar = QWidget()
+        chips = QHBoxLayout(self.chips_bar)
+        chips.setContentsMargins(0, 0, 0, 0)
         quick_actions = [
             ("Briefing", lambda: self._submit_text("daily briefing")),
             ("Look at Screen", lambda: self._submit_text("look at my screen")),
+            ("Clipboard AI", lambda: self._submit_text("analyze clipboard")),
             ("Audio Devices", lambda: self._submit_text("list audio devices")),
-            ("System Health", lambda: self._submit_text("system health")),
             ("Register Project...", self._pick_project_folder),
-            ("Process Data...", self._pick_data_file),
+            ("Analyze File...", self._pick_any_file),
+            ("Undo", lambda: self._submit_text("undo last action")),
             ("Setup Ctrl+Alt+U", lambda: self._submit_text("setup hotkey")),
         ]
         for label, cb in quick_actions:
@@ -618,13 +663,20 @@ class UltronWindow(QMainWindow):
             btn.setObjectName("ChipBtn")
             btn.clicked.connect(cb)
             chips.addWidget(btn)
-        main.addLayout(chips)
+        main.addWidget(self.chips_bar)
 
         self.chat_view = QTextBrowser()
         self.chat_view.setOpenLinks(False)
         self.chat_view.anchorClicked.connect(self._on_link_clicked)
         self.chat_view.setObjectName("ChatView")
         main.addWidget(self.chat_view, stretch=1)
+
+        self.stream_preview = QTextBrowser()
+        self.stream_preview.setOpenLinks(False)
+        self.stream_preview.setObjectName("StreamPreview")
+        self.stream_preview.setMaximumHeight(200)
+        self.stream_preview.hide()
+        main.addWidget(self.stream_preview)
 
         # Collapsible / dropdown Sources bar
         self.sources_panel = QWidget()
@@ -701,7 +753,7 @@ class UltronWindow(QMainWindow):
             }
             #SideList::item { padding: 6px; border-radius: 5px; }
             #SideList::item:selected { background-color: #0284c7; color: #ffffff; }
-            #ChatView {
+            #ChatView, #StreamPreview {
                 background-color: #090f1d;
                 border: 1px solid #1e293b;
                 border-radius: 12px;
@@ -709,6 +761,7 @@ class UltronWindow(QMainWindow):
                 color: #e2e8f0;
                 font-size: 13px;
             }
+            #StreamPreview { border-left: 3px solid #ef4444; background-color: #0d1527; }
             QLineEdit, QComboBox, QSpinBox {
                 background-color: #0e1628;
                 border: 1px solid #334155;
@@ -760,6 +813,8 @@ class UltronWindow(QMainWindow):
         menu = QMenu()
         act_show = QAction("Show ULTRON (Ctrl+Alt+U)", self)
         act_show.triggered.connect(self.activate_from_tray)
+        act_compact = QAction("Toggle Spotlight / Full HUD", self)
+        act_compact.triggered.connect(lambda: (self.activate_from_tray(), self.set_compact_mode(not self._compact_mode)))
         act_brief = QAction("Daily Briefing", self)
         act_brief.triggered.connect(lambda: (self.activate_from_tray(), self._submit_text("daily briefing")))
         act_screen = QAction("Look at Screen", self)
@@ -767,6 +822,7 @@ class UltronWindow(QMainWindow):
         act_quit = QAction("Quit ULTRON", self)
         act_quit.triggered.connect(self._quit_completely)
         menu.addAction(act_show)
+        menu.addAction(act_compact)
         menu.addAction(act_brief)
         menu.addAction(act_screen)
         menu.addSeparator()
@@ -802,6 +858,57 @@ class UltronWindow(QMainWindow):
         self._proactive_timer.timeout.connect(self._check_proactive_health)
         self._proactive_timer.start()
 
+        self._schedule_timer = QTimer(self)
+        self._schedule_timer.setInterval(15 * 1000)
+        self._schedule_timer.timeout.connect(self._tick_automations)
+        self._schedule_timer.start()
+
+    def _tick_automations(self) -> None:
+        if not getattr(self, "_sched_busy", False):
+            try:
+                if self.brain.butler.memory.due_schedules():
+                    self._sched_busy = True
+                    worker = TaskWorker(self.brain.run_due_schedules)
+                    worker.finished_with_result.connect(self._on_schedules_done)
+                    worker.failed.connect(lambda _e: setattr(self, "_sched_busy", False))
+                    self._track_worker(worker)
+                    worker.start()
+            except Exception:
+                self._sched_busy = False
+
+        if self.cfg.butler.auto_watch_downloads:
+            try:
+                from pathlib import Path
+
+                dl = Path.home() / "Downloads"
+                now = time.time()
+                ready = [
+                    p
+                    for p in dl.iterdir()
+                    if p.is_file()
+                    and not p.name.startswith(".")
+                    and p.suffix.lower() not in {".crdownload", ".part", ".tmp"}
+                    and (now - p.stat().st_mtime) > 30
+                ]
+                if ready:
+                    res = self.brain._exec_organize_downloads()
+                    if res.get("moved", 0) > 0:
+                        self._append_message("ULTRON", f"**[Downloads Watcher]** {res['message']}")
+            except Exception:
+                pass
+
+    def _on_schedules_done(self, res: dict[str, Any]) -> None:
+        self._sched_busy = False
+        for item in res.get("ran", []):
+            self._append_message("ULTRON", f"**[Scheduled: {item['title']}]**\n{item['message']}")
+            if self.tray.isVisible():
+                self.tray.showMessage(
+                    f"ULTRON — {item['title']}",
+                    item["message"][:200],
+                    QSystemTrayIcon.MessageIcon.Information,
+                    5000,
+                )
+
     def _check_proactive_health(self) -> None:
         if not self.cfg.butler.proactive_alerts:
             return
@@ -817,7 +924,33 @@ class UltronWindow(QMainWindow):
         except Exception:
             pass
 
+    def set_compact_mode(self, compact: bool) -> None:
+        self._compact_mode = bool(compact)
+        if hasattr(self, "compact_btn"):
+            self.compact_btn.setChecked(self._compact_mode)
+            self.compact_btn.setText("Full HUD" if self._compact_mode else "Spotlight")
+        if self._compact_mode:
+            self._normal_geometry = self.geometry()
+            self.sidebar.hide()
+            self.chips_bar.hide()
+            self.chat_view.setMaximumHeight(240)
+            self.resize(780, 390)
+            screen = QApplication.primaryScreen()
+            if screen is not None:
+                geo = screen.availableGeometry()
+                self.move(geo.center().x() - self.width() // 2, geo.top() + 80)
+        else:
+            self.sidebar.show()
+            self.chips_bar.show()
+            self.chat_view.setMaximumHeight(16777215)
+            if self._normal_geometry is not None:
+                self.setGeometry(self._normal_geometry)
+            else:
+                self.resize(1160, 790)
+
     def activate_from_tray(self) -> None:
+        if self.cfg.butler.compact_on_hotkey and not self._compact_mode:
+            self.set_compact_mode(True)
         self.showNormal()
         self.setWindowState((self.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive)
         self.raise_()
@@ -964,15 +1097,31 @@ class UltronWindow(QMainWindow):
         if folder:
             self._submit_text(f'register project "{folder}"')
 
-    def _pick_data_file(self) -> None:
+    def _pick_any_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select Dataset for ULTRON to Process",
+            "Select File or Image for ULTRON to Analyze",
             "",
-            "Data Files (*.csv *.tsv *.json *.jsonl *.xlsx *.xls *.txt *.log);;All Files (*.*)",
+            "All Supported (*.pdf *.docx *.txt *.md *.py *.csv *.tsv *.json *.xlsx *.png *.jpg *.jpeg);;All Files (*.*)",
         )
         if path:
-            self._submit_text(f'process data "{path}"')
+            self._submit_text(f'analyze file "{path}"')
+
+    def dragEnterEvent(self, event: Any) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
+    def dropEvent(self, event: Any) -> None:
+        urls = event.mimeData().urls()
+        if not urls:
+            return
+        for url in urls[:3]:
+            local = url.toLocalFile()
+            if local:
+                self._submit_text(f'analyze file "{local}"')
+        event.acceptProposedAction()
 
     def _on_send_clicked(self) -> None:
         text = self.input_box.text().strip()
@@ -986,6 +1135,8 @@ class UltronWindow(QMainWindow):
         self._append_message("YOU", text)
         self._set_status("THINKING...", "#f59e0b")
         self._stream_chunks.clear()
+        self.stream_preview.clear()
+        self.stream_preview.hide()
         worker = TaskWorker(lambda cb: self.brain.process(text, on_stream_chunk=cb), pass_stream=True)
         worker.chunk_received.connect(self._on_stream_chunk)
         worker.finished_with_result.connect(self._on_brain_response)
@@ -995,6 +1146,16 @@ class UltronWindow(QMainWindow):
 
     def _on_stream_chunk(self, chunk: str) -> None:
         self._stream_chunks.append(chunk)
+        partial = "".join(self._stream_chunks)
+        self.stream_preview.setHtml(
+            '<span style="color:#ef4444; font-weight:bold; font-size:11px;">ULTRON (LIVE)</span><br>'
+            + _render_markdown_html(partial)
+        )
+        if self.stream_preview.isHidden():
+            self.stream_preview.show()
+        sb = self.stream_preview.verticalScrollBar()
+        if sb is not None:
+            sb.setValue(sb.maximum())
         self._set_status("STREAMING RESPONSE...", "#38bdf8")
 
     def _on_mic_clicked(self) -> None:
@@ -1015,6 +1176,8 @@ class UltronWindow(QMainWindow):
         self._submit_text(res.text)
 
     def _on_brain_response(self, res: BrainResponse) -> None:
+        self.stream_preview.hide()
+        self.stream_preview.clear()
         elapsed = max(0.01, time.monotonic() - self._query_started_at) if self._query_started_at else 0.0
         speed_tag = f"{elapsed:.2f}s • " if elapsed > 0 else ""
         self._append_message("ULTRON", res.reply)
@@ -1062,12 +1225,14 @@ class UltronWindow(QMainWindow):
             self._speak_async("Action completed.")
 
     def _on_worker_error(self, err: str) -> None:
+        self.stream_preview.hide()
+        self.stream_preview.clear()
         self.mic_btn.setEnabled(True)
         self._set_status("ERROR • CHECK OUTPUT", "#ef4444")
         self._append_message("ULTRON", f"Error: {err}")
 
     def _speak_async(self, text: str) -> None:
-        worker = TaskWorker(lambda: self.voice.speak(text))
+        worker = TaskWorker(lambda: self.voice.speak_sentences(text))
         self._track_worker(worker)
         worker.start()
 

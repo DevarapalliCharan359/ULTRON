@@ -379,7 +379,7 @@ def find_local_files(
 
 
 def organize_downloads(downloads_dir: str | Path | None = None) -> dict[str, Any]:
-    """Sort top-level files in Downloads into category subfolders safely (without overwriting)."""
+    """Sort top-level files in Downloads into category subfolders safely (recording moves for undo)."""
     import shutil
 
     dl = Path(downloads_dir) if downloads_dir else (Path.home() / "Downloads")
@@ -396,8 +396,11 @@ def organize_downloads(downloads_dir: str | Path | None = None) -> dict[str, Any
         "Code": {".py", ".js", ".ts", ".json", ".html", ".css", ".ps1", ".sql"},
     }
     moved = 0
+    moves: list[dict[str, str]] = []
     for item in dl.iterdir():
         if not item.is_file() or item.name.startswith("."):
+            continue
+        if item.suffix.lower() in {".crdownload", ".part", ".tmp"}:
             continue
         ext = item.suffix.lower()
         dest_folder = "Other"
@@ -411,8 +414,29 @@ def organize_downloads(downloads_dir: str | Path | None = None) -> dict[str, Any
         if dest.exists():
             dest = target_dir / f"{item.stem}_{int(item.stat().st_mtime)}{item.suffix}"
         shutil.move(str(item), str(dest))
+        moves.append({"src": str(item), "dst": str(dest)})
         moved += 1
-    return {"ok": True, "moved": moved, "message": f"Organized **{moved}** file(s) in `{dl}`."}
+    return {
+        "ok": True,
+        "moved": moved,
+        "moves": moves,
+        "message": f"Organized **{moved}** file(s) in `{dl}`.",
+    }
+
+
+def undo_downloads(moves: list[dict[str, str]]) -> dict[str, Any]:
+    """Move files organized by organize_downloads back to their original paths."""
+    import shutil
+
+    reverted = 0
+    for m in moves:
+        src = Path(str(m.get("src", "")))
+        dst = Path(str(m.get("dst", "")))
+        if dst.is_file() and not src.exists():
+            src.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(dst), str(src))
+            reverted += 1
+    return {"ok": True, "reverted": reverted, "message": f"Moved {reverted} file(s) back to Downloads root."}
 
 
 def ocr_image(image_path: str | Path) -> str:

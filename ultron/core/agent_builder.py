@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import difflib
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -41,10 +43,12 @@ class AgentBuilder:
         sys_prompt = (
             "You are ULTRON's Antigravity-grade Project Architect & Coding Agent. "
             "Given the user's goal, optional project file list, and retrieved RAG context, produce a crisp plan and "
-            "optionally propose concrete file writes as JSON if the user asked to build/generate code.\n"
-            "If proposing file writes, return ONLY JSON matching:\n"
+            "optionally propose concrete file writes/edits as JSON if the user asked to build/generate/modify code.\n"
+            "If proposing file writes or search-and-replace patches, return ONLY JSON matching:\n"
             '{"summary":"...","steps":["..."],"files":[{"path":"relative/path.py","content":"..."}]}\n'
-            "If answering a question or architecture review without creating files, return clear Markdown."
+            "Or for targeted edits: "
+            '{"path":"relative/path.py","search":"exact old block","replace":"new block"}\n'
+            "If answering a question or architecture review without modifying files, return clear Markdown."
         )
         user_prompt = f"Goal: {goal}\n"
         if project_tree:
@@ -92,16 +96,14 @@ class AgentBuilder:
         }
 
     @staticmethod
-    def apply_proposed_files(
-        target_root: str | Path, files: list[dict[str, Any]]
-    ) -> dict[str, Any]:
-        """Write proposed files safely inside target_root (preventing path traversal)."""
+    def preview_proposed_changes(
+        target_root: str | Path, files: list[dict[str, Any]], max_chars: int = 2500
+    ) -> str:
+        """Render a unified diff preview for proposed file creates/edits."""
         root = Path(target_root).expanduser().resolve()
-        root.mkdir(parents=True, exist_ok=True)
-        written: list[str] = []
+        chunks: list[str] = []
         for entry in files:
             rel = str(entry.get("path", "")).strip().lstrip("\\/")
-            content = str(entry.get("content", ""))
             if not rel:
                 continue
             dest = (root / rel).resolve()
@@ -109,15 +111,100 @@ class AgentBuilder:
                 dest.relative_to(root)
             except ValueError:
                 continue
+            old_text = dest.read_text(encoding="utf-8", errors="replace") if dest.is_file() else ""
+            if "search" in entry and "replace" in entry and dest.is_file():
+                search = str(entry["search"])
+                replace = str(entry["replace"])
+                new_text = old_text.replace(search, replace, 1) if search in old_text else old_text
+            else:
+                new_text = str(entry.get("content", ""))
+            diff = "".join(
+                difflib.unified_diff(
+                    old_text.splitlines(keepends=True),
+                    new_text.splitlines(keepends=True),
+                    fromfile=f"a/{rel}",
+                    tofile=f"b/{rel}",
+                    n=2,
+                )
+            )
+            if diff:
+                chunks.append(diff)
+        joined = "\n".join(chunks).strip()
+        return joined[:max_chars]
+
+    @staticmethod
+    def apply_proposed_files(
+        target_root: str | Path, files: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Write or patch proposed files safely inside target_root and record undo backups."""
+        root = Path(target_root).expanduser().resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        written: list[str] = []
+        undo_entries: list[dict[str, Any]] = []
+        for entry in files:
+            rel = str(entry.get("path", "")).strip().lstrip("\\/")
+            if not rel:
+                continue
+            dest = (root / rel).resolve()
+            try:
+                dest.relative_to(root)
+            except ValueError:
+                continue
+            existed = dest.is_file()
+            previous = dest.read_text(encoding="utf-8", errors="replace") if existed else ""
+            if "search" in entry and "replace" in entry and existed:
+                search = str(entry["search"])
+                if search not in previous:
+                    continue
+                content = previous.replace(search, str(entry["replace"]), 1)
+            else:
+                content = str(entry.get("content", ""))
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
             written.append(str(dest))
+            undo_entries.append({"path": str(dest), "existed": existed, "previous_content": previous})
         return {
             "ok": True,
             "written_count": len(written),
             "written_files": written,
+            "undo_entries": undo_entries,
             "message": f"Created/updated {len(written)} file(s) under {root}.",
         }
+
+    @staticmethod
+    def undo_file_changes(undo_entries: list[dict[str, Any]]) -> dict[str, Any]:
+        """Restore or remove files modified by an earlier apply_proposed_files call."""
+        restored = 0
+        removed = 0
+        for item in undo_entries:
+            p = Path(str(item.get("path", "")))
+            if item.get("existed"):
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(str(item.get("previous_content", "")), encoding="utf-8")
+                restored += 1
+            elif p.is_file():
+                p.unlink(missing_ok=True)
+                removed += 1
+        return {
+            "ok": True,
+            "restored": restored,
+            "removed": removed,
+            "message": f"Reverted agent file writes ({restored} restored, {removed} removed).",
+        }
+
+    @staticmethod
+    def open_in_vscode(target: str | Path, line: int = 0) -> dict[str, Any]:
+        """Open a file or folder in Visual Studio Code."""
+        p = Path(str(target).strip().strip('"').strip("'")).expanduser()
+        if not p.exists():
+            return {"ok": False, "message": f"Path not found for VS Code: {p}"}
+        code_exe = shutil.which("code.cmd") or shutil.which("code") or "code"
+        args = [code_exe, "--goto", f"{p}:{line}"] if (line > 0 and p.is_file()) else [code_exe, str(p)]
+        try:
+            subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            return {"ok": True, "message": f"Opened `{p}` in VS Code."}
+        except OSError as exc:
+            return {"ok": False, "message": f"Could not launch VS Code: {exc}"}
 
     @staticmethod
     def run_project_tests(project_dir: str | Path) -> dict[str, Any]:

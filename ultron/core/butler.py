@@ -147,8 +147,10 @@ class AIButler:
         )
         return {"ok": True, "message": msg, "speak_text": speak}
 
-    def chat_with_context(self, user_text: str, provider_override: str = "") -> dict[str, Any]:
-        """Answer general work/project questions using persistent memory + RAG + active LLM."""
+    def chat_with_context(
+        self, user_text: str, provider_override: str = "", session_id: str = "default"
+    ) -> dict[str, Any]:
+        """Answer general work/project questions using persistent memory + RAG + multi-turn LLM."""
         proj = self.get_active_project()
         coll = proj["name"] if proj else ""
         rag_ctx = ""
@@ -161,7 +163,7 @@ class AIButler:
 
         tasks = self.memory.list_tasks(status="pending")[:5]
         notes = self.memory.search_notes(user_text, limit=3)
-        recent = self.memory.recent_messages(limit=6)
+        recent = self.memory.recent_messages(limit=8, session_id=session_id)
 
         context_parts = [f"User name: {self.config.user_name}"]
         if proj:
@@ -172,17 +174,17 @@ class AIButler:
             context_parts.append("Relevant notes: " + "; ".join(n["content"] for n in notes))
         if rag_ctx:
             context_parts.append(f"RAG Context:\n{rag_ctx}")
-        if recent:
-            hist = "\n".join(f"{m['role']}: {m['content'][:220]}" for m in recent)
-            context_parts.append(f"Recent dialogue:\n{hist}")
 
         sys_prompt = (
             "You are ULTRON, an advanced Windows 11 AI Butler and software engineering assistant. "
-            "Be accurate, proactive, concise, and reference the user's projects, tasks, and RAG context when helpful."
+            "Be accurate, proactive, concise, and reference the user's projects, tasks, and RAG context when helpful.\n\n"
+            + "\n\n".join(context_parts)
         )
-        full_prompt = "\n\n".join(context_parts) + f"\n\nCurrent Request: {user_text}"
-        res = self.llm.generate(
-            full_prompt,
+        msgs = [{"role": m["role"], "content": m["content"][:1200]} for m in recent]
+        if not msgs or msgs[-1]["content"].strip() != user_text.strip():
+            msgs.append({"role": "user", "content": user_text})
+        res = self.llm.generate_messages(
+            msgs,
             system_prompt=sys_prompt,
             provider_override=provider_override,
             max_tokens=1400,

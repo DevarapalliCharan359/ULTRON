@@ -198,3 +198,114 @@ def read_edge_history(web_cfg: WebConfig, limit: int = 12) -> dict[str, Any]:
         return {"ok": False, "items": [], "message": f"Could not read Edge history: {exc}"}
     finally:
         tmp_path.unlink(missing_ok=True)
+
+
+def list_edge_tabs_cdp(port: int = 9222) -> dict[str, Any]:
+    """Query live open Microsoft Edge tabs when Edge is running with remote debugging."""
+    import requests
+
+    try:
+        r = requests.get(f"http://127.0.0.1:{int(port)}/json/list", timeout=1.5)
+        if not r.ok:
+            return {"ok": False, "tabs": [], "message": f"Edge CDP returned HTTP {r.status_code}."}
+        raw = r.json()
+        tabs = [
+            {"id": t.get("id", ""), "title": t.get("title", ""), "url": t.get("url", "")}
+            for t in raw
+            if isinstance(t, dict) and t.get("type") == "page" and t.get("url")
+        ]
+        if not tabs:
+            return {"ok": True, "tabs": [], "message": "No active Edge browser tabs detected via CDP."}
+        lines = [f"- **{t['title'] or 'Untitled'}** — {t['url']}" for t in tabs[:20]]
+        return {"ok": True, "tabs": tabs, "message": "**Open Microsoft Edge Tabs:**\n" + "\n".join(lines)}
+    except Exception:
+        return {
+            "ok": False,
+            "tabs": [],
+            "message": (
+                f"Edge remote debugging is not active on port {port}. "
+                "Say `open edge with debugging` to launch Microsoft Edge with live tab automation."
+            ),
+        }
+
+
+def launch_edge_with_debugging(
+    web_cfg: WebConfig, url: str = "https://www.google.com", port: int = 9222
+) -> dict[str, Any]:
+    """Launch Microsoft Edge with the user's profile and CDP debugging enabled."""
+    from ultron.skills.web_agent import validate_url
+
+    ok, safe_url, err = validate_url(url, web_cfg)
+    if not ok:
+        return {"ok": False, "message": err}
+    edge_exe = find_edge_executable(web_cfg.edge_executable)
+    if not edge_exe:
+        return {"ok": False, "message": "Microsoft Edge executable not found."}
+    u_dir, p_dir = split_edge_profile(web_cfg.edge_profile_path)
+    cmd = [edge_exe, f"--remote-debugging-port={int(port)}"]
+    if u_dir:
+        cmd.append(f"--user-data-dir={u_dir}")
+    if p_dir:
+        cmd.append(f"--profile-directory={p_dir}")
+    cmd.append(safe_url)
+    try:
+        subprocess.Popen(cmd)
+        return {
+            "ok": True,
+            "port": port,
+            "url": safe_url,
+            "message": f"Launched Microsoft Edge with CDP debugging (port {port}): {safe_url}",
+        }
+    except OSError as exc:
+        return {"ok": False, "message": f"Failed to launch Edge: {exc}"}
+
+
+def automate_edge_action(
+    target_url: str, web_cfg: WebConfig, extract_text: bool = True, cdp_port: int = 9222
+) -> dict[str, Any]:
+    """Interact with a validated HTTPS page via Playwright Edge (CDP or channel='msedge'), with HTTP fallback."""
+    from ultron.skills.web_agent import fetch_webpage, validate_url
+
+    ok, safe_url, err = validate_url(target_url, web_cfg)
+    if not ok:
+        return {"ok": False, "message": err}
+
+    try:
+        from playwright.sync_api import sync_playwright  # type: ignore
+
+        with sync_playwright() as p:
+            browser = None
+            close_browser = False
+            try:
+                browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{int(cdp_port)}")
+                ctx = browser.contexts[0] if browser.contexts else browser.new_context()
+                page = ctx.new_page()
+            except Exception:
+                close_browser = True
+                browser = p.chromium.launch(channel="msedge", headless=False)
+                page = browser.new_page()
+            try:
+                page.goto(safe_url, wait_until="domcontentloaded", timeout=20000)
+                title = page.title()
+                body = page.inner_text("body")[:3000] if extract_text else ""
+                return {
+                    "ok": True,
+                    "url": page.url,
+                    "title": title,
+                    "text": body,
+                    "message": f"**Edge Page Loaded:** {title} ({page.url})\n\n{body[:1200]}",
+                }
+            finally:
+                if close_browser and browser is not None:
+                    browser.close()
+    except ImportError:
+        opened = open_url_in_edge(safe_url, web_cfg)
+        fetched = fetch_webpage(safe_url, web_cfg, max_chars=1200) if extract_text else {}
+        summary = fetched.get("text", "") if fetched.get("ok") else ""
+        return {
+            "ok": bool(opened.get("ok")),
+            "url": safe_url,
+            "message": opened.get("message", "") + (f"\n\n{summary}" if summary else ""),
+        }
+    except Exception as exc:
+        return {"ok": False, "url": safe_url, "message": f"Edge automation error: {exc}"}

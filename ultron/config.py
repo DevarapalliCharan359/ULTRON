@@ -97,6 +97,16 @@ class ButlerConfig:
     hotkey: str = "Ctrl+Alt+U"
     proactive_alerts: bool = True
     ipc_port: int = 51789
+    compact_on_hotkey: bool = False
+    auto_watch_downloads: bool = False
+
+
+@dataclass
+class MCPConfig:
+    """Model Context Protocol (MCP) server registry."""
+
+    enabled: bool = True
+    servers: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -111,6 +121,7 @@ class UltronConfig:
     email: EmailConfig = field(default_factory=EmailConfig)
     web: WebConfig = field(default_factory=WebConfig)
     butler: ButlerConfig = field(default_factory=ButlerConfig)
+    mcp: MCPConfig = field(default_factory=MCPConfig)
 
 
 def _merge_dataclass(cls: type, data: Any) -> Any:
@@ -136,8 +147,17 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
             cfg.email = _merge_dataclass(EmailConfig, raw.get("email"))
             cfg.web = _merge_dataclass(WebConfig, raw.get("web"))
             cfg.butler = _merge_dataclass(ButlerConfig, raw.get("butler"))
+            cfg.mcp = _merge_dataclass(MCPConfig, raw.get("mcp"))
         except (OSError, ValueError, TypeError):
             pass
+
+    # Decrypt DPAPI-protected credentials cleanly into memory
+    from ultron.core.secrets import unprotect_secret
+
+    cfg.ai.gemini_api_key = unprotect_secret(cfg.ai.gemini_api_key)
+    cfg.ai.anthropic_api_key = unprotect_secret(cfg.ai.anthropic_api_key)
+    cfg.ai.openai_api_key = unprotect_secret(cfg.ai.openai_api_key)
+    cfg.email.app_password = unprotect_secret(cfg.email.app_password)
 
     # Environment overrides
     env_gemini = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
@@ -161,6 +181,17 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
 
 
 def save_config(cfg: UltronConfig, path: Path = CONFIG_PATH) -> None:
-    """Persist configuration to JSON."""
+    """Persist configuration to JSON with Windows DPAPI protection for API keys & passwords."""
+    from ultron.core.secrets import protect_secret
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
+    payload = asdict(cfg)
+    ai_sec = payload.get("ai")
+    if isinstance(ai_sec, dict):
+        for k in ("gemini_api_key", "anthropic_api_key", "openai_api_key"):
+            if ai_sec.get(k):
+                ai_sec[k] = protect_secret(str(ai_sec[k]))
+    email_sec = payload.get("email")
+    if isinstance(email_sec, dict) and email_sec.get("app_password"):
+        email_sec["app_password"] = protect_secret(str(email_sec["app_password"]))
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

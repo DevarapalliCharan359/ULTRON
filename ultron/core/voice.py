@@ -130,6 +130,7 @@ class VoiceEngine:
         self._speech_host: Optional[subprocess.Popen[str]] = None
         self._stop_continuous = threading.Event()
         self._stop_requested = threading.Event()
+        self._fw_model: Any = None
 
     def _ensure_speech_host(self) -> Optional[subprocess.Popen[str]]:
         if os.name != "nt":
@@ -335,8 +336,9 @@ class VoiceEngine:
                     try:
                         from faster_whisper import WhisperModel  # type: ignore
 
-                        model = WhisperModel("tiny.en", device="cpu", compute_type="int8")
-                        segments, _ = model.transcribe(str(wav_path))
+                        if self._fw_model is None:
+                            self._fw_model = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+                        segments, _ = self._fw_model.transcribe(str(wav_path))
                         text = " ".join(seg.text.strip() for seg in segments).strip()
                         if text:
                             return ListenResult(ok=True, text=text, backend="faster_whisper")
@@ -447,6 +449,23 @@ class VoiceEngine:
                     on_command(follow.text)
             else:
                 on_command(cmd)
+
+    def speak_sentences(self, text: str) -> None:
+        """Speak long text one sentence at a time for lower latency and responsive barge-in."""
+        if not self.config.tts_enabled:
+            return
+        cleaned = _clean_for_speech(text, max_chars=900)
+        if not cleaned:
+            return
+        parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()]
+        if len(parts) <= 1 or not self.config.stream_speech:
+            self.speak(cleaned)
+            return
+        self._stop_requested.clear()
+        for sentence in parts:
+            if self._stop_requested.is_set():
+                break
+            self.speak(sentence)
 
     def stop_wake_loop(self) -> None:
         """Signal the continuous wake-word loop to stop."""

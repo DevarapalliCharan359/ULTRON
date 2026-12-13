@@ -91,6 +91,32 @@ class LLMRouter:
             or self._is_ollama_up()
         )
 
+    def generate_messages(
+        self,
+        messages: list[dict[str, str]],
+        system_prompt: str = "",
+        provider_override: str = "",
+        temperature: float = 0.2,
+        max_tokens: int = 1200,
+    ) -> LLMResult:
+        """Generate text from structured multi-turn chat messages."""
+        clean_msgs = [
+            {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
+            for m in messages
+            if str(m.get("content", "")).strip()
+        ]
+        if not clean_msgs:
+            return LLMResult(ok=False, provider="none", model="", error="Empty message list.")
+        last_prompt = clean_msgs[-1]["content"]
+        return self.generate(
+            last_prompt,
+            system_prompt=system_prompt,
+            provider_override=provider_override,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            messages=clean_msgs,
+        )
+
     def generate(
         self,
         prompt: str,
@@ -98,6 +124,7 @@ class LLMRouter:
         provider_override: str = "",
         temperature: float = 0.2,
         max_tokens: int = 1200,
+        messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
         """Generate text from the requested or auto-cascaded LLM provider."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
@@ -119,6 +146,7 @@ class LLMRouter:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 allow_unconfigured_skip=(selected == "auto"),
+                messages=messages,
             )
             if res.ok:
                 return res
@@ -140,24 +168,25 @@ class LLMRouter:
         temperature: float,
         max_tokens: int,
         allow_unconfigured_skip: bool,
+        messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
         if provider == "claude":
             if not self.config.anthropic_api_key.strip():
                 return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error="" if allow_unconfigured_skip else "Anthropic API key not configured.")
-            return self._call_claude(prompt, system_prompt, temperature, max_tokens)
+            return self._call_claude(prompt, system_prompt, temperature, max_tokens, messages=messages)
 
         if provider == "gemini":
             if not self.config.gemini_api_key.strip():
                 return LLMResult(ok=False, provider="gemini", model=self.config.gemini_model, error="" if allow_unconfigured_skip else "Gemini API key not configured.")
-            return self._call_gemini(prompt, system_prompt, temperature, max_tokens)
+            return self._call_gemini(prompt, system_prompt, temperature, max_tokens, messages=messages)
 
         if provider == "openai":
             if not self.config.openai_api_key.strip():
                 return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error="" if allow_unconfigured_skip else "OpenAI API key not configured.")
-            return self._call_openai(prompt, system_prompt, temperature, max_tokens)
+            return self._call_openai(prompt, system_prompt, temperature, max_tokens, messages=messages)
 
         if provider == "ollama":
-            return self._call_ollama(prompt, system_prompt, temperature)
+            return self._call_ollama(prompt, system_prompt, temperature, messages=messages)
 
         if provider == "transformers":
             if not is_transformers_available():
@@ -168,8 +197,13 @@ class LLMRouter:
                     error="" if allow_unconfigured_skip else "HuggingFace `transformers` is not installed.",
                 )
             try:
+                joined_prompt = (
+                    "\n".join(f"{m['role']}: {m['content']}" for m in messages)
+                    if messages
+                    else prompt
+                )
                 txt = self.transformers.generate(
-                    prompt, system_prompt=system_prompt, max_new_tokens=min(max_tokens, 512)
+                    joined_prompt, system_prompt=system_prompt, max_new_tokens=min(max_tokens, 512)
                 )
                 return LLMResult(
                     ok=bool(txt),
@@ -184,7 +218,12 @@ class LLMRouter:
         return LLMResult(ok=False, provider=provider, model="", error=f"Unknown provider '{provider}'.")
 
     def _call_claude(
-        self, prompt: str, system_prompt: str, temperature: float, max_tokens: int
+        self,
+        prompt: str,
+        system_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
         url = "https://api.anthropic.com/v1/messages"
         headers = {
@@ -192,11 +231,15 @@ class LLMRouter:
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         }
+        msg_list = [
+            {"role": "assistant" if m.get("role") == "assistant" else "user", "content": m.get("content", "")}
+            for m in (messages or [{"role": "user", "content": prompt}])
+        ]
         payload: dict[str, Any] = {
             "model": self.config.claude_model,
             "max_tokens": max_tokens,
             "temperature": temperature,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": msg_list,
         }
         if system_prompt:
             payload["system"] = system_prompt
@@ -219,11 +262,20 @@ class LLMRouter:
             return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error=str(exc))
 
     def _call_gemini(
-        self, prompt: str, system_prompt: str, temperature: float, max_tokens: int
+        self,
+        prompt: str,
+        system_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
         api_key = self.config.gemini_api_key.strip()
         model = self.config.gemini_model
-        combined = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
+        if messages:
+            conv = "\n".join(f"{m.get('role', 'user').title()}: {m.get('content', '')}" for m in messages)
+            combined = f"{system_prompt}\n\n{conv}".strip() if system_prompt else conv
+        else:
+            combined = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
 
         # Try official google-genai SDK first if installed
         try:
@@ -264,14 +316,17 @@ class LLMRouter:
             return LLMResult(ok=False, provider="gemini", model=model, error=str(exc))
 
     def _call_openai(
-        self, prompt: str, system_prompt: str, temperature: float, max_tokens: int
+        self,
+        prompt: str,
+        system_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
         base = self.config.openai_base_url.rstrip("/")
         url = f"{base}/chat/completions"
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
+        msg_list = [{"role": "system", "content": system_prompt}] if system_prompt else []
+        msg_list.extend(messages or [{"role": "user", "content": prompt}])
         try:
             resp = requests.post(
                 url,
@@ -281,7 +336,7 @@ class LLMRouter:
                 },
                 json={
                     "model": self.config.openai_model,
-                    "messages": messages,
+                    "messages": msg_list,
                     "temperature": temperature,
                     "max_tokens": max_tokens,
                 },
@@ -296,15 +351,24 @@ class LLMRouter:
             return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error=str(exc))
 
     def _call_ollama(
-        self, prompt: str, system_prompt: str, temperature: float
+        self,
+        prompt: str,
+        system_prompt: str,
+        temperature: float,
+        messages: list[dict[str, str]] | None = None,
     ) -> LLMResult:
         base = self.config.ollama_url.rstrip("/")
+        body_prompt = (
+            "\n".join(f"{m.get('role', 'user').title()}: {m.get('content', '')}" for m in messages)
+            if messages
+            else prompt
+        )
         try:
             resp = requests.post(
                 f"{base}/api/generate",
                 json={
                     "model": self.config.ollama_model,
-                    "prompt": f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt,
+                    "prompt": f"{system_prompt}\n\n{body_prompt}".strip() if system_prompt else body_prompt,
                     "stream": False,
                     "options": {"temperature": temperature},
                 },

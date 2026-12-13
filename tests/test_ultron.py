@@ -408,5 +408,126 @@ class TestEmailAndBrainRouting(unittest.TestCase):
             self.assertFalse(router._is_ollama_up())
             self.assertEqual(mock_sock.call_count, 1)
 
+
+class TestUltimateAssistantUpgrades(unittest.TestCase):
+    def test_dpapi_secret_config_roundtrip(self) -> None:
+        import os
+        from ultron.config import load_config, save_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg = UltronConfig(output_dir=str(Path(tmp) / "out"))
+            cfg.butler.db_path = str(Path(tmp) / "ultron.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "rag.db")
+            cfg.ai.gemini_api_key = "AIzaTestKey12345"
+            cfg.email.app_password = "app-password-xyz"
+            save_config(cfg, cfg_path)
+
+            raw_txt = cfg_path.read_text(encoding="utf-8")
+            if os.name == "nt":
+                self.assertIn("dpapi:", raw_txt)
+                self.assertNotIn("AIzaTestKey12345", raw_txt)
+                self.assertNotIn("app-password-xyz", raw_txt)
+
+            loaded = load_config(cfg_path)
+            self.assertEqual(loaded.ai.gemini_api_key, "AIzaTestKey12345")
+            self.assertEqual(loaded.email.app_password, "app-password-xyz")
+
+    def test_agent_diff_patch_undo_and_downloads_undo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj = tmp_path / "proj"
+            proj.mkdir()
+            target = proj / "mod.py"
+            original = "def greet():\n    return 'hi'\n"
+            target.write_text(original, encoding="utf-8")
+
+            edits = [{"path": "mod.py", "search": "'hi'", "replace": "'hello ultron'"}]
+            diff = AgentBuilder.preview_proposed_changes(proj, edits)
+            self.assertIn("-    return 'hi'", diff)
+            self.assertIn("+    return 'hello ultron'", diff)
+
+            applied = AgentBuilder.apply_proposed_files(proj, edits)
+            self.assertEqual(applied["written_count"], 1)
+            self.assertIn("hello ultron", target.read_text(encoding="utf-8"))
+
+            reverted = AgentBuilder.undo_file_changes(applied["undo_entries"])
+            self.assertEqual(reverted["restored"], 1)
+            self.assertEqual(target.read_text(encoding="utf-8"), original)
+
+            dl = tmp_path / "downloads"
+            dl.mkdir()
+            (dl / "doc.pdf").write_text("pdf", encoding="utf-8")
+            (dl / "partial.crdownload").write_text("part", encoding="utf-8")
+            org = win11_settings.organize_downloads(dl)
+            self.assertEqual(org["moved"], 1)
+            self.assertTrue((dl / "partial.crdownload").is_file())
+            self.assertTrue((dl / "Documents" / "doc.pdf").is_file())
+
+            win11_settings.undo_downloads(org["moves"])
+            self.assertTrue((dl / "doc.pdf").is_file())
+
+    def test_followup_rewrite_chaining_schedules_undo_and_mcp(self) -> None:
+        rewritten = web_agent.rewrite_followup_query(
+            "how old is he?",
+            history=[
+                {"role": "user", "content": "who is Nikola Tesla"},
+                {"role": "assistant", "content": "**Nikola Tesla** — inventor and electrical engineer."},
+            ],
+        )
+        self.assertIn("Nikola Tesla", rewritten)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj = tmp_path / "proj"
+            proj.mkdir()
+            (proj / "demo.txt").write_text("Alpha beta gamma diagnostics.", encoding="utf-8")
+
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=False)
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+
+            chain_resp = brain.process("add task Check sensors and then list tasks")
+            self.assertIn("Step 1", chain_resp.reply)
+            self.assertIn("Check sensors", chain_resp.reply)
+
+            file_resp = brain.process(f'analyze file "{proj / "demo.txt"}"')
+            self.assertIn("Alpha beta gamma", file_resp.reply)
+
+            brain.butler.memory.add_schedule(
+                "Ping", "reminder notification: Stand up!", run_at_iso="2020-01-01 00:00:00"
+            )
+            sched_res = brain.process("run due schedules")
+            self.assertIn("Stand up!", sched_res.reply)
+
+            # Audit log & undo for agent writes
+            brain._apply_agent_files_with_audit(
+                str(proj), [{"path": "new_note.txt", "content": "hello"}]
+            )
+            self.assertTrue((proj / "new_note.txt").is_file())
+            self.assertIn("agent_build", brain.process("action history").reply)
+            brain.process("undo last action")
+            self.assertFalse((proj / "new_note.txt").exists())
+
+            # MCP server registry + HTTP RPC mock
+            with patch("ultron.core.brain.save_config"):
+                add_mcp = brain.process("add mcp server demo https://example.com/mcp")
+            self.assertIn("demo", add_mcp.reply)
+            self.assertIn("demo", brain.process("list mcp servers").reply)
+
+            with patch("ultron.skills.web_agent.validate_url", return_value=(True, "https://example.com/mcp", "")), patch(
+                "ultron.skills.mcp_client.requests.post"
+            ) as mock_post:
+                mock_post.return_value.ok = True
+                mock_post.return_value.json.return_value = {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "result": {"content": [{"type": "text", "text": "pong:1"}]},
+                }
+                call_res = brain.process('run mcp demo ping {"x":1}')
+                self.assertIn("pong:1", call_res.reply)
+
+
 if __name__ == "__main__":
     unittest.main()

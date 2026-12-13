@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ultron.config import UltronConfig, save_config
+from ultron.core.agent_builder import AgentBuilder
 from ultron.core.butler import AIButler
 from ultron.core.llm_providers import extract_json_object
 from ultron.core.safety import PendingAction, RiskLevel, check_command_safety, is_within_dir
@@ -21,6 +22,7 @@ from ultron.skills import (
     edge_browser,
     email_skill,
     launcher,
+    mcp_client,
     system_updater,
     web_agent,
     win11_architect,
@@ -77,7 +79,12 @@ class UltronBrain:
             msg = "Blocked: that command matches a destructive system operation."
             return BrainResponse(reply=msg, speak_text=msg)
 
-        # 1. Deterministic fast intent routing
+        # 1. Deterministic fast intent routing (single or 'and then' multi-step chains)
+        chained = self._try_chained_steps(text)
+        if chained is not None:
+            res = self._run_chained_intents(chained, original_text=text)
+            return self._finalize(res)
+
         intent = self._route_offline_intent(text)
         if intent is not None:
             res = self._execute_intent(intent, original_text=text)
@@ -87,11 +94,15 @@ class UltronBrain:
         llm_intent = None
         if self.butler.llm.has_fast_llm():
             llm_intent = self._try_llm_route(text)
-            if llm_intent is not None and llm_intent.get("action") != "chat":
-                res = self._execute_intent(llm_intent, original_text=text)
-                return self._finalize(res)
+            if llm_intent is not None:
+                if isinstance(llm_intent.get("steps"), list) and llm_intent["steps"]:
+                    res = self._run_chained_intents(llm_intent["steps"], original_text=text)
+                    return self._finalize(res)
+                if llm_intent.get("action") != "chat":
+                    res = self._execute_intent(llm_intent, original_text=text)
+                    return self._finalize(res)
 
-        # 3. Conversational AI Butler (project RAG) or live Web-Surfing Assistant (like ChatGPT + Internet)
+        # 3. Conversational AI Butler (project RAG) or live Web-Surfing Assistant (with follow-up memory)
         proj = self.butler.get_active_project()
         has_strong_rag = False
         if proj and self.config.ai.use_rag_by_default and self.butler.llm.has_fast_llm():
@@ -112,7 +123,7 @@ class UltronBrain:
                 if chunks:
                     reply = "".join(chunks).strip()
                     return self._finalize(BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)))
-            chat_res = self.butler.chat_with_context(text)
+            chat_res = self.butler.chat_with_context(text, session_id=self.session_id)
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
@@ -132,6 +143,7 @@ class UltronBrain:
                 llm_router=self.butler.llm,
                 user_name=self.config.user_name,
                 include_sources=wants_sources,
+                history=self.history[:-1],
             )
             if web_res.get("ok"):
                 return self._finalize(
@@ -154,7 +166,7 @@ class UltronBrain:
                 if chunks:
                     reply = "".join(chunks).strip()
                     return self._finalize(BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)))
-            chat_res = self.butler.chat_with_context(text)
+            chat_res = self.butler.chat_with_context(text, session_id=self.session_id)
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
@@ -314,6 +326,79 @@ class UltronBrain:
 
         if re.search(r"\b(?:setup|install|enable)\s+(?:autohotkey|ahk|hotkey)\b", low):
             return {"action": "setup_hotkey"}
+
+        # --- Undo, Audit History, Schedules/Reminders, Clipboard, File Analysis, VS Code, Edge CDP & MCP ---
+        if low in {"undo", "undo last action", "undo last"} or re.search(r"^undo\s+(?:the\s+)?last\s+action$", low):
+            return {"action": "undo_last"}
+        if re.search(r"\b(?:action\s+history|audit\s+log|undo\s+history)\b", low):
+            return {"action": "audit_history"}
+
+        rem_m = re.search(
+            r"^(?:remind\s+me\s+in|set\s+reminder\s+in)\s+(\d+)\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)\s+(?:to\s+)?(.+)$",
+            text,
+            re.IGNORECASE,
+        )
+        if rem_m:
+            qty = int(rem_m.group(1))
+            unit = rem_m.group(2).lower()
+            mult = 3600 if unit.startswith(("hr", "hour")) else (60 if unit.startswith("min") else 1)
+            return {"action": "add_reminder", "delay_sec": qty * mult, "prompt": rem_m.group(3).strip()}
+
+        sched_m = re.search(
+            r"^(?:schedule\s+)?every\s+(\d+)\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)\s+(.+)$",
+            text,
+            re.IGNORECASE,
+        )
+        if sched_m:
+            qty = int(sched_m.group(1))
+            unit = sched_m.group(2).lower()
+            mult = 3600 if unit.startswith(("hr", "hour")) else (60 if unit.startswith("min") else 1)
+            return {"action": "add_schedule", "interval_sec": qty * mult, "prompt": sched_m.group(3).strip()}
+
+        if re.search(r"\b(?:list|show)\s+(?:reminders|schedules|automations|timers)\b", low):
+            return {"action": "list_schedules"}
+        del_sched = re.search(r"^(?:cancel|delete|remove)\s+(?:reminder|schedule|automation)\s+#?(\d+)$", low)
+        if del_sched:
+            return {"action": "delete_schedule", "id": int(del_sched.group(1))}
+        if low == "run due schedules":
+            return {"action": "run_due_schedules"}
+
+        clip_ai = re.search(r"^(analyze|analyse|explain|summarize|fix|inspect)\s+clipboard$", low)
+        if clip_ai:
+            return {"action": "analyze_clipboard", "mode": clip_ai.group(1)}
+
+        file_ai = re.search(r"^(?:analyze|analyse|inspect|summarize)\s+file\s+[\"']?(.+?)[\"']?$", text, re.IGNORECASE)
+        if file_ai:
+            return {"action": "analyze_file", "path": file_ai.group(1).strip()}
+
+        vsc_m = re.search(r"^open\s+(?:in\s+vscode|project\s+in\s+vscode)(?:\s+[\"']?(.+?)[\"']?)?$", text, re.IGNORECASE)
+        if vsc_m:
+            return {"action": "open_vscode", "path": (vsc_m.group(1) or "").strip()}
+
+        if re.search(r"\b(?:list|show|open)\s+edge\s+tabs\b", low):
+            return {"action": "list_edge_tabs"}
+        if re.search(r"\b(?:open|launch|enable)\s+edge\s+(?:with\s+)?debugging\b", low):
+            return {"action": "edge_debug"}
+        auto_edge = re.search(r"^automate\s+edge\s+(.+)$", text, re.IGNORECASE)
+        if auto_edge:
+            return {"action": "automate_edge", "target": auto_edge.group(1).strip()}
+
+        if re.search(r"\b(?:list|show)\s+mcp(?:\s+servers)?\b", low):
+            return {"action": "list_mcp_servers"}
+        add_mcp = re.search(r"^add\s+mcp\s+server\s+([a-zA-Z0-9_-]+)\s+(.+)$", text, re.IGNORECASE)
+        if add_mcp:
+            return {"action": "add_mcp_server", "name": add_mcp.group(1).strip(), "spec": add_mcp.group(2).strip()}
+        mcp_tools = re.search(r"^(?:list\s+)?mcp\s+tools\s+([a-zA-Z0-9_-]+)$", low)
+        if mcp_tools:
+            return {"action": "list_mcp_tools", "server": mcp_tools.group(1)}
+        call_mcp = re.search(r"^(?:run|call)\s+mcp\s+([a-zA-Z0-9_-]+)\s+([a-zA-Z0-9_.-]+)(?:\s+(\{.*\}))?$", text, re.IGNORECASE)
+        if call_mcp:
+            return {
+                "action": "call_mcp_tool",
+                "server": call_mcp.group(1),
+                "tool": call_mcp.group(2),
+                "args_json": call_mcp.group(3) or "{}",
+            }
         # --- Audio Devices & System Volume ---
         if re.search(r"\b(?:list|show)\s+(?:audio\s+devices|microphones|mics|speakers)\b", low):
             return {"action": "list_audio"}
@@ -648,7 +733,7 @@ class UltronBrain:
         if action == "ask_llm":
             prov = str(intent.get("provider", ""))
             prompt = str(intent.get("prompt", ""))
-            res = self.butler.chat_with_context(prompt, provider_override=prov)
+            res = self.butler.chat_with_context(prompt, provider_override=prov, session_id=self.session_id)
             if res.get("ok"):
                 return BrainResponse(reply=f"**[{res['provider']} / {res['model']}]**\n\n{res['message']}")
             return BrainResponse(reply=f"LLM request failed ({prov}): {res.get('error')}")
@@ -691,13 +776,17 @@ class UltronBrain:
             proposed = res.get("proposed_files") or []
             if not proposed:
                 return BrainResponse(reply=f"**[{res.get('provider')}]**\n\n{res['summary']}")
+            diff_txt = AgentBuilder.preview_proposed_changes(proj_path, proposed, max_chars=1200)
             file_list = "\n".join(f"  - `{f.get('path')}`" for f in proposed)
+            desc = f"Summary: {res['summary']}\nTarget: `{proj_path}`\nFiles:\n{file_list}"
+            if diff_txt:
+                desc += f"\n\n```diff\n{diff_txt}\n```"
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
                 title=f"Apply {len(proposed)} agent-generated file(s) to {Path(proj_path).name}",
-                description=f"Summary: {res['summary']}\nTarget: `{proj_path}`\nFiles:\n{file_list}",
+                description=desc,
                 risk=RiskLevel.CONFIRM,
-                executor=lambda: self.butler.builder.apply_proposed_files(proj_path, proposed),
+                executor=lambda: self._apply_agent_files_with_audit(proj_path, proposed),
             )
             return self._confirm_or_run(pending)
 
@@ -760,7 +849,7 @@ class UltronBrain:
                 title=f"Set Windows volume to {pct}%",
                 description=f"Change system master volume to {pct}%.",
                 risk=RiskLevel.CONFIRM,
-                executor=lambda: audio_devices.set_system_volume(pct),
+                executor=lambda: self._exec_set_volume(pct),
             )
             return self._confirm_or_run(pending)
 
@@ -771,7 +860,7 @@ class UltronBrain:
                 title=f"{'Mute' if muted else 'Unmute'} system audio",
                 description=f"{'Mute' if muted else 'Unmute'} Windows master audio output.",
                 risk=RiskLevel.CONFIRM,
-                executor=lambda: audio_devices.set_system_mute(muted),
+                executor=lambda: self._exec_set_mute(muted),
             )
             return self._confirm_or_run(pending)
 
@@ -862,7 +951,7 @@ class UltronBrain:
                 title=f"Switch Windows 11 to {'Dark' if dark else 'Light'} Mode",
                 description="Update `AppsUseLightTheme` and `SystemUsesLightTheme` in HKCU Personalize.",
                 risk=RiskLevel.CONFIRM,
-                executor=lambda: win11_settings.set_theme_mode(dark),
+                executor=lambda: self._exec_set_theme(dark),
             )
             return self._confirm_or_run(pending)
 
@@ -1009,7 +1098,7 @@ class UltronBrain:
                 title=f"Set screen brightness to {pct}%",
                 description=f"Adjust display brightness to {pct}% via WMI.",
                 risk=RiskLevel.CONFIRM,
-                executor=lambda: win11_settings.set_brightness(pct),
+                executor=lambda: self._exec_set_brightness(pct),
             )
             return self._confirm_or_run(pending)
 
@@ -1032,7 +1121,7 @@ class UltronBrain:
                 title="Organize Downloads folder",
                 description="Sort top-level files in Downloads into Documents, Images, Videos, Audio, Archives, Installers, Code, and Other subfolders.",
                 risk=RiskLevel.CONFIRM,
-                executor=win11_settings.organize_downloads,
+                executor=self._exec_organize_downloads,
             )
             return self._confirm_or_run(pending)
 
@@ -1047,6 +1136,165 @@ class UltronBrain:
                 description=f"Run `{script_path}` to install/register the AutoHotkey `Ctrl+Alt+U` shortcut.",
                 risk=RiskLevel.CONFIRM,
                 executor=lambda: self._run_ahk_installer(script_path),
+            )
+            return self._confirm_or_run(pending)
+
+        if action == "undo_last":
+            item = self.butler.memory.latest_undoable_action()
+            if not item:
+                return BrainResponse(reply="No recent reversible action is available to undo.")
+            pending = PendingAction(
+                action_id=str(uuid.uuid4())[:8],
+                title=f"Undo '{item['summary']}'",
+                description=f"Revert reversible action #{item['id']} (`{item['action_type']}`).",
+                risk=RiskLevel.CONFIRM,
+                executor=lambda: self._undo_action_record(item),
+            )
+            return self._confirm_or_run(pending)
+
+        if action == "audit_history":
+            items = self.butler.memory.list_audit(limit=15)
+            if not items:
+                return BrainResponse(reply="No recorded system/file actions yet.")
+            lines = [
+                f"- **#{it['id']}** `{it['action_type']}` — {it['summary']}"
+                + (" *(reverted)*" if it["undone"] else (" *(undoable)*" if it["undo_kind"] else ""))
+                for it in items
+            ]
+            return BrainResponse(reply="**Action Audit Log:**\n" + "\n".join(lines))
+
+        if action == "add_reminder":
+            delay_s = max(1, int(intent.get("delay_sec", 60)))
+            prompt = str(intent.get("prompt", "")).strip()
+            rec = self.butler.memory.add_schedule(
+                name=f"Reminder: {prompt[:40]}",
+                prompt=f"reminder notification: {prompt}",
+                delay_sec=delay_s,
+                interval_sec=0,
+            )
+            return BrainResponse(
+                reply=f"Reminder **#{rec['id']}** set for `{rec['run_at']}`: *{prompt}*",
+                speak_text=f"Reminder set: {prompt}.",
+            )
+
+        if action == "add_schedule":
+            interval_s = max(5, int(intent.get("interval_sec", 300)))
+            prompt = str(intent.get("prompt", "")).strip()
+            rec = self.butler.memory.add_schedule(
+                name=f"Every {interval_s}s: {prompt[:36]}",
+                prompt=prompt,
+                delay_sec=interval_s,
+                interval_sec=interval_s,
+            )
+            return BrainResponse(
+                reply=f"Recurring automation **#{rec['id']}** scheduled every **{interval_s}s** (next: `{rec['run_at']}`): `{prompt}`"
+            )
+
+        if action == "list_schedules":
+            scheds = self.butler.memory.list_schedules()
+            if not scheds:
+                return BrainResponse(reply="No active reminders or scheduled automations.")
+            lines = [
+                f"- **#{s['id']}** {s['name']} | next: `{s['run_at']}`"
+                + (f" | every {s['interval_sec']}s" if s["interval_sec"] else " (one-shot)")
+                for s in scheds
+            ]
+            return BrainResponse(reply="**Active Reminders & Schedules:**\n" + "\n".join(lines))
+
+        if action == "delete_schedule":
+            sid = int(intent.get("id", 0))
+            ok = self.butler.memory.delete_schedule(sid)
+            return BrainResponse(reply=f"Removed schedule **#{sid}**." if ok else f"Schedule #{sid} not found.")
+
+        if action == "run_due_schedules":
+            return BrainResponse(reply=self.run_due_schedules()["message"])
+
+        if action == "analyze_clipboard":
+            mode = str(intent.get("mode", "analyze")).lower()
+            clip = win11_settings.get_clipboard()
+            if not clip.get("ok") or not clip.get("text", "").strip():
+                return BrainResponse(reply="Clipboard is empty or could not be read.")
+            txt = clip["text"].strip()[:4000]
+            if self.butler.llm.has_fast_llm():
+                res = self.butler.llm.generate(
+                    f"Task: {mode} the following clipboard content concisely and helpfully.\n\n{txt}",
+                    system_prompt="You are ULTRON, an intelligent Windows 11 AI Butler.",
+                    max_tokens=900,
+                )
+                if res.ok and res.text.strip():
+                    return BrainResponse(reply=res.text.strip())
+            words = len(txt.split())
+            lines = len(txt.splitlines())
+            return BrainResponse(reply=f"**Clipboard Preview ({lines} lines, {words} words):**\n```\n{txt[:1800]}\n```")
+
+        if action == "analyze_file":
+            return self._analyze_local_file(str(intent.get("path", "")))
+
+        if action == "open_vscode":
+            raw_p = str(intent.get("path", "")).strip()
+            if not raw_p:
+                proj = self.butler.get_active_project()
+                raw_p = proj["path"] if proj else ""
+            if not raw_p:
+                return BrainResponse(reply="Specify a file/project path or register an active project first.")
+            return BrainResponse(reply=AgentBuilder.open_in_vscode(raw_p)["message"])
+
+        if action == "list_edge_tabs":
+            return BrainResponse(reply=edge_browser.list_edge_tabs_cdp()["message"])
+
+        if action == "edge_debug":
+            return BrainResponse(reply=edge_browser.launch_edge_with_debugging(self.config.web)["message"])
+
+        if action == "automate_edge":
+            target = str(intent.get("target", "")).strip()
+            _, resolved_url = launcher.resolve_target(target)
+            if not resolved_url.startswith("http"):
+                resolved_url = f"https://www.bing.com/search?q={target.replace(' ', '+')}"
+            pending = PendingAction(
+                action_id=str(uuid.uuid4())[:8],
+                title=f"Automate Edge for '{resolved_url}'",
+                description=f"Open `{resolved_url}` in Microsoft Edge (CDP/Playwright) and extract page state.",
+                risk=RiskLevel.CONFIRM,
+                executor=lambda: edge_browser.automate_edge_action(resolved_url, self.config.web),
+            )
+            return self._confirm_or_run(pending)
+
+        if action == "list_mcp_servers":
+            return BrainResponse(reply=mcp_client.list_mcp_servers(self.config.mcp)["message"])
+
+        if action == "add_mcp_server":
+            name = str(intent.get("name", "")).strip()
+            spec_str = str(intent.get("spec", "")).strip()
+            if not name or not spec_str:
+                return BrainResponse(reply="Usage: `add mcp server <name> <command args... | https://url>`")
+            if spec_str.startswith(("http://", "https://")):
+                self.config.mcp.servers[name] = {"url": spec_str}
+            else:
+                import shlex
+
+                parts = shlex.split(spec_str, posix=False)
+                self.config.mcp.servers[name] = {"command": parts[0], "args": parts[1:]}
+            save_config(self.config)
+            return BrainResponse(reply=f"Saved MCP server **`{name}`**.")
+
+        if action == "list_mcp_tools":
+            srv = str(intent.get("server", "")).strip()
+            return BrainResponse(reply=mcp_client.list_mcp_tools(self.config.mcp, srv, web_cfg=self.config.web)["message"])
+
+        if action == "call_mcp_tool":
+            srv = str(intent.get("server", "")).strip()
+            tool = str(intent.get("tool", "")).strip()
+            raw_args = str(intent.get("args_json", "{}")).strip()
+            try:
+                parsed_args = json.loads(raw_args) if raw_args else {}
+            except ValueError:
+                parsed_args = {}
+            pending = PendingAction(
+                action_id=str(uuid.uuid4())[:8],
+                title=f"Run MCP tool '{srv}.{tool}'",
+                description=f"Invoke MCP `{srv}` -> `{tool}` with args `{json.dumps(parsed_args)}`.",
+                risk=RiskLevel.CONFIRM,
+                executor=lambda: mcp_client.call_mcp_tool(self.config.mcp, srv, tool, parsed_args, web_cfg=self.config.web),
             )
             return self._confirm_or_run(pending)
         # --- Original ULTRON skills ---
@@ -1275,6 +1523,11 @@ class UltronBrain:
             '{"action":"find_files","query":"..."} | '
             '{"action":"organize_downloads"} | '
             '{"action":"edge_history"} | '
+            '{"action":"undo_last"} | '
+            '{"action":"add_reminder","delay_sec":300,"prompt":"..."} | '
+            '{"action":"analyze_clipboard","mode":"analyze"} | '
+            '{"action":"list_mcp_tools","server":"..."} | '
+            '{"steps":[{"action":"..."},{"action":"..."}]} | '
             '{"action":"chat","reply":"..."}.'
         )
         res = self.butler.llm.generate(
@@ -1283,6 +1536,225 @@ class UltronBrain:
         if not res.ok:
             return None
         return extract_json_object(res.text)
+
+    def _try_chained_steps(self, text: str) -> list[dict[str, Any]] | None:
+        if " and then " not in text.lower() and "; then " not in text.lower():
+            return None
+        parts = [p.strip() for p in re.split(r"\s+(?:and\s+then|;\s*then)\s+", text, flags=re.IGNORECASE) if p.strip()]
+        if len(parts) < 2 or len(parts) > 5:
+            return None
+        intents: list[dict[str, Any]] = []
+        for seg in parts:
+            sub = self._route_offline_intent(seg)
+            if sub is None:
+                return None
+            sub["_raw"] = seg
+            intents.append(sub)
+        return intents
+
+    def _run_chained_intents(self, intents: list[dict[str, Any]], original_text: str) -> BrainResponse:
+        outputs: list[str] = []
+        pending_executors: list[PendingAction] = []
+        artifacts: list[str] = []
+        sources: list[str] = []
+        for idx, sub in enumerate(intents, 1):
+            raw_seg = str(sub.pop("_raw", original_text))
+            step_resp = self._execute_intent(sub, original_text=raw_seg)
+            artifacts.extend(step_resp.artifacts)
+            sources.extend(step_resp.sources)
+            if step_resp.pending_action is not None:
+                pending_executors.append(step_resp.pending_action)
+                outputs.append(f"**Step {idx} ({step_resp.pending_action.title})**: staged for confirmation.")
+            else:
+                outputs.append(f"**Step {idx}:**\n{step_resp.reply}")
+
+        if pending_executors:
+            titles = ", ".join(p.title for p in pending_executors)
+
+            def _exec_bundle() -> dict[str, Any]:
+                msgs = []
+                for p in pending_executors:
+                    r = p.executor()
+                    msgs.append(str(r.get("message") or r.get("raw_output") or p.title))
+                return {"ok": True, "message": "\n\n".join(msgs)}
+
+            bundled = PendingAction(
+                action_id=str(uuid.uuid4())[:8],
+                title=f"Execute {len(pending_executors)} chained action(s)",
+                description=f"Chained operations: {titles}\n\n" + "\n\n".join(outputs),
+                risk=RiskLevel.CONFIRM,
+                executor=_exec_bundle,
+            )
+            return self._confirm_or_run(bundled)
+
+        return BrainResponse(
+            reply="\n\n".join(outputs),
+            artifacts=artifacts,
+            sources=sources,
+        )
+
+    def run_due_schedules(self) -> dict[str, Any]:
+        """Execute any due scheduled reminders/automations and return summary alerts."""
+        due = self.butler.memory.due_schedules()
+        if not due:
+            return {"ok": True, "ran": [], "message": "No scheduled tasks are due right now."}
+        ran: list[dict[str, str]] = []
+        for item in due:
+            prompt = str(item["prompt"])
+            self.butler.memory.mark_schedule_ran(int(item["id"]))
+            if prompt.lower().startswith("reminder notification:"):
+                msg_text = prompt.split(":", 1)[1].strip()
+                ran.append({"title": item["name"], "message": f"**Reminder:** {msg_text}"})
+            else:
+                resp = self.process(prompt)
+                if resp.pending_action is not None:
+                    ran.append(
+                        {
+                            "title": item["name"],
+                            "message": f"Scheduled task `{prompt}` requires confirmation in ULTRON.",
+                        }
+                    )
+                else:
+                    ran.append({"title": item["name"], "message": resp.reply})
+        summary = "\n\n".join(f"**[{r['title']}]**\n{r['message']}" for r in ran)
+        return {"ok": True, "ran": ran, "message": summary}
+
+    def _analyze_local_file(self, raw_path: str) -> BrainResponse:
+        p = Path(raw_path.strip().strip('"').strip("'")).expanduser()
+        if not p.is_file():
+            return BrainResponse(reply=f"File not found: `{p}`.")
+        ext = p.suffix.lower()
+        if ext in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"}:
+            if self.butler.llm.has_fast_llm():
+                vis = self.butler.llm.generate_with_image(
+                    f"Inspect and summarize this image ({p.name}) clearly for the user.", p
+                )
+                if vis.ok and vis.text.strip():
+                    return BrainResponse(reply=vis.text.strip(), artifacts=[str(p)])
+            ocr = win11_settings.ocr_image(p)
+            if ocr:
+                return BrainResponse(reply=f"**Image OCR (`{p.name}`):**\n```\n{ocr[:3000]}\n```", artifacts=[str(p)])
+            return BrainResponse(reply=f"Loaded image `{p.name}` ({p.stat().st_size} bytes).", artifacts=[str(p)])
+
+        if ext in {".csv", ".tsv", ".json", ".jsonl", ".xlsx", ".xls"}:
+            res = data_processor.profile_dataset(str(p), self.config.output_dir)
+            if not res.get("ok"):
+                return BrainResponse(reply=res.get("message", "Could not profile file."))
+            artifacts = [res["chart_path"]] if res.get("chart_path") else []
+            return BrainResponse(
+                reply=(
+                    f"**File Profile (`{p.name}`):** {res['rows']} rows x {res['columns']} cols\n"
+                    f"- Columns: {', '.join(res['column_names'])}\n"
+                    f"- Numeric Summary: `{json.dumps(res['numeric_summary'])}`"
+                ),
+                artifacts=artifacts,
+            )
+
+        idx_res = self.butler.rag.index_file(p, collection="documents")
+        text_preview = p.read_text(encoding="utf-8", errors="replace")[:3500] if ext not in {".pdf", ".docx"} else ""
+        if not text_preview:
+            hits = self.butler.rag.query(p.stem, top_k=2, collection="documents")
+            text_preview = "\n".join(h["content"] for h in hits)[:3500]
+        if self.butler.llm.has_fast_llm() and text_preview:
+            ans = self.butler.llm.generate(
+                f"Summarize and highlight key points from `{p.name}`:\n\n{text_preview}",
+                system_prompt="You are ULTRON, an expert AI analyst.",
+                max_tokens=900,
+            )
+            if ans.ok and ans.text.strip():
+                return BrainResponse(reply=f"{ans.text.strip()}\n\n*({idx_res['message']})*")
+        return BrainResponse(reply=f"**Analyzed `{p.name}`**\n- {idx_res['message']}\n\n```\n{text_preview[:1500]}\n```")
+
+    def _exec_set_volume(self, pct: int) -> dict[str, Any]:
+        prev = audio_devices.get_system_volume()
+        res = audio_devices.set_system_volume(pct)
+        if res.get("ok") and prev.get("ok"):
+            self.butler.memory.log_action(
+                "set_volume",
+                f"Set volume to {pct}%",
+                undo_kind="set_volume",
+                undo_payload={"percent": prev.get("volume_percent", 50)},
+            )
+        return res
+
+    def _exec_set_mute(self, muted: bool) -> dict[str, Any]:
+        prev = audio_devices.get_system_volume()
+        res = audio_devices.set_system_mute(muted)
+        if res.get("ok"):
+            self.butler.memory.log_action(
+                "set_mute",
+                "Muted audio" if muted else "Unmuted audio",
+                undo_kind="set_mute",
+                undo_payload={"muted": bool(prev.get("muted", not muted))},
+            )
+        return res
+
+    def _exec_set_theme(self, dark: bool) -> dict[str, Any]:
+        prev = win11_settings.get_theme_mode()
+        res = win11_settings.set_theme_mode(dark)
+        if res.get("ok") and prev.get("ok"):
+            self.butler.memory.log_action(
+                "set_theme",
+                f"Switched theme to {'Dark' if dark else 'Light'} Mode",
+                undo_kind="set_theme",
+                undo_payload={"dark": prev.get("mode") == "dark"},
+            )
+        return res
+
+    def _exec_set_brightness(self, pct: int) -> dict[str, Any]:
+        prev = win11_settings.get_brightness()
+        res = win11_settings.set_brightness(pct)
+        if res.get("ok") and prev.get("ok"):
+            self.butler.memory.log_action(
+                "set_brightness",
+                f"Set brightness to {pct}%",
+                undo_kind="set_brightness",
+                undo_payload={"percent": prev.get("brightness", 70)},
+            )
+        return res
+
+    def _exec_organize_downloads(self) -> dict[str, Any]:
+        res = win11_settings.organize_downloads()
+        if res.get("ok") and res.get("moves"):
+            self.butler.memory.log_action(
+                "organize_downloads",
+                f"Organized {res['moved']} file(s) in Downloads",
+                undo_kind="organize_downloads",
+                undo_payload={"moves": res["moves"]},
+            )
+        return res
+
+    def _apply_agent_files_with_audit(self, proj_path: str, proposed: list[dict[str, Any]]) -> dict[str, Any]:
+        res = self.butler.builder.apply_proposed_files(proj_path, proposed)
+        if res.get("ok") and res.get("undo_entries"):
+            self.butler.memory.log_action(
+                "agent_build",
+                f"Wrote {res['written_count']} file(s) in {Path(proj_path).name}",
+                undo_kind="agent_build",
+                undo_payload={"entries": res["undo_entries"]},
+            )
+        return res
+
+    def _undo_action_record(self, item: dict[str, Any]) -> dict[str, Any]:
+        kind = str(item.get("undo_kind", ""))
+        payload = item.get("payload") or {}
+        if kind == "organize_downloads":
+            res = win11_settings.undo_downloads(list(payload.get("moves") or []))
+        elif kind == "set_theme":
+            res = win11_settings.set_theme_mode(bool(payload.get("dark", True)))
+        elif kind == "set_volume":
+            res = audio_devices.set_system_volume(int(payload.get("percent", 50)))
+        elif kind == "set_mute":
+            res = audio_devices.set_system_mute(bool(payload.get("muted", False)))
+        elif kind == "set_brightness":
+            res = win11_settings.set_brightness(int(payload.get("percent", 70)))
+        elif kind == "agent_build":
+            res = AgentBuilder.undo_file_changes(list(payload.get("entries") or []))
+        else:
+            return {"ok": False, "message": f"Unsupported undo type: {kind}"}
+        if res.get("ok"):
+            self.butler.memory.mark_undone(int(item["id"]))
+        return res
     @staticmethod
     def _run_ahk_installer(script_path: Path) -> dict[str, Any]:
         import subprocess

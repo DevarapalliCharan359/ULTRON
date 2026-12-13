@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -70,6 +71,51 @@ class ButlerMemory:
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
                     created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS schedules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    run_at TEXT NOT NULL,
+                    interval_sec INTEGER DEFAULT 0,
+                    enabled INTEGER DEFAULT 1,
+                    last_run_at TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS action_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    action_type TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    undo_kind TEXT DEFAULT '',
+                    undo_payload TEXT DEFAULT '{}',
+                    undone INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS subconscious_memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL,
+                    topic TEXT NOT NULL,
+                    fact TEXT NOT NULL,
+                    confidence REAL DEFAULT 0.85,
+                    hits INTEGER DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS subconscious_feed (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS goal_runs (
+                    id TEXT PRIMARY KEY,
+                    goal TEXT NOT NULL,
+                    status TEXT DEFAULT 'running',
+                    plan_json TEXT DEFAULT '[]',
+                    steps_json TEXT DEFAULT '[]',
+                    final_reply TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
                 );
                 """
             )
@@ -236,3 +282,248 @@ class ButlerMemory:
                 (sid, limit),
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
+
+    # --- Schedules & Reminders ---
+    def add_schedule(
+        self,
+        name: str,
+        prompt: str,
+        delay_sec: int = 0,
+        interval_sec: int = 0,
+        run_at_iso: str = "",
+    ) -> dict[str, Any]:
+        now_dt = datetime.now(timezone.utc)
+        if run_at_iso.strip():
+            due_dt = datetime.fromisoformat(run_at_iso.strip())
+            if due_dt.tzinfo is None:
+                due_dt = due_dt.replace(tzinfo=timezone.utc)
+        else:
+            offset = max(1, delay_sec if delay_sec > 0 else interval_sec)
+            due_dt = now_dt + timedelta(seconds=offset)
+        due_str = due_dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        now_str = _utc_now()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO schedules (name, prompt, run_at, interval_sec, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+                (name.strip()[:80] or "Reminder", prompt.strip(), due_str, max(0, int(interval_sec)), now_str),
+            )
+            row = conn.execute("SELECT * FROM schedules WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row) if row else {}
+
+    def list_schedules(self, include_disabled: bool = False) -> list[dict[str, Any]]:
+        q = "SELECT * FROM schedules" if include_disabled else "SELECT * FROM schedules WHERE enabled = 1"
+        q += " ORDER BY id DESC LIMIT 40"
+        with self._connect() as conn:
+            return [dict(r) for r in conn.execute(q).fetchall()]
+
+    def due_schedules(self) -> list[dict[str, Any]]:
+        now_str = _utc_now()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM schedules WHERE enabled = 1 AND run_at <= ? ORDER BY id ASC",
+                (now_str,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def mark_schedule_ran(self, schedule_id: int) -> None:
+        now_dt = datetime.now(timezone.utc)
+        now_str = _utc_now()
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM schedules WHERE id = ?", (int(schedule_id),)).fetchone()
+            if not row:
+                return
+            interval = int(row["interval_sec"] or 0)
+            if interval > 0:
+                next_dt = (now_dt + timedelta(seconds=interval)).strftime("%Y-%m-%d %H:%M:%S UTC")
+                conn.execute(
+                    "UPDATE schedules SET run_at = ?, last_run_at = ? WHERE id = ?",
+                    (next_dt, now_str, int(schedule_id)),
+                )
+            else:
+                conn.execute(
+                    "UPDATE schedules SET enabled = 0, last_run_at = ? WHERE id = ?",
+                    (now_str, int(schedule_id)),
+                )
+
+    def delete_schedule(self, schedule_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM schedules WHERE id = ?", (int(schedule_id),))
+            return cur.rowcount > 0
+
+    # --- Action Audit & Undo History ---
+    def log_action(
+        self,
+        action_type: str,
+        summary: str,
+        undo_kind: str = "",
+        undo_payload: dict[str, Any] | list[Any] | None = None,
+    ) -> dict[str, Any]:
+        payload_str = json.dumps(undo_payload if undo_payload is not None else {})
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO action_audit (action_type, summary, undo_kind, undo_payload, undone, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+                (action_type, summary.strip()[:240], undo_kind.strip(), payload_str, _utc_now()),
+            )
+            row = conn.execute("SELECT * FROM action_audit WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row) if row else {}
+
+    def list_audit(self, limit: int = 15) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute("SELECT * FROM action_audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            ]
+
+    def latest_undoable_action(self) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM action_audit WHERE undone = 0 AND undo_kind != '' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if not row:
+                return None
+            item = dict(row)
+            try:
+                item["payload"] = json.loads(item.get("undo_payload") or "{}")
+            except ValueError:
+                item["payload"] = {}
+            return item
+
+    def mark_undone(self, action_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE action_audit SET undone = 1 WHERE id = ?", (int(action_id),))
+
+    # --- Subconscious Memory, Cognitive Feed & Autonomous Goal Runs ---
+    def upsert_subconscious_memory(
+        self, kind: str, topic: str, fact: str, confidence: float = 0.85
+    ) -> dict[str, Any]:
+        clean_topic = topic.strip()[:80] or "general"
+        clean_fact = fact.strip()[:500]
+        now = _utc_now()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM subconscious_memories WHERE lower(topic) = lower(?) AND lower(fact) = lower(?) LIMIT 1",
+                (clean_topic, clean_fact),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    "UPDATE subconscious_memories SET hits = hits + 1, confidence = ?, updated_at = ? WHERE id = ?",
+                    (min(1.0, max(float(existing["confidence"]), float(confidence))), now, existing["id"]),
+                )
+                row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (existing["id"],)).fetchone()
+                return dict(row) if row else {}
+            cur = conn.execute(
+                """
+                INSERT INTO subconscious_memories (kind, topic, fact, confidence, hits, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?)
+                """,
+                (kind.strip() or "fact", clean_topic, clean_fact, float(confidence), now, now),
+            )
+            row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row) if row else {}
+
+    def recall_subconscious(self, query: str = "", limit: int = 8) -> list[dict[str, Any]]:
+        tokens = [t.lower() for t in query.split() if len(t) >= 3][:8]
+        with self._connect() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM subconscious_memories ORDER BY hits DESC, updated_at DESC LIMIT 80"
+                ).fetchall()
+            ]
+        if not tokens:
+            return rows[:limit]
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for r in rows:
+            hay = f"{r['topic']} {r['fact']} {r['kind']}".lower()
+            overlap = sum(1 for t in tokens if t in hay)
+            score = overlap * 2.0 + float(r.get("confidence", 0.5)) + min(3.0, 0.2 * int(r.get("hits", 1)))
+            scored.append((score, r))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [r for s, r in scored[:limit] if s > 0.5]
+
+    def list_subconscious(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM subconscious_memories ORDER BY updated_at DESC, id DESC LIMIT ?", (limit,)
+                ).fetchall()
+            ]
+
+    def forget_subconscious(self, mem_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM subconscious_memories WHERE id = ?", (int(mem_id),))
+            return cur.rowcount > 0
+
+    def log_subconscious_event(self, category: str, message: str) -> None:
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO subconscious_feed (category, message, created_at) VALUES (?, ?, ?)",
+                (category.upper()[:24] or "INSIGHT", message.strip()[:600], now),
+            )
+            conn.execute(
+                "DELETE FROM subconscious_feed WHERE id NOT IN (SELECT id FROM subconscious_feed ORDER BY id DESC LIMIT 120)"
+            )
+
+    def list_subconscious_feed(self, limit: int = 25) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM subconscious_feed ORDER BY id DESC LIMIT ?", (limit,)
+                ).fetchall()
+            ]
+
+    def create_goal_run(self, run_id: str, goal: str, plan: list[str] | None = None) -> dict[str, Any]:
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO goal_runs (id, goal, status, plan_json, steps_json, final_reply, created_at, updated_at)
+                VALUES (?, ?, 'running', ?, '[]', '', ?, ?)
+                """,
+                (run_id, goal.strip()[:600], json.dumps(plan or []), now, now),
+            )
+            row = conn.execute("SELECT * FROM goal_runs WHERE id = ?", (run_id,)).fetchone()
+            return dict(row) if row else {}
+
+    def update_goal_run(
+        self,
+        run_id: str,
+        status: str | None = None,
+        plan: list[str] | None = None,
+        steps: list[dict[str, Any]] | None = None,
+        final_reply: str | None = None,
+    ) -> None:
+        fields = ["updated_at = ?"]
+        vals: list[Any] = [_utc_now()]
+        if status is not None:
+            fields.append("status = ?")
+            vals.append(status)
+        if plan is not None:
+            fields.append("plan_json = ?")
+            vals.append(json.dumps(plan))
+        if steps is not None:
+            fields.append("steps_json = ?")
+            vals.append(json.dumps(steps))
+        if final_reply is not None:
+            fields.append("final_reply = ?")
+            vals.append(final_reply[:8000])
+        vals.append(run_id)
+        with self._connect() as conn:
+            conn.execute(f"UPDATE goal_runs SET {', '.join(fields)} WHERE id = ?", vals)
+
+    def list_goal_runs(self, limit: int = 15) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM goal_runs ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["plan"] = json.loads(d.get("plan_json") or "[]")
+                    d["steps"] = json.loads(d.get("steps_json") or "[]")
+                except ValueError:
+                    d["plan"], d["steps"] = [], []
+                out.append(d)
+            return out

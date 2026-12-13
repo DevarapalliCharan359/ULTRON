@@ -717,19 +717,97 @@ def _clean_snippet_prose(snippet: str) -> str:
     return s.strip()
 
 
+def _extract_subject_from_history(history: list[dict[str, str]]) -> str:
+    """Extract the most recent main topic/entity from recent conversation turns."""
+    for msg in reversed(history[-6:]):
+        content = str(msg.get("content", "")).strip()
+        if not content:
+            continue
+        if msg.get("role") == "assistant":
+            m_bold = re.match(r"^\*\*([^\*\n]{2,70})\*\*", content)
+            if m_bold:
+                cand = m_bold.group(1).strip()
+                if not any(
+                    bad in cand.lower()
+                    for bad in ("ultron", "systems online", "butler briefing", "confirmation required", "key highlights")
+                ):
+                    return cand
+        else:
+            extracted = _extract_topic_from_question(content)
+            if extracted and len(extracted.split()) <= 8 and extracted.lower() != content.lower():
+                return extracted
+    return ""
+
+
+def rewrite_followup_query(
+    question: str, history: list[dict[str, str]] | None = None, llm_router: Any = None
+) -> str:
+    """Resolve conversational follow-up pronouns/references against recent dialogue."""
+    if not history:
+        return question
+    clean_q = question.strip()
+    has_pronoun = bool(
+        re.search(
+            r"\b(?:he|him|his|she|her|hers|they|them|their|it|its|that|this|there)\b",
+            clean_q,
+            re.IGNORECASE,
+        )
+    )
+    is_short_followup = len(clean_q.split()) <= 7 and bool(
+        re.match(
+            r"^(?:and\s+|what\s+about|how\s+(?:old|tall|big|much|many|long)|when\s+(?:did|was|were)|where\s+(?:is|was|did)|why\s+(?:did|is|was)|who\s+(?:made|created|directed|owns)|tell\s+me\s+more|more\s+about|compare\s+(?:that|it|with))",
+            clean_q,
+            re.IGNORECASE,
+        )
+    )
+    if not (has_pronoun or is_short_followup):
+        return question
+
+    if llm_router is not None and hasattr(llm_router, "has_fast_llm") and llm_router.has_fast_llm():
+        recent_txt = "\n".join(
+            f"{m.get('role', 'user')}: {str(m.get('content', ''))[:260]}" for m in history[-4:]
+        )
+        res = llm_router.generate(
+            f"Conversation so far:\n{recent_txt}\n\nFollow-up question: {clean_q}\n"
+            "Rewrite the follow-up question into a standalone search query (one short line, no quotes).",
+            system_prompt="You rewrite conversational follow-up queries cleanly with resolved entities.",
+            temperature=0.0,
+            max_tokens=60,
+        )
+        if res.ok and res.text.strip():
+            return res.text.strip().splitlines()[0].strip('"\' ')
+
+    subject = _extract_subject_from_history(history)
+    if not subject:
+        return question
+    if has_pronoun:
+        rewritten = re.sub(
+            r"\b(?:he|him|his|she|her|hers|it|its|they|them|their)\b",
+            subject,
+            clean_q,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+        if rewritten.lower() != clean_q.lower():
+            return rewritten
+    return f"{clean_q} {subject}".strip()
+
+
 def answer_with_web_surf(
     question: str,
     cfg: WebConfig,
     llm_router: Any = None,
     user_name: str = "Sir",
     include_sources: bool = False,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Surf the internet in parallel and return a polished, fast answer without exposing raw sources unless asked."""
     if not cfg.enabled:
         return {"ok": False, "message": "Internet access is disabled in ULTRON Settings."}
 
-    topic_query = _extract_topic_from_question(question)
-    search_query = topic_query if topic_query.lower() != question.strip().lower() else question
+    resolved_question = rewrite_followup_query(question, history=history, llm_router=llm_router)
+    topic_query = _extract_topic_from_question(resolved_question)
+    search_query = topic_query if topic_query.lower() != resolved_question.strip().lower() else resolved_question
 
     # Fetch Wikipedia and fast HTTP search concurrently (no slow Edge browser launch unless needed)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
