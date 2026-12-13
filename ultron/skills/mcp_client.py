@@ -55,16 +55,22 @@ def _rpc_stdio(
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"error": {"message": f"Failed to run MCP stdio server `{command}`: {exc}"}}
+    init_err: dict[str, Any] | None = None
     for line in reversed(proc.stdout.splitlines()):
         line = line.strip()
         if not line:
             continue
         try:
             obj = json.loads(line)
-            if isinstance(obj, dict) and obj.get("id") == 2:
-                return obj
+            if isinstance(obj, dict):
+                if obj.get("id") == 2:
+                    return obj
+                if obj.get("id") == 1 and "error" in obj and init_err is None:
+                    init_err = obj
         except ValueError:
             continue
+    if init_err is not None:
+        return init_err
     err_txt = (proc.stderr or proc.stdout or "No JSON-RPC response").strip()
     return {"error": {"message": err_txt[:400]}}
 
@@ -151,7 +157,8 @@ def list_mcp_tools(mcp_cfg: MCPConfig, server_name: str, web_cfg: WebConfig | No
     if "error" in res:
         msg = res["error"].get("message", str(res["error"]))
         return {"ok": False, "tools": [], "message": f"MCP `{server_name}` tools/list failed: {msg}"}
-    tools = res.get("result", {}).get("tools", [])
+    result = res.get("result") or {}
+    tools = result.get("tools", []) if isinstance(result, dict) else []
     if not tools:
         return {"ok": True, "tools": [], "message": f"MCP server `{server_name}` exposed no tools."}
     lines = [f"- **{t.get('name')}**: {t.get('description', '')[:120]}" for t in tools[:30]]
@@ -176,8 +183,8 @@ def call_mcp_tool(
     if "error" in res:
         msg = res["error"].get("message", str(res["error"]))
         return {"ok": False, "message": f"MCP tool `{server_name}.{tool_name}` failed: {msg}"}
-    result = res.get("result", {})
-    blocks = result.get("content", [])
+    result = res.get("result") or {}
+    blocks = (result.get("content", []) if isinstance(result, dict) else []) or []
     texts = [
         str(b.get("text", ""))
         for b in blocks

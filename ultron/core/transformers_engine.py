@@ -95,13 +95,17 @@ class TransformersEngine:
         """Summarize text locally using HuggingFace Transformers."""
         if not is_transformers_available():
             raise RuntimeError("HuggingFace `transformers` is not installed.")
+        trimmed = text.strip()[:3500]
+        if not trimmed:
+            return ""
         from transformers import pipeline  # type: ignore
 
         if self._sum_pipe is None:
             self._sum_pipe = pipeline("summarization")
-        trimmed = text[:3500]
+        word_count = len(trimmed.split())
+        dyn_min = min(30, max(5, word_count // 3))
         res = self._sum_pipe(
-            trimmed, max_length=max_length, min_length=30, do_sample=False
+            trimmed, max_length=max(dyn_min + 5, max_length), min_length=dyn_min, do_sample=False
         )
         if res and isinstance(res, list):
             return str(res[0].get("summary_text", "")).strip()
@@ -111,6 +115,8 @@ class TransformersEngine:
         """Compute normalized mean-pooled embeddings using PyTorch + Transformers."""
         if not is_transformers_available():
             raise RuntimeError("HuggingFace `transformers` + `torch` are required for dense local embeddings.")
+        if not texts:
+            return []
         import torch  # type: ignore
         from transformers import AutoModel, AutoTokenizer  # type: ignore
 
@@ -145,6 +151,9 @@ class TransformersEngine:
         """Transcribe a WAV audio file locally using a HuggingFace Whisper/ASR model."""
         if not is_transformers_available():
             raise RuntimeError("HuggingFace `transformers` is not installed for Whisper ASR.")
+        p = Path(wav_path)
+        if not p.is_file():
+            raise FileNotFoundError(f"Audio WAV file not found: {p}")
         from transformers import pipeline  # type: ignore
 
         target = model_name.strip() or "openai/whisper-tiny.en"

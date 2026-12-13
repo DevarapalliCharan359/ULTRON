@@ -951,6 +951,65 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             self.assertEqual(check_command_safety("powershell -EncodedCommand VwBy"), RiskLevel.CONFIRM)
             self.assertEqual(check_command_safety("Remove-Item 'C:\\Windows\\System32' -Recurse"), RiskLevel.BLOCKED)
 
+    def test_mission_iterations_86_to_95_security_rag_math_dates(self) -> None:
+        import io
+        import zipfile
+        from ultron.config import MCPConfig
+        from ultron.core.rag import extract_document_text
+        from ultron.core.transformers_engine import TransformersEngine
+        from ultron.skills import mcp_client, system_updater
+
+        # 1. winget CLI flag injection + MCP result=None + Transformers empty/missing guards
+        with patch("shutil.which", return_value="C:\\Windows\\System32\\winget.exe"), patch(
+            "ultron.skills.system_updater._run_cmd"
+        ) as m_run:
+            self.assertFalse(system_updater.search_winget_package("")["ok"])
+            self.assertFalse(system_updater.install_winget_package("--custom foo")["ok"])
+            m_run.assert_not_called()
+
+        with patch("ultron.skills.mcp_client._dispatch_rpc", return_value={"jsonrpc": "2.0", "id": 2, "result": None}):
+            self.assertTrue(mcp_client.list_mcp_tools(MCPConfig(enabled=True, servers={"s": {"command": "x"}}), "s")["ok"])
+
+        eng = TransformersEngine(UltronConfig().ai)
+        with patch("ultron.core.transformers_engine.is_transformers_available", return_value=True):
+            self.assertEqual(eng.embed_texts([]), [])
+            self.assertEqual(eng.summarize("   "), "")
+
+        # 2. SSRF HTTP 302 redirect blocking + DOCX XXE rejection + env var injection block
+        self.assertFalse(win11_settings.set_user_env_var("BAD=KEY;1", "v")["ok"])
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("word/document.xml", "<!DOCTYPE x [<!ENTITY y 'z'>]><t>&y;</t>")
+        self.assertEqual(extract_document_text(Path("bad.docx"), buf.getvalue()), "")
+
+        redir = type(
+            "Redir",
+            (),
+            {"status_code": 302, "ok": False, "headers": {"Location": "http://127.0.0.1:8080/x"}, "url": "https://ex.org", "close": staticmethod(lambda: None)},
+        )()
+        with patch("ultron.skills.web_agent.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 0))]), patch(
+            "ultron.skills.web_agent.requests.get", return_value=redir
+        ):
+            self.assertFalse(web_agent.fetch_webpage("https://ex.org", WebConfig())["ok"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tp / "ultron.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            brain = UltronBrain(cfg)
+            self.assertEqual(brain.butler.rag.delete_collection("missing"), 0)
+            self.assertIn("3", brain.process("slope between (1, 2) and (4, 11)").reply)
+            self.assertIn("87.5", brain.process("weighted average values 80, 90 weights 1, 3").reply)
+            self.assertIn("30", brain.process("6 permute 2").reply)
+            self.assertIn("Thursday", brain.process("what day of the week was 2024-07-04?").reply)
+            self.assertIn("60", brain.process("days between 2024-01-01 and 2024-03-01").reply)
+            self.assertIn("True", brain.process("evaluate logic: (not False) and (3 > 1)").reply)
+            self.assertIn("JSONDecodeError", brain.process("json.decoder.JSONDecodeError: line 1").reply)
+            brain.butler.subconscious.learn_fact("prefers tea", kind="preference", topic="tea")
+            brain.process("forget topic tea")
+            self.assertNotIn("tea", brain.butler.subconscious.recall_context("tea").lower())
+
 
 if __name__ == "__main__":
     unittest.main()

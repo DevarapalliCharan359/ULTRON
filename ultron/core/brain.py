@@ -431,13 +431,25 @@ class UltronBrain:
         if eq_m and "x" in eq_m.group(0):
             return {"action": "solve_equation", "lhs": eq_m.group(1).strip(), "rhs": eq_m.group(2).strip()}
 
-        # Combinatorics, GCD & LCM
-        gcd_m = re.match(r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?(gcd|lcm)\s+(?:of\s+)?(\d+)\s*(?:and|,)\s*(\d+)\??$", low)
+        # Combinatorics, Permutations, GCD & LCM
+        gcd_m = re.match(
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+|compute\s+)?(gcd|lcm)\s+(?:of\s+)?(\d+)\s*(?:and|,)\s*(\d+)\??$",
+            low,
+        )
         if gcd_m:
             return {"action": "gcd_lcm", "op": gcd_m.group(1), "a": int(gcd_m.group(2)), "b": int(gcd_m.group(3))}
-        comb_m = re.match(r"^(?:what(?:'s|\s+is)\s+|calculate\s+)?(\d{1,3})\s+(?:choose|c)\s+(\d{1,3})\??$", low)
+        comb_m = re.match(
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+|calculate\s+|compute\s+)?(\d{1,3})\s+(?:choose|c)\s+(\d{1,3})\??$",
+            low,
+        )
         if comb_m:
             return {"action": "comb_eval", "n": int(comb_m.group(1)), "k": int(comb_m.group(2))}
+        perm_m = re.match(
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+|calculate\s+|compute\s+)?(?:permutations?\s+of\s+)?(\d{1,3})\s+(?:permute|p)\s+(\d{1,3})\??$",
+            low,
+        )
+        if perm_m:
+            return {"action": "perm_eval", "n": int(perm_m.group(1)), "k": int(perm_m.group(2))}
 
         # Inline code syntax validator & static AST bug audit
         code_chk = re.match(
@@ -503,6 +515,33 @@ class UltronBrain:
         leap_m = re.match(r"^is\s+(\d{1,5})\s+(?:a\s+)?leap\s+year\??$", low)
         if leap_m:
             return {"action": "leap_year_check", "year": int(leap_m.group(1))}
+        slope_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?slope\s+between\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)\s+and\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)\??$",
+            low,
+        )
+        if slope_m:
+            return {
+                "action": "slope_eval",
+                "x1": float(slope_m.group(1)),
+                "y1": float(slope_m.group(2)),
+                "x2": float(slope_m.group(3)),
+                "y2": float(slope_m.group(4)),
+            }
+        wavg_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?weighted\s+average\s+(?:of\s+)?values?\s+([0-9.,\s-]+)\s+weights?\s+([0-9.,\s-]+)\??$",
+            low,
+        )
+        if wavg_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", wavg_m.group(1))]
+            wts = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", wavg_m.group(2))]
+            if vals and len(vals) == len(wts):
+                return {"action": "weighted_avg", "values": vals, "weights": wts}
+        dow_m = re.match(r"^(?:what\s+)?day\s+of\s+(?:the\s+)?week\s+(?:was|is)\s+(\d{4}-\d{2}-\d{2})\??$", low)
+        if dow_m:
+            return {"action": "date_weekday", "date_str": dow_m.group(1)}
+        days_m = re.match(r"^(?:how\s+many\s+)?days\s+between\s+(\d{4}-\d{2}-\d{2})\s+and\s+(\d{4}-\d{2}-\d{2})\??$", low)
+        if days_m:
+            return {"action": "date_diff", "start": days_m.group(1), "end": days_m.group(2)}
         fact_m = re.match(r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?factorial\s+of\s+(\d{1,3})\??$", low)
         if fact_m:
             n_val = int(fact_m.group(1))
@@ -652,7 +691,7 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|connectionrefused|timeout|ssl|os|brokenpipe)error|"
+            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof)error|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b)",
             low,
@@ -821,7 +860,7 @@ class UltronBrain:
         if forget_sub:
             return {"action": "subconscious_forget", "id": int(forget_sub.group(1))}
         forget_topic = re.search(
-            r"^(?:please\s+)?forget\s+(?:everything\s+about|all\s+about|memories?\s+(?:about|for)|about)\s+(.+)$",
+            r"^(?:please\s+)?forget\s+(?:everything\s+about|all\s+about|memories?\s+(?:about|for)|topics?(?:\s+about)?|about)\s+(.+)$",
             text,
             re.IGNORECASE,
         )
@@ -1312,6 +1351,64 @@ class UltronBrain:
                 return BrainResponse(reply=f"`{n_v} choose {k_v}` is `0` (requires `0 <= k <= n`).")
             ans = math.comb(n_v, k_v)
             return BrainResponse(reply=f"**Result:** `{n_v} choose {k_v} = {ans}`", speak_text=f"{n_v} choose {k_v} is {ans}.")
+
+        if action == "perm_eval":
+            import math
+
+            n_v, k_v = int(intent.get("n", 0)), int(intent.get("k", 0))
+            if k_v > n_v or k_v < 0:
+                return BrainResponse(reply=f"`{n_v} P {k_v}` is `0` (requires `0 <= k <= n`).")
+            ans = math.perm(n_v, k_v)
+            return BrainResponse(reply=f"**Result:** `{n_v} permute {k_v} = {ans}`", speak_text=f"{n_v} permute {k_v} is {ans}.")
+
+        if action == "slope_eval":
+            x1, y1 = float(intent.get("x1", 0.0)), float(intent.get("y1", 0.0))
+            x2, y2 = float(intent.get("x2", 0.0)), float(intent.get("y2", 0.0))
+            if x2 == x1:
+                return BrainResponse(reply=f"**Slope:** undefined (vertical line `x = {x1:g}`).")
+            m = (y2 - y1) / (x2 - x1)
+            b_val = y1 - m * x1
+            m_s = int(m) if m.is_integer() else round(m, 4)
+            b_s = int(abs(b_val)) if abs(b_val).is_integer() else round(abs(b_val), 4)
+            sign_b = "+" if b_val >= 0 else "-"
+            return BrainResponse(
+                reply=f"**Slope:** `{m_s}` | **Equation:** `y = {m_s}x {sign_b} {b_s}`",
+                speak_text=f"The slope is {m_s}.",
+            )
+
+        if action == "weighted_avg":
+            vals = [float(v) for v in intent.get("values", [])]
+            wts = [float(w) for w in intent.get("weights", [])]
+            denom = sum(wts)
+            if not vals or len(vals) != len(wts) or denom == 0:
+                return BrainResponse(reply="Provide matching values and non-zero total weights.")
+            w_avg = sum(v * w for v, w in zip(vals, wts)) / denom
+            fmt = int(w_avg) if w_avg.is_integer() else round(w_avg, 6)
+            return BrainResponse(reply=f"**Weighted Average:** `{fmt}`", speak_text=f"The weighted average is {fmt}.")
+
+        if action == "date_weekday":
+            from datetime import date
+
+            try:
+                dt = date.fromisoformat(str(intent.get("date_str", "")))
+                wd = dt.strftime("%A")
+                return BrainResponse(reply=f"**{dt.isoformat()}** was/is a **{wd}**.", speak_text=f"{dt.isoformat()} is a {wd}.")
+            except ValueError:
+                return BrainResponse(reply="Invalid ISO date format (expected `YYYY-MM-DD`).")
+
+        if action == "date_diff":
+            from datetime import date
+
+            try:
+                d1 = date.fromisoformat(str(intent.get("start", "")))
+                d2 = date.fromisoformat(str(intent.get("end", "")))
+                diff = abs((d2 - d1).days)
+                return BrainResponse(
+                    reply=f"**Date Difference:** `{diff}` day(s) between `{d1.isoformat()}` and `{d2.isoformat()}`.",
+                    speak_text=f"There are {diff} days between those dates.",
+                )
+            except ValueError:
+                return BrainResponse(reply="Invalid ISO date format (expected `YYYY-MM-DD`).")
 
         if action == "validate_code":
             return BrainResponse(reply=self._validate_inline_code(str(intent.get("code", ""))))
@@ -2776,24 +2873,50 @@ class UltronBrain:
     @staticmethod
     def _eval_safe_boolean(expr: str) -> str:
         import ast
+        import operator
 
         norm = re.sub(r"\btrue\b", "True", expr.strip(), flags=re.IGNORECASE)
         norm = re.sub(r"\bfalse\b", "False", norm, flags=re.IGNORECASE)
+        cmp_ops = {
+            ast.Eq: operator.eq,
+            ast.NotEq: operator.ne,
+            ast.Lt: operator.lt,
+            ast.LtE: operator.le,
+            ast.Gt: operator.gt,
+            ast.GtE: operator.ge,
+        }
 
-        def _ev(node: ast.AST) -> bool:
+        def _ev_val(node: ast.AST) -> Any:
+            if isinstance(node, ast.Constant) and isinstance(node.value, (bool, int, float, str)):
+                return node.value
+            if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant):
+                return -node.operand.value  # type: ignore[operator]
+            return _ev_bool(node)
+
+        def _ev_bool(node: ast.AST) -> bool:
             if isinstance(node, ast.Expression):
-                return _ev(node.body)
+                return _ev_bool(node.body)
             if isinstance(node, ast.Constant) and isinstance(node.value, bool):
                 return bool(node.value)
             if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-                return not _ev(node.operand)
+                return not _ev_bool(node.operand)
             if isinstance(node, ast.BoolOp):
-                vals = [_ev(v) for v in node.values]
+                vals = [_ev_bool(v) for v in node.values]
                 return all(vals) if isinstance(node.op, ast.And) else any(vals)
+            if isinstance(node, ast.Compare):
+                left = _ev_val(node.left)
+                for op, comp in zip(node.ops, node.comparators):
+                    if type(op) not in cmp_ops:
+                        raise ValueError("Unsupported comparison operator")
+                    right = _ev_val(comp)
+                    if not cmp_ops[type(op)](left, right):
+                        return False
+                    left = right
+                return True
             raise ValueError("Unsupported boolean expression")
 
         try:
-            res = _ev(ast.parse(norm, mode="eval"))
+            res = _ev_bool(ast.parse(norm, mode="eval"))
             return f"**Boolean Result:** `{res}`"
         except Exception as exc:
             return f"Could not evaluate boolean expression `{expr}`: {exc}"
@@ -2975,6 +3098,10 @@ class UltronBrain:
             ("ts2322", "TypeScript TS2322", "Type mismatch assignment — ensure the assigned value matches the declared interface/union type."),
             ("enoent", "ENOENT File Error", "Target path does not exist — verify working directory and path existence before filesystem I/O."),
             ("connectionrefusederror", "ConnectionRefusedError", "Target service/port refused the connection — verify the daemon is running, listening on that host/port, and unblocked by firewall."),
+            ("jsondecodeerror", "JSONDecodeError", "Malformed or empty JSON payload — check API error status (`resp.text`), trailing commas, or empty response body before `json.loads()`."),
+            ("unicodedecodeerror", "UnicodeDecodeError", "Byte encoding mismatch — open the file with `encoding='utf-8', errors='replace'` or fallback `latin1`/`cp1252`."),
+            ("unicodeencodeerror", "UnicodeEncodeError", "Output stream cannot encode Unicode characters — configure `encoding='utf-8'` on file/stdout handles."),
+            ("nameerror", "NameError", "Variable or symbol referenced before assignment or outside scope — check spelling and import statements."),
             ("timeouterror", "TimeoutError", "Operation exceeded time limit — check network reachability, increase socket/HTTP timeout, or retry with backoff."),
             ("sslerror", "SSLError", "TLS handshake/certificate failure — verify system CA bundle (`certifi`), HTTPS URL hostname, and system clock accuracy."),
             ("brokenpipeerror", "BrokenPipeError", "Peer closed the socket/pipe early — handle disconnect cleanly or stop writing once EOF occurs."),

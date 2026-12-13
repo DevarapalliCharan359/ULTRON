@@ -273,3 +273,25 @@
 ## Next Planned Iterations (86+)
 - **Iterations 86–100**: Audit `system_updater.py` (winget flag injection & empty query rejection), `mcp_client.py` (`result: None` TypeErrors & JSON-RPC error checks), `transformers_engine.py` (empty `embed_texts([])` guard), `rag.py` (DOCX safety / query edge cases), and `web_agent.py` (query & download hardening); integrate standalone offline GSM8K-pattern & HumanEval-pattern validation suite (`eval_datasets.py`), and expand `eval_intelligence.py` to the **200-Case V9 Milestone**.
 
+## Iterations 86–87 — Updater/MCP/TF/Web/RAG Audit & 200-Case V9 Baseline
+- **Objective**: Audit `system_updater.py`, `mcp_client.py`, `transformers_engine.py`, `rag.py`, `web_agent.py`, and `win11_settings.set_user_env_var`; expand `eval_intelligence.py` to 200 V9 cases with strict 100%-pass enforcement in `unittest`.
+- **Pre-Fix V9 Baseline**: **186 / 200 (93.0%)** (Dev `90/98`, Val `96/102`, `114,766.0 ms`, RSS `587.9 MB`), surfacing 14 real issues across `CT-9`, `ER-12`, `ED-10`, `CT-10` (302 SSRF redirect bypass), `PR-14`, `DA-10`, `MR-15`, `PS-11`, `GK-8`, `DB-12`, `LR-12`, `CR-10`, `NLU-10`, and `WA-10`.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 88–95 — SSRF Redirect Guard, Winget/Env/MCP/TF/DOCX Hardening & Math/Logic Upgrades
+- **Objective**: Close all 14 surfaced V9 gaps cleanly across production modules.
+- **Changes**:
+  - `system_updater.py` & `win11_settings.py`: Reject empty/flag-injected winget args and invalid registry env var characters.
+  - `mcp_client.py` & `transformers_engine.py`: Handle `result: None` & init JSON-RPC errors; guard empty embeddings, whitespace summaries, and missing WAV paths.
+  - `web_agent.py` & `rag.py`: Added hop-by-hop `_safe_http_get()` blocking SSRF HTTP redirects prior to connecting; blocked DOCX `DOCTYPE`/`ENTITY` payloads, handled locked files in `index_directory`, and added `delete_collection()`.
+  - `brain.py`: Added `ast.Compare` relational boolean support, linear 2-point slope, weighted average, `nPr` permutations, ISO weekday/date deltas, `JSONDecodeError`/`UnicodeDecodeError`/`NameError` diagnostics, and fixed `"forget topic <x>"` double-space regex bug (`CR-10` caught during Iteration 95 verification and resolved in Iteration 96!).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 96–100 — 200/200 V9 Milestone Verification & Local Checkpoint
+- **Objective**: Fix `forget_topic` whitespace bug, enforce strict 100%-pass check inside `TestIntelligenceBenchmark`, add V9 regression tests (`tests/test_ultron.py`), and record the 100-iteration milestone.
+- **Verification**: `eval_intelligence.py`: **200 / 200 (100.0%)** Dev `98/98` + Val `102/102` (`106,815.9 ms`, RSS `575.9 MB`); `unittest`: **36 / 36 OK** (`129.018s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (101+)
+- **Iterations 101–120**: Fix `AutonomousTaskRunner` `dark mode`/`light mode` dead branch & transient ReAct failure status handling + add `profile_data`/`verify_app`/`math_eval` tools (`task_runner.py`); build standalone `tests/eval_datasets.py` reproducible benchmark subset (curated offline GSM8K-style, HumanEval-style live Python `exec` harness with unit assertions, and MMLU-style reasoning checks per `DATASETS.md`); audit `cli.py` interactive error/history handling and `secrets.py`; expand benchmark to **220 V10 cases**.
+

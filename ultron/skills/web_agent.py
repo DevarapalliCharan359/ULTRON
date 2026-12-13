@@ -351,6 +351,32 @@ def _extract_readable_html(raw_html: str, fallback_title: str, max_chars: int) -
     return title, text[:max_chars]
 
 
+def _safe_http_get(
+    url: str, cfg: WebConfig, timeout: int, *, stream: bool = True, max_hops: int = 4
+) -> tuple[requests.Response | None, str, str]:
+    """Perform SSRF-safe HTTP GET by validating every redirect Location hop prior to connecting."""
+    cur_url = url
+    for _ in range(max_hops + 1):
+        ok, safe_url, err = validate_url(cur_url, cfg)
+        if not ok:
+            return None, "", err
+        resp = requests.get(
+            safe_url,
+            headers=DEFAULT_HEADERS,
+            timeout=timeout,
+            verify=True,
+            stream=stream,
+            allow_redirects=False,
+        )
+        if 300 <= resp.status_code < 400 and resp.headers.get("Location"):
+            loc = resp.headers["Location"]
+            resp.close()
+            cur_url = urllib.parse.urljoin(safe_url, loc)
+            continue
+        return resp, safe_url, ""
+    return None, "", "Blocked: exceeded maximum redirect hops."
+
+
 def fetch_webpage(url: str, cfg: WebConfig, max_chars: int = 4500) -> dict[str, Any]:
     """Fetch a webpage securely over HTTPS, falling back to Edge headless DOM for JS/protected pages."""
     ok, safe_url, err = validate_url(url, cfg)
@@ -361,17 +387,11 @@ def fetch_webpage(url: str, cfg: WebConfig, max_chars: int = 4500) -> dict[str, 
     final_url = safe_url
     fetch_err = ""
     try:
-        with requests.get(
-            safe_url,
-            headers=DEFAULT_HEADERS,
-            timeout=cfg.timeout_sec,
-            verify=True,
-            stream=True,
-            allow_redirects=True,
-        ) as resp:
-            ok_final, final_url, err_final = validate_url(resp.url, cfg)
-            if not ok_final:
-                return {"ok": False, "message": err_final}
+        resp, hop_url, hop_err = _safe_http_get(safe_url, cfg, timeout=cfg.timeout_sec, stream=True)
+        if resp is None:
+            return {"ok": False, "message": hop_err}
+        with resp:
+            final_url = hop_url or resp.url
             if resp.ok:
                 chunks: list[bytes] = []
                 total = 0
@@ -551,12 +571,10 @@ def download_file(
     try:
         sha = hashlib.sha256()
         size = 0
-        with requests.get(
-            safe_url, headers=DEFAULT_HEADERS, timeout=cfg.timeout_sec, verify=True, stream=True
-        ) as resp:
-            ok_final, final_url, err_final = validate_url(resp.url, cfg)
-            if not ok_final:
-                return {"ok": False, "message": err_final}
+        resp, final_url, hop_err = _safe_http_get(safe_url, cfg, timeout=cfg.timeout_sec, stream=True)
+        if resp is None:
+            return {"ok": False, "message": hop_err}
+        with resp:
             if not resp.ok:
                 return {"ok": False, "message": f"Download failed with HTTP {resp.status_code}."}
             with dest.open("wb") as fh:
@@ -578,6 +596,7 @@ def download_file(
             "message": f"Downloaded `{dest.name}` ({size} bytes) to `{dest}`\nSHA-256: `{digest}`",
         }
     except Exception as exc:
+        dest.unlink(missing_ok=True)
         return {"ok": False, "message": f"Download failed: {exc}"}
 
 

@@ -37,9 +37,14 @@ def extract_document_text(path: Path, raw_bytes: bytes) -> str:
         except Exception:
             return ""
     if ext == ".docx":
+        if len(raw_bytes) > 25 * 1024 * 1024:
+            return ""
         try:
             with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
                 xml_bytes = zf.read("word/document.xml")
+            low_xml = xml_bytes[:4096].lower()
+            if b"<!doctype" in low_xml or b"<!entity" in low_xml:
+                return ""
             root = ET.fromstring(xml_bytes)
             texts = [el.text for el in root.iter() if el.tag.endswith("}t") and el.text]
             return " ".join(texts)
@@ -161,7 +166,10 @@ class RAGEngine:
                     continue
 
                 files_scanned += 1
-                raw_bytes = path.read_bytes()
+                try:
+                    raw_bytes = path.read_bytes()
+                except OSError:
+                    continue
                 digest = hashlib.sha256(raw_bytes).hexdigest()
 
                 existing = conn.execute(
@@ -248,6 +256,17 @@ class RAGEngine:
                 )
         self._corpus_cache.clear()
         return {"ok": True, "collection": collection, "chunks": len(pieces), "source": title}
+
+    def delete_collection(self, collection: str) -> int:
+        """Delete all indexed chunks belonging to a collection and clear cache."""
+        coll = collection.strip()
+        if not coll:
+            return 0
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM rag_chunks WHERE lower(collection) = lower(?)", (coll,))
+            cnt = cur.rowcount
+        self._corpus_cache.clear()
+        return int(cnt)
 
     def stats(self) -> dict[str, Any]:
         """Return indexed collections and chunk counts."""

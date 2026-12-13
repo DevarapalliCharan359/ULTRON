@@ -234,11 +234,15 @@ def terminate_process(target: str) -> dict[str, Any]:
 
 def set_user_env_var(name: str, value: str) -> dict[str, Any]:
     """Persist a user-level environment variable in HKCU\\Environment."""
+    import re
+
     if winreg is None:
         return {"ok": False, "message": "winreg unavailable."}
     var_name = name.strip()
     if not var_name:
         return {"ok": False, "message": "Environment variable name cannot be empty."}
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", var_name):
+        return {"ok": False, "message": f"Invalid environment variable name '{var_name}'."}
     try:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
             winreg.SetValueEx(key, var_name, 0, winreg.REG_SZ, value)

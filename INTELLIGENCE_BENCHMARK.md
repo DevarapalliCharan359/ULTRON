@@ -21,6 +21,8 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 | **Iterations 58–70** | 2026-12-13 | **77 / 77 (100.0%)** | **83 / 83 (100.0%)** | **160 / 160 (100.0%)** | 111,105.2 | 565.7 | **160 / 160 V7 Pass** + **34 / 34 OK** unit suite; 5.3s faster than V7 baseline despite +0 extra RSS |
 | **Iteration 72 (V8 Baseline)** | 2026-12-13 | 79 / 88 (89.8%) | 86 / 92 (93.5%) | **165 / 180 (91.7%)** | 123,161.2 | 584.6 | Expanded +20 V8 cases (180 total: UI links, audio NaN/WAV, Edge ports, Gemini header auth, AST security, seq, stats, safety) |
 | **Iterations 73–85** | 2026-12-13 | **88 / 88 (100.0%)** | **92 / 92 (100.0%)** | **180 / 180 (100.0%)** | **112,592.2** | 576.2 | **180 / 180 V8 Pass** + **35 / 35 OK** unit suite; **10.6s faster** than V8 baseline with lower RSS |
+| **Iteration 87 (V9 Baseline)** | 2026-12-13 | 90 / 98 (91.8%) | 96 / 102 (94.1%) | **186 / 200 (93.0%)** | 114,766.0 | 587.9 | Expanded +20 V9 cases (200 Milestone: winget, MCP null, TF empty, SSRF redirect, DOCX XXE, slopes, dates, bool compare) |
+| **Iterations 88–100** | 2026-12-13 | **98 / 98 (100.0%)** | **102 / 102 (100.0%)** | **200 / 200 (100.0%)** | **106,815.9** | 575.9 | **200 / 200 V9 Milestone Pass** + **36 / 36 OK** unit suite (7.95s faster & lower RSS than V9 baseline) |
 
 ## Iteration 0 Category Breakdown
 - **Passed (Dev & Val)**: `general_knowledge`, `logical_reasoning`, `decision_making`, `error_detection`, `multi_step_instruction`, `windows_automation`, `research_retrieval`, `data_analysis`, `creative_thinking`, `real_world_task_execution`.

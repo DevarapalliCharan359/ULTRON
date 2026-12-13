@@ -36,27 +36,44 @@ def check_winget_updates() -> dict[str, Any]:
     }
 
 
+def _is_valid_winget_arg(value: str, *, allow_empty: bool = False) -> bool:
+    """Validate winget package queries/IDs and reject empty targets or CLI flag injection."""
+    import re
+
+    cleaned = value.strip()
+    if not cleaned:
+        return allow_empty
+    if cleaned.startswith("-"):
+        return False
+    return bool(re.fullmatch(r"[A-Za-z0-9_.+:/@\-\s]{1,120}", cleaned))
+
+
 def search_winget_package(query: str) -> dict[str, Any]:
     """Search winget catalog for a package."""
+    if not _is_valid_winget_arg(query):
+        return {"ok": False, "message": f"Invalid or unsafe winget search query: '{query}'."}
     if not shutil.which("winget"):
         return {"ok": False, "message": "winget is not installed on this system."}
-    code, out, err = _run_cmd(["winget", "search", query, "--accept-source-agreements"], timeout=45)
+    code, out, err = _run_cmd(["winget", "search", query.strip(), "--accept-source-agreements"], timeout=45)
     return {
         "ok": code == 0,
-        "query": query,
+        "query": query.strip(),
         "raw_output": (out or err)[:4000],
     }
 
 
 def install_winget_package(package_name_or_id: str) -> dict[str, Any]:
     """Install a package via winget."""
+    if not _is_valid_winget_arg(package_name_or_id):
+        return {"ok": False, "message": f"Invalid or unsafe winget package identifier: '{package_name_or_id}'."}
     if not shutil.which("winget"):
         return {"ok": False, "message": "winget is not installed on this system."}
+    pkg = package_name_or_id.strip()
     code, out, err = _run_cmd(
         [
             "winget",
             "install",
-            package_name_or_id,
+            pkg,
             "--accept-package-agreements",
             "--accept-source-agreements",
         ],
@@ -64,25 +81,28 @@ def install_winget_package(package_name_or_id: str) -> dict[str, Any]:
     )
     return {
         "ok": code == 0,
-        "package": package_name_or_id,
+        "package": pkg,
         "raw_output": (out or err)[-4000:],
     }
 
 
 def upgrade_winget_packages(package_id: str = "") -> dict[str, Any]:
     """Upgrade one package or all packages via winget."""
+    if not _is_valid_winget_arg(package_id, allow_empty=True):
+        return {"ok": False, "message": f"Invalid or unsafe winget package identifier: '{package_id}'."}
     if not shutil.which("winget"):
         return {"ok": False, "message": "winget is not installed on this system."}
+    pkg = package_id.strip()
     args = ["winget", "upgrade"]
-    if package_id and package_id.lower() != "all":
-        args.extend(["--id", package_id])
+    if pkg and pkg.lower() != "all":
+        args.extend(["--id", pkg])
     else:
         args.append("--all")
     args.extend(["--accept-package-agreements", "--accept-source-agreements"])
     code, out, err = _run_cmd(args, timeout=600)
     return {
         "ok": code == 0,
-        "target": package_id or "all",
+        "target": pkg or "all",
         "raw_output": (out or err)[-4000:],
     }
 
