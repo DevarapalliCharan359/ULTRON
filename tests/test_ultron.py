@@ -857,6 +857,66 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             self.assertIn("40", brain.process("area of rectangle 8 by 5").reply)
             self.assertIn("153.9", brain.process("area of circle radius 7").reply)
 
+    def test_mission_iterations_56_to_65_data_launcher_butler_math(self) -> None:
+        import json as _json
+        from ultron.skills import app_verifier, data_processor, launcher
+
+        # 1. Empty app_verifier guard
+        with patch("ultron.skills.app_verifier.list_installed_apps", return_value=[{"name": "Any"}]), patch(
+            "psutil.process_iter", return_value=[]
+        ):
+            self.assertFalse(app_verifier.verify_app("   ")["ok"])
+            self.assertEqual(app_verifier.find_running_processes("  "), [])
+
+        # 2. Windows dangerous protocol URI block & SSRF guard when Edge profile off
+        kind, _ = launcher.resolve_target("ms-msdt:/id PCWDiagnostic")
+        self.assertEqual(kind, "blocked")
+        self.assertFalse(launcher.open_target("ms-msdt:/id PCWDiagnostic")["ok"])
+        with patch("webbrowser.open") as m_open:
+            self.assertFalse(launcher.open_target("http://127.0.0.1:9999", WebConfig(use_edge_profile=False))["ok"])
+            m_open.assert_not_called()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # 3. Latin-1 CSV fallback & all-NaN JSON safety
+            lat_csv = tmp_path / "win1252.csv"
+            lat_csv.write_bytes("city,v\nM\xfcnchen,1\n".encode("latin1"))
+            p_lat = data_processor.profile_dataset(str(lat_csv), str(tmp_path))
+            self.assertTrue(p_lat["ok"])
+            self.assertEqual(p_lat["rows"], 1)
+            nan_csv = tmp_path / "nans.csv"
+            nan_csv.write_text("k,x\n1,\n2,\n", encoding="utf-8")
+            p_nan = data_processor.profile_dataset(str(nan_csv), str(tmp_path))
+            _json.dumps(p_nan, allow_nan=False)
+
+            # 4. Butler dedup for >1200 char turn, cognitive belief revision, math & compiler errors
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+            long_q = "Solve problem: " + ("word " * 300)
+            brain.butler.memory.log_message("user", long_q, session_id="dedup_s")
+            seen_msgs: list[list[dict[str, str]]] = []
+            with patch.object(
+                brain.butler.llm,
+                "generate_messages",
+                side_effect=lambda msgs, **kw: (seen_msgs.append(msgs), type("R", (), {"ok": True, "provider": "m", "model": "m", "text": "ok", "error": ""})())[1],
+            ):
+                brain.butler.chat_with_context(long_q, session_id="dedup_s")
+            self.assertEqual(sum(1 for m in seen_msgs[0] if m["role"] == "user"), 1)
+
+            brain.process("remember my editor is VS Code")
+            brain.process("remember my editor is Neovim")
+            ctx = brain.butler.subconscious.recall_context("editor", limit=5)
+            self.assertIn("Neovim", ctx)
+            self.assertNotIn("VS Code", ctx)
+
+            self.assertIn("25", brain.process("percentage change from 80 to 100").reply)
+            self.assertIn("1102.5", brain.process("compound interest on 1000 at 5% for 2 years").reply)
+            self.assertIn("11111111", brain.process("convert 255 to binary").reply)
+            self.assertIn("42", brain.process("next number in sequence 2, 6, 12, 20, 30").reply)
+            self.assertIn("TS2339", brain.process("error TS2339: Property 'x' does not exist on type 'Y'").reply)
+
 
 if __name__ == "__main__":
     unittest.main()

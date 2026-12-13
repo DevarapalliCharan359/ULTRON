@@ -16,9 +16,15 @@ import matplotlib.pyplot as plt
 def _load_dataframe(path: Path) -> pd.DataFrame:
     ext = path.suffix.lower()
     if ext == ".csv":
-        return pd.read_csv(path)
+        try:
+            return pd.read_csv(path)
+        except UnicodeDecodeError:
+            return pd.read_csv(path, encoding="latin1", encoding_errors="replace")
     if ext == ".tsv":
-        return pd.read_csv(path, sep="\t")
+        try:
+            return pd.read_csv(path, sep="\t")
+        except UnicodeDecodeError:
+            return pd.read_csv(path, sep="\t", encoding="latin1", encoding_errors="replace")
     if ext in (".xlsx", ".xls"):
         return pd.read_excel(path)
     if ext == ".json":
@@ -65,18 +71,27 @@ def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
 
     numeric_cols = df.select_dtypes(include="number").columns.tolist()
     numeric_summary: dict[str, dict[str, float]] = {}
-    if numeric_cols:
+    if numeric_cols and rows > 0:
         desc = df[numeric_cols].describe().round(3)
+
+        def _safe_num(val: Any) -> float:
+            try:
+                f_v = float(val)
+                return f_v if pd.notna(f_v) and abs(f_v) != float("inf") else 0.0
+            except (TypeError, ValueError):
+                return 0.0
+
         for col in numeric_cols[:8]:
             numeric_summary[str(col)] = {
-                "mean": float(desc.loc["mean", col]),
-                "min": float(desc.loc["min", col]),
-                "max": float(desc.loc["max", col]),
-                "std": float(desc.loc["std", col]) if "std" in desc.index and pd.notna(desc.loc["std", col]) else 0.0,
+                "mean": _safe_num(desc.loc["mean", col]) if "mean" in desc.index else 0.0,
+                "min": _safe_num(desc.loc["min", col]) if "min" in desc.index else 0.0,
+                "max": _safe_num(desc.loc["max", col]) if "max" in desc.index else 0.0,
+                "std": _safe_num(desc.loc["std", col]) if "std" in desc.index else 0.0,
             }
 
     chart_path = ""
-    if numeric_cols and rows > 0:
+    has_finite_numeric = bool(numeric_cols and rows > 0 and df[numeric_cols[0]].dropna().shape[0] > 0)
+    if has_finite_numeric:
         out_dir = Path(output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         chart_file = out_dir / f"{p.stem}_summary.png"
@@ -104,11 +119,12 @@ def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
         "file": str(p),
         "rows": rows,
         "columns": cols,
+        "duplicate_rows": int(df.duplicated().sum()) if rows > 0 else 0,
         "column_names": [str(c) for c in df.columns],
         "dtypes": dtypes,
         "missing_values": null_counts,
         "numeric_summary": numeric_summary,
-        "sample_rows": df.head(5).to_dict(orient="records"),
+        "sample_rows": df.head(5).astype(object).where(pd.notna(df.head(5)), None).to_dict(orient="records"),
         "chart_path": chart_path,
     }
 

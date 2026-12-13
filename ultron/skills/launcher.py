@@ -154,7 +154,13 @@ def resolve_target(target: str) -> tuple[str, str]:
     if lowered in WINDOWS_SETTINGS_URIS:
         return ("settings", WINDOWS_SETTINGS_URIS[lowered])
 
-    if re.match(r"^https?://", lowered) or re.match(r"^ms-[a-z0-9-]+:", lowered):
+    if re.match(r"^ms-settings:[a-z0-9-]*$", lowered):
+        return ("settings", raw)
+
+    if re.match(r"^ms-[a-z0-9-]+:", lowered):
+        return ("blocked", raw)
+
+    if re.match(r"^https?://", lowered):
         return ("url", raw)
 
     if lowered in COMMON_WEBSITES:
@@ -209,6 +215,13 @@ def resolve_target(target: str) -> tuple[str, str]:
 def open_target(target: str, web_cfg: WebConfig | None = None) -> dict[str, Any]:
     """Open an application, file, folder, URL (via Edge profile), or Windows 11 Settings page."""
     kind, resolved = resolve_target(target)
+    if kind == "blocked":
+        return {
+            "ok": False,
+            "kind": kind,
+            "target": target,
+            "message": f"Blocked potentially unsafe Windows protocol handler URI: '{target}'.",
+        }
     if kind == "unknown":
         return {
             "ok": False,
@@ -226,7 +239,13 @@ def open_target(target: str, web_cfg: WebConfig | None = None) -> dict[str, Any]
                 from ultron.skills.edge_browser import open_url_in_edge
 
                 return open_url_in_edge(resolved, cfg)
-            webbrowser.open(resolved)
+            from ultron.skills.web_agent import validate_url
+
+            ok_url, safe_url, err_url = validate_url(resolved, cfg)
+            if not ok_url:
+                return {"ok": False, "kind": kind, "target": target, "resolved": resolved, "message": err_url}
+            resolved = safe_url
+            webbrowser.open(safe_url)
         elif kind in ("path", "shortcut"):
             os.startfile(resolved)  # type: ignore[attr-defined]
         else:

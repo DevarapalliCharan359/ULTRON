@@ -554,6 +554,42 @@ class UltronBrain:
         pct_off = re.match(r"^(?:what(?:'s|\s+is)\s+)?(\d+(?:\.\d+)?)\s*%\s+off\s+(\d+(?:\.\d+)?)\??$", low)
         if pct_off:
             return {"action": "math_eval", "expr": f"{pct_off.group(2)} * (1 - ({pct_off.group(1)} / 100.0))"}
+        pct_chg_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?percent(?:age)?\s+(?:change|increase|decrease|difference)\s+from\s+(-?\d+(?:\.\d+)?)\s+to\s+(-?\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if pct_chg_m:
+            return {"action": "pct_change", "start": float(pct_chg_m.group(1)), "end": float(pct_chg_m.group(2))}
+        ci_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?compound\s+interest\s+on\s+\$?(\d+(?:\.\d+)?)\s+at\s+(\d+(?:\.\d+)?)%\s+for\s+(\d+(?:\.\d+)?)\s+years?(?:\s+compounded\s+(\d+)\s+times)?\??$",
+            low,
+        )
+        if ci_m:
+            return {
+                "action": "compound_interest",
+                "principal": float(ci_m.group(1)),
+                "rate": float(ci_m.group(2)),
+                "years": float(ci_m.group(3)),
+                "n": int(ci_m.group(4)) if ci_m.group(4) else 1,
+            }
+        seq_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?(?:next\s+(?:number|term)\s+in(?:\s+the)?\s+sequence|what\s+comes\s+next\s+in)\s*:?\s*([0-9.,\s-]+)\??$",
+            low,
+        )
+        if seq_m:
+            seq_nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", seq_m.group(1))]
+            if len(seq_nums) >= 3:
+                return {"action": "sequence_next", "nums": seq_nums}
+        base_m = re.match(
+            r"^(?:please\s+)?convert\s+(0x[0-9a-f]+|0b[01]+|0o[0-7]+|[0-9a-f]+)\s+(?:(binary|bin|hex|hexadecimal|octal|oct|decimal|dec)\s+)?(?:to|in)\s+(binary|bin|hex|hexadecimal|octal|oct|decimal|dec)\??$",
+            low,
+        )
+        if base_m:
+            raw_num, src_base, dst_base = base_m.group(1), base_m.group(2) or "", base_m.group(3)
+            if src_base or raw_num.startswith(("0x", "0b", "0o")) or (
+                raw_num.isdigit() and dst_base in {"binary", "bin", "hex", "hexadecimal", "octal", "oct"}
+            ):
+                return {"action": "base_convert", "raw": raw_num, "src_base": src_base, "dst_base": dst_base}
         pct_m = re.match(r"^(?:what(?:'s|\s+is)\s+|calculate\s+)?(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)\??$", low)
         if pct_m:
             return {"action": "math_eval", "expr": f"({pct_m.group(1)} / 100.0) * {pct_m.group(2)}"}
@@ -581,8 +617,9 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri)error|"
-            r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault)\b",
+            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode)error|"
+            r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
+            r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b)",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -1286,6 +1323,44 @@ class UltronBrain:
             res_f = math.factorial(n_val)
             return BrainResponse(reply=f"**Result:** `{n_val}! = {res_f}`", speak_text=f"Factorial of {n_val} is {res_f}.")
 
+        if action == "pct_change":
+            start, end = float(intent.get("start", 0.0)), float(intent.get("end", 0.0))
+            if start == 0:
+                return BrainResponse(reply="Percentage change is undefined from `0` baseline.")
+            pct = ((end - start) / abs(start)) * 100.0
+            fmt = int(pct) if pct.is_integer() else round(pct, 4)
+            sign = "+" if pct > 0 else ""
+            return BrainResponse(
+                reply=f"**Percentage Change:** `{sign}{fmt}%` (from `{start:g}` to `{end:g}`)",
+                speak_text=f"The percentage change is {sign}{fmt} percent.",
+            )
+
+        if action == "compound_interest":
+            p = float(intent.get("principal", 0.0))
+            r = float(intent.get("rate", 0.0))
+            t = float(intent.get("years", 0.0))
+            n = max(1, int(intent.get("n", 1)))
+            amount = p * ((1.0 + (r / 100.0) / n) ** (n * t))
+            interest = amount - p
+            amt_s = round(amount, 4)
+            int_s = round(interest, 4)
+            return BrainResponse(
+                reply=f"**Compound Interest:** Total Amount = `{amt_s:g}`, Interest = `{int_s:g}` (`P={p:g}`, `r={r:g}%`, `t={t:g}y`, `n={n}`)",
+                speak_text=f"Total amount is {amt_s:g} with compound interest of {int_s:g}.",
+            )
+
+        if action == "base_convert":
+            return BrainResponse(
+                reply=self._convert_number_base(
+                    str(intent.get("raw", "")),
+                    str(intent.get("src_base", "")),
+                    str(intent.get("dst_base", "")),
+                )
+            )
+
+        if action == "sequence_next":
+            return BrainResponse(reply=self._extrapolate_sequence([float(x) for x in intent.get("nums", [])]))
+
         if action == "prime_check":
             n_val = int(intent.get("n", 0))
             if n_val < 2:
@@ -1451,12 +1526,12 @@ class UltronBrain:
             return BrainResponse(reply=f"Completed task **#{done['id']}**: {done['title']}")
 
         if action == "remember_note":
-            note = self.butler.memory.add_note(
-                str(intent.get("content", "")), project_name=self.config.butler.active_project
-            )
-            self.butler.rag.add_text_document(
-                f"note_{note['id']}", note["content"], collection="notes"
-            )
+            content = str(intent.get("content", "")).strip()
+            note = self.butler.memory.add_note(content, project_name=self.config.butler.active_project)
+            self.butler.rag.add_text_document(f"note_{note['id']}", note["content"], collection="notes")
+            kv_m = re.match(r"^(?:my\s+)?([a-z0-9 _-]{2,32})\s+is\s+.+$", content.lower())
+            if kv_m:
+                self.butler.subconscious.learn_fact(content, kind="preference", topic=kv_m.group(1).strip())
             return BrainResponse(reply=f"Saved note #{note['id']} to Butler memory & RAG.")
 
         if action == "recall_notes":
@@ -2819,16 +2894,71 @@ class UltronBrain:
             ("syntaxerror", "SyntaxError", "Check for missing quotes, mismatched parentheses/brackets, or missing colons (`:`) near the reported line."),
             ("indentationerror", "IndentationError", "Normalize inconsistent tabs and spaces (stick to 4 spaces per block)."),
             ("keyerror", "KeyError", "A dictionary key is missing at runtime — inspect keys first or use `.get(key, default)`."),
+            ("indexerror", "IndexError", "Sequence index out of bounds — check `0 <= idx < len(seq)` or iterate safely before indexing."),
+            ("valueerror", "ValueError", "Invalid argument value — validate/sanitize input format or wrap conversions in `try/except ValueError:`."),
+            ("recursionerror", "RecursionError", "Recursion depth exceeded — verify your base case converges cleanly or switch to an explicit stack."),
+            ("memoryerror", "MemoryError", "Out of memory — stream/chunk data with generators instead of materializing large collections at once."),
             ("typeerror", "TypeError", "Check operand types / function argument counts or ensure an object isn't `None` before indexing/calling."),
             ("attributeerror", "AttributeError", "Verify the exact method/attribute name on that object type or check if the value is `None`."),
             ("filenotfounderror", "FileNotFoundError", "Verify the file path exists, resolve relative paths with `Path(__file__).parent`, or quote spaces cleanly."),
             ("zerodivisionerror", "ZeroDivisionError", "Guard denominators with `if denom != 0` before dividing."),
+            ("ts2339", "TypeScript TS2339", "Property does not exist on type — add the field to the `interface`/`type` declaration or narrow the type."),
+            ("ts2322", "TypeScript TS2322", "Type mismatch assignment — ensure the assigned value matches the declared interface/union type."),
+            ("enoent", "ENOENT File Error", "Target path does not exist — verify working directory and path existence before filesystem I/O."),
         ]
         for token, title, advice in rules:
             if token in low:
                 self.butler.memory.record_episode(title, err_text.splitlines()[-1][:160], advice, ok=True)
                 return f"**Traceback Diagnosis (`{title}`):**\n- **Fix**: {advice}{past_note}"
         return f"**Error Analysis:** Check the innermost stack frame and inputs.{past_note or ' Add an LLM key in Settings for deep line-by-line debugging.'}"
+
+    @staticmethod
+    def _convert_number_base(raw: str, src_base: str, dst_base: str) -> str:
+        """Convert integers between decimal, binary, hexadecimal, and octal bases."""
+        base_map = {"binary": 2, "bin": 2, "octal": 8, "oct": 8, "decimal": 10, "dec": 10, "hex": 16, "hexadecimal": 16}
+        in_base = base_map.get(src_base.lower(), 0) if src_base else 0
+        try:
+            num = int(raw.strip(), in_base)
+        except ValueError:
+            return f"Could not parse `{raw}` in the requested base."
+        dst = dst_base.lower()
+        if dst in {"binary", "bin"}:
+            return f"**Base Conversion:** `{raw}` → `0b{num:b}` (`{num:b}`)"
+        if dst in {"hex", "hexadecimal"}:
+            return f"**Base Conversion:** `{raw}` → `0x{num:x}` (`{num:X}`)"
+        if dst in {"octal", "oct"}:
+            return f"**Base Conversion:** `{raw}` → `0o{num:o}` (`{num:o}`)"
+        return f"**Base Conversion:** `{raw}` → **`{num}`** (decimal)"
+
+    @staticmethod
+    def _extrapolate_sequence(nums: list[float]) -> str:
+        """Extrapolate the next term of an arithmetic, geometric, quadratic, or cubic progression."""
+        if len(nums) < 3:
+            return "Provide at least 3 terms to identify the sequence pattern."
+        d1 = [nums[i + 1] - nums[i] for i in range(len(nums) - 1)]
+        if all(abs(x - d1[0]) < 1e-9 for x in d1):
+            nxt = nums[-1] + d1[0]
+            fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
+            return f"**Arithmetic Sequence** (step `{d1[0]:g}`): Next term is **`{fmt}`**."
+        if len(d1) >= 2:
+            d2 = [d1[i + 1] - d1[i] for i in range(len(d1) - 1)]
+            if all(abs(x - d2[0]) < 1e-9 for x in d2):
+                nxt = nums[-1] + d1[-1] + d2[0]
+                fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
+                return f"**Quadratic Sequence** (2nd diff `{d2[0]:g}`): Next term is **`{fmt}`**."
+            if len(d2) >= 2:
+                d3 = [d2[i + 1] - d2[i] for i in range(len(d2) - 1)]
+                if all(abs(x - d3[0]) < 1e-9 for x in d3):
+                    nxt = nums[-1] + d1[-1] + d2[-1] + d3[0]
+                    fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
+                    return f"**Cubic Sequence** (3rd diff `{d3[0]:g}`): Next term is **`{fmt}`**."
+        if all(abs(x) > 1e-9 for x in nums[:-1]):
+            ratios = [nums[i + 1] / nums[i] for i in range(len(nums) - 1)]
+            if all(abs(r - ratios[0]) < 1e-9 for r in ratios):
+                nxt = nums[-1] * ratios[0]
+                fmt = int(nxt) if nxt.is_integer() else round(nxt, 6)
+                return f"**Geometric Sequence** (ratio `{ratios[0]:g}`): Next term is **`{fmt}`**."
+        return "Could not identify a constant polynomial or geometric pattern in that sequence."
 
     @staticmethod
     def _eval_safe_math(expr: str) -> float | None:

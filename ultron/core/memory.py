@@ -433,6 +433,14 @@ class ButlerMemory:
                     "DELETE FROM subconscious_memories WHERE lower(topic) = 'profile' AND (lower(fact) LIKE '%my name is%' OR lower(fact) LIKE '%call me%') AND lower(fact) != lower(?)",
                     (clean_fact,),
                 )
+            # Belief revision: declarative key-value statements ('my editor is Neovim') supersede prior values for the same key
+            m_kv = re.match(r"^(?:my\s+)([a-z0-9 _-]{2,32})\s+is\s+.+$", low_fact)
+            if m_kv:
+                kv_key = m_kv.group(1).strip()
+                conn.execute(
+                    "DELETE FROM subconscious_memories WHERE (lower(fact) LIKE ? OR lower(fact) LIKE ?) AND lower(fact) != lower(?)",
+                    (f"my {kv_key} is %", f"{kv_key} is %", clean_fact),
+                )
             # Belief revision: opposite preferences ('never use X' vs 'i prefer X' / 'always use X') reconcile cleanly
             if clean_kind.lower() == "preference":
                 m_neg = re.search(r"\b(?:never\s+use|i\s+hate|i\s+dislike|don'?t\s+ever)\s+([^,.;!\n]+)", low_fact)

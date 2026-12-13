@@ -178,9 +178,9 @@ class AIButler:
         if sub_ctx:
             context_parts.append(sub_ctx)
         if tasks:
-            context_parts.append("Pending tasks: " + "; ".join(f"#{t['id']} {t['title']}" for t in tasks))
+            context_parts.append("Pending tasks: " + "; ".join(f"#{t['id']} {t['title'][:120]}" for t in tasks))
         if notes:
-            context_parts.append("Relevant notes: " + "; ".join(n["content"] for n in notes))
+            context_parts.append("Relevant notes: " + "; ".join(n["content"][:240] for n in notes))
         if rag_ctx:
             context_parts.append(f"RAG Context:\n{rag_ctx}")
 
@@ -190,7 +190,10 @@ class AIButler:
             + "\n\n".join(context_parts)
         )
         msgs = [{"role": m["role"], "content": m["content"][:1200]} for m in recent]
-        if not msgs or msgs[-1]["content"].strip() != user_text.strip():
+        if recent and recent[-1].get("role") == "user" and recent[-1].get("content", "").strip() == user_text.strip():
+            # Preserve the full untruncated current user turn without duplicating it in history
+            msgs[-1]["content"] = user_text
+        else:
             msgs.append({"role": "user", "content": user_text})
         res = self.llm.generate_messages(
             msgs,

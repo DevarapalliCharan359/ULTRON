@@ -226,3 +226,26 @@
 ## Next Planned Iterations (56+)
 - **Iterations 56–70**: Audit `ultron/cli.py`, `ultron/ui/app.py`, `ultron/core/butler.py`, `ultron/skills/app_verifier.py`, `ultron/skills/launcher.py`, and `ultron/skills/data_processor.py`; expand benchmark to 160 V7 cases; add verified external NLP/coding dataset subset validation (`DATASETS.md`) and fix newly surfaced bugs.
 
+## Iterations 56–57 — CLI/Launcher/Verifier/Data/Butler Audit & 160-Case V7 Baseline
+- **Objective**: Audit remaining core & skill modules (`cli.py`, `app_verifier.py`, `launcher.py`, `data_processor.py`, `butler.py`) and expand `eval_intelligence.py` to 160 V7 cases.
+- **Pre-Fix V7 Baseline**: **147 / 160 (91.9%)** (Dev `71/77`, Val `76/83`, `116,377.3 ms`, RSS `571.7 MB`), exposing real gaps (`ED-8`, `CT-7`, `WA-8`, `DA-8`, `MR-12`, `MR-13`, `PS-9`, `LR-10`, `DB-9`, `DB-10`, `CR-8`) plus two API typos inside initial V7 test helpers (`PR-11`, `CTH-6`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 58–62 — AppVerifier, Protocol/SSRF Launcher, Latin-1/NaN Data, Butler Dedup & Belief Revision
+- **Objective**: Close security, crash, and memory consistency bugs identified in Iteration 56–57.
+- **Changes**:
+  - `app_verifier.py`: Reject blank app/process targets and detect dynamic system drive.
+  - `launcher.py`: Block unsafe `ms-*` schemes (allow only `ms-settings:`) and enforce `validate_url` (3-tuple unpack fixed in Iter 67) for non-Edge opens.
+  - `data_processor.py`: Add Latin-1 CSV fallback and `.astype(object)` strict `NaN`-free JSON sanitization + duplicate row counts.
+  - `butler.py`: Fix duplicate >1200-char user prompts in `chat_with_context()`.
+  - `memory.py` + `brain.py`: Add key-value belief revision (`my <key> is <val>`) and sync declarative `remember` notes into subconscious preferences.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 63–70 — Discrete Math, Base Conversions, Compiler Diagnostics & V7 Verification
+- **Objective**: Add percentage change, compound interest, binary/hex/octal conversions, finite-difference/geometric sequence induction, and expanded Python/TypeScript/ENOENT offline diagnostics; verify full V7 suite.
+- **Verification**: `eval_intelligence.py`: **160 / 160 (100.0%)** Dev `77/77` + Val `83/83` (`111,105.2 ms`, RSS `565.7 MB`); `unittest`: **34 / 34 OK** (`138.140s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (71+)
+- **Iterations 71–85**: Harden `audio_devices.py` (COM state parsing, WAV validation), audit `ui/app.py` (XSS/HTML escaping in chat bubbles, thread error handling, responsive UI state), `edge_browser.py` & `system_updater.py`, add reproducible offline coding/math dataset evaluators (`HumanEval`/AST + `GSM8K`-style pipelines), and expand benchmark to **180 V8 cases**.
+

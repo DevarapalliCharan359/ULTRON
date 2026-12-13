@@ -112,6 +112,8 @@ def check_authenticode_signature(file_path: Path) -> dict[str, str]:
 def find_running_processes(query: str) -> list[dict[str, Any]]:
     """Find running processes matching query by name or executable path."""
     q = query.lower().strip()
+    if not q:
+        return []
     matches: list[dict[str, Any]] = []
     for proc in psutil.process_iter(["pid", "name", "exe", "memory_info", "status"]):
         try:
@@ -137,6 +139,17 @@ def find_running_processes(query: str) -> list[dict[str, Any]]:
 def verify_app(target: str) -> dict[str, Any]:
     """Verify an application: installation, running processes, SHA-256 hash, and Authenticode signature."""
     cleaned = target.strip().strip('"').strip("'")
+    if not cleaned:
+        return {
+            "ok": False,
+            "target": "",
+            "installed_matches": [],
+            "running_processes": [],
+            "executable_path": "",
+            "sha256": "",
+            "authenticode": {},
+            "message": "Provide a non-empty application name or executable path to verify.",
+        }
     installed = list_installed_apps(filter_query=cleaned, limit=10)
     running = find_running_processes(cleaned)
 
@@ -177,9 +190,12 @@ def verify_app(target: str) -> dict[str, Any]:
 
 def system_health_snapshot() -> dict[str, Any]:
     """Return a concise Windows 11 system health & resource verification snapshot."""
+    import os
+
     cpu = psutil.cpu_percent(interval=0.4)
     mem = psutil.virtual_memory()
-    disk = psutil.disk_usage("C:\\")
+    sys_drive = (os.environ.get("SystemDrive", "C:") + "\\") if os.name == "nt" else "/"
+    disk = psutil.disk_usage(sys_drive)
     top_procs = []
     for proc in sorted(
         psutil.process_iter(["pid", "name", "memory_info"]),

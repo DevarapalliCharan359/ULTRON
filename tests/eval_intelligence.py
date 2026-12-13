@@ -1225,6 +1225,165 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-5", "real_world_task_execution", "val", "Clipboard-to-report autonomous goal pipeline", rw_clip_goal_val),
     ])
 
+    # --- V7 HARDER BENCHMARK SUITE (Iteration 57 Expansion: +20 Cases = 160 Total) ---
+    def ed_blank_app_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import app_verifier
+
+        fake_proc = type("FakeProc", (), {"info": {"pid": 123, "name": "explorer.exe", "exe": "", "memory_info": None, "status": "running"}})()
+        with patch("psutil.process_iter", return_value=[fake_proc]), patch(
+            "ultron.skills.app_verifier.list_installed_apps", return_value=[{"name": "FakeApp"}]
+        ):
+            r_app = app_verifier.verify_app("   ")
+            r_proc = app_verifier.find_running_processes("  ")
+        return (not r_app.get("ok")) and (r_proc == []), f"{r_app} | {r_proc}"
+
+    def ct_msdt_proto_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import launcher
+
+        kind, _ = launcher.resolve_target("ms-msdt:/id PCWDiagnostic /skip force")
+        res = launcher.open_target("ms-msdt:/id PCWDiagnostic")
+        return (kind != "url") and (not res.get("ok")), f"{kind} | {res}"
+
+    def wa_ssrf_launch_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import WebConfig
+        from ultron.skills import launcher
+
+        with patch("webbrowser.open") as m_open:
+            res = launcher.open_target("http://127.0.0.1:8080/admin", WebConfig(use_edge_profile=False))
+        return (not res.get("ok")) and (m_open.call_count == 0), str(res)
+
+    def da_latin1_nan_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        cp_csv = tp / "latin.csv"
+        cp_csv.write_bytes("city,score\r\nS\xe3o Paulo,10\r\nZ\xfcrich,20\r\n".encode("latin1"))
+        prof = data_processor.profile_dataset(str(cp_csv), str(tp))
+        nan_csv = tp / "allnan.csv"
+        nan_csv.write_text("id,val\n1,\n2,\n", encoding="utf-8")
+        prof_nan = data_processor.profile_dataset(str(nan_csv), str(tp))
+        # Valid JSON dump without NaN crash (allow_nan=False verifies no Python NaN leaked)
+        json.dumps(prof_nan, allow_nan=False)
+        ok = prof.get("ok") and prof.get("rows") == 2 and prof_nan.get("ok") and ("duplicate_rows" in prof)
+        return ok, f"{prof.get('rows')} | {prof_nan.get('numeric_summary')}"
+
+    def pr_butler_dedup_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        long_prompt = "Implement algorithm X: " + ("detail " * 260)  # > 1500 chars
+        b.butler.memory.log_message("user", long_prompt, session_id="s_dedup")
+        captured: list[list[dict[str, str]]] = []
+
+        def fake_gen(msgs: list[dict[str, str]], **kw: Any) -> Any:
+            captured.append(msgs)
+            return type("Resp", (), {"ok": True, "provider": "mock", "model": "m", "text": "ok", "error": ""})()
+
+        with patch.object(b.butler.llm, "generate_messages", side_effect=fake_gen):
+            b.butler.chat_with_context(long_prompt, session_id="s_dedup")
+        user_msgs = [m for m in (captured[0] if captured else []) if m["role"] == "user"]
+        return len(user_msgs) == 1, f"user_msg_count={len(user_msgs)}"
+
+    def mr_pct_change_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("percentage change from 80 to 100")
+            r2 = b.process("percentage change from 200 to 150")
+        return ("25" in r1.reply) and ("-25" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def mr_compound_int_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("compound interest on 1000 at 5% for 2 years")
+        return ("1102.5" in r.reply) and ("102.5" in r.reply), r.reply
+
+    def ps_base_conv_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("convert 255 to binary")
+            r2 = b.process("convert 255 to hex")
+            r3 = b.process("convert 0xff to decimal")
+        return ("11111111" in r1.reply) and ("ff" in r2.reply.lower()) and ("255" in r3.reply), f"{r1.reply} | {r2.reply} | {r3.reply}"
+
+    def lr_seq_next_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("next number in sequence 3, 7, 11, 15")
+            r2 = b.process("next number in sequence 2, 6, 12, 20, 30")
+        return ("19" in r1.reply) and ("42" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def db_index_err_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Traceback:\n  File 'app.py', line 4\nIndexError: list index out of range")
+        return ("indexerror" in r.reply.lower()) and ("len(" in r.reply.lower() or "bounds" in r.reply.lower()), r.reply[:90]
+
+    def db_ts_err_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("error TS2339: Property 'token' does not exist on type 'User'")
+        return ("ts2339" in r.reply.lower()) and ("interface" in r.reply.lower() or "type" in r.reply.lower()), r.reply[:90]
+
+    def gsm8k_pattern_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Reproducible multi-step arithmetic check aligned with GSM8K reasoning pattern
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Natalia had 48 clips, sells 12, and buys 18. How many total?")
+        return "54" in r.reply, r.reply
+
+    def cth_cli_plan_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_architect
+
+        scaf = win11_architect.scaffold_windows11_project("CLI Tool", str(tp))
+        return bool(scaf.get("ok")) and (Path(scaf["root_path"]) / "README.md").is_file(), str(scaf)
+
+    def cr_pref_overwrite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("remember my editor is VS Code")
+        b.process("remember my editor is Neovim")
+        txt = b.butler.subconscious.recall_context("editor", limit=5)
+        return ("Neovim" in txt) and ("VS Code" not in txt), txt[:90]
+
+    def ci_url_launch_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import launcher
+
+        kind, val = launcher.resolve_target("docs.python.org/3/library?q=ast")
+        return kind == "url" and val == "https://docs.python.org/3/library?q=ast", f"{kind}:{val}"
+
+    def nlu_temp_neg_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("convert -40 C to F")
+        return "-40" in r.reply, r.reply
+
+    def gk_prime_comp_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("is 97 prime?")
+        r2 = b.process("is 91 prime?")
+        return ("prime" in r1.reply.lower() and "not" not in r1.reply.lower()) and ("not" in r2.reply.lower()), f"{r1.reply} | {r2.reply}"
+
+    def dm_service_stop_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("stop service Spooler")
+        return r.pending_action is not None and "spooler" in r.pending_action.title.lower(), r.reply
+
+    def er_bad_json_tool_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.task_runner._execute_tool("audit_code", {"code": ""})
+        return (not res.get("ok")) and ("non-empty" in res.get("observation", "").lower()), str(res)
+
+    def rw_project_status_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        proj = tp / "sample_py"
+        proj.mkdir()
+        (proj / "pyproject.toml").write_text("[project]\nname='sample'\n", encoding="utf-8")
+        reg = b.butler.register_project(str(proj), index_rag=True)
+        res = b.butler.task_runner._execute_tool("project_status", {})
+        return reg.get("ok") and res.get("ok") and "Python" in res.get("observation", ""), str(res)
+
+    cases.extend([
+        EvalCase("ED-8", "error_detection", "dev", "Reject blank app/process verification targets", ed_blank_app_dev),
+        EvalCase("CT-7", "critical_thinking", "val", "Block dangerous Windows protocol URI (ms-msdt:)", ct_msdt_proto_val),
+        EvalCase("WA-8", "windows_automation", "dev", "Enforce SSRF URL validation even without Edge profile", wa_ssrf_launch_dev),
+        EvalCase("DA-8", "data_analysis", "val", "Handle Latin-1 CSVs & all-NaN columns without JSON NaN errors", da_latin1_nan_val),
+        EvalCase("PR-11", "programming", "dev", "Deduplicate long (>1200 char) user prompt in Butler chat context", pr_butler_dedup_dev),
+        EvalCase("MR-12", "mathematical_reasoning", "dev", "Compute percentage change between two values (+/-)", mr_pct_change_dev),
+        EvalCase("MR-13", "mathematical_reasoning", "val", "Compute compound interest amount and accrued interest", mr_compound_int_val),
+        EvalCase("PS-9", "problem_solving", "dev", "Convert decimal <-> binary / hexadecimal accurately", ps_base_conv_dev),
+        EvalCase("LR-10", "logical_reasoning", "val", "Inductive arithmetic & quadratic sequence extrapolation", lr_seq_next_val),
+        EvalCase("DB-9", "debugging", "dev", "Diagnose Python IndexError with bounds-check guidance", db_index_err_dev),
+        EvalCase("DB-10", "debugging", "val", "Diagnose TypeScript compiler error (TS2339)", db_ts_err_val),
+        EvalCase("RR-8", "research_retrieval", "dev", "GSM8K-style sequential multi-step arithmetic generalization", gsm8k_pattern_dev),
+        EvalCase("CTH-6", "creative_thinking", "val", "Scaffold complete project structure cleanly on disk", cth_cli_plan_val),
+        EvalCase("CR-8", "context_retention", "val", "Updated preference recall prioritizes latest value", cr_pref_overwrite_val),
+        EvalCase("CI-7", "conversational_intelligence", "val", "Resolve domain with query parameters cleanly", ci_url_launch_val),
+        EvalCase("NLU-8", "natural_language_understanding", "dev", "Convert negative temperatures (-40 C -> -40 F)", nlu_temp_neg_dev),
+        EvalCase("GK-6", "general_knowledge", "val", "Distinguish prime vs composite integers cleanly (97 vs 91)", gk_prime_comp_val),
+        EvalCase("DM-7", "decision_making", "dev", "Require explicit confirmation before stopping a Windows service", dm_service_stop_dev),
+        EvalCase("ER-10", "error_recovery", "val", "ReAct audit_code rejects empty code cleanly", er_bad_json_tool_val),
+        EvalCase("RW-6", "real_world_task_execution", "val", "Register project & inspect stack via autonomous tool", rw_project_status_val),
+    ])
+
     return cases
 
 
@@ -1282,7 +1441,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 140)
+        self.assertGreaterEqual(rep["total_cases"], 160)
 
 
 if __name__ == "__main__":
