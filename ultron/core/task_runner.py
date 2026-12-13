@@ -37,6 +37,7 @@ TOOL_CATALOG_PROMPT = """Available tools (pick ONE per step):
 - rag_index: {"path": "..."} -> Index a folder into ULTRON's RAG knowledge base.
 - project_status: {} -> Inspect active project git status, stack, and pending tasks.
 - project_run_tests: {} -> Run unit tests in the active registered project.
+- audit_code: {"code": "..."} -> Run static AST bug & security audit on Python code.
 - add_task: {"title": "..."} -> Add a persistent to-do task in Butler memory.
 - complete_task: {"ref": "..."} -> Mark a task done by ID or title substring.
 - list_tasks: {} -> List pending tasks.
@@ -531,6 +532,15 @@ class AutonomousTaskRunner:
                     return {"ok": False, "observation": "No active project registered."}
                 res = AgentBuilder.run_project_tests(proj["path"])
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
+
+            if tool_name == "audit_code":
+                raw_code = str(args.get("code", ""))
+                clean = re.sub(r"^```(?:python)?\s*|\s*```$", "", raw_code.strip(), flags=re.IGNORECASE).strip()
+                if not clean:
+                    return {"ok": False, "observation": "Provide non-empty Python code to audit."}
+                issues = AgentBuilder.audit_python_code(clean)
+                obs = "; ".join(issues) if issues else "No static AST or syntax issues found."
+                return {"ok": True, "observation": obs}
 
             if tool_name == "add_task":
                 t = self.memory.add_task(str(args.get("title", "Untitled Task")), project_name=self.config.butler.active_project)

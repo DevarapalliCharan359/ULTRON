@@ -15,6 +15,8 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 | **Iterations 17–25** | 2026-12-13 | **50 / 50 (100.0%)** | **50 / 50 (100.0%)** | **100 / 100 (100.0%)** | **58,178.0** | 565.1 | **100 / 100 V4 Pass** + **2.1x faster** via cache-first HF loading |
 | **Iteration 26 (V5 Baseline)** | 2026-12-13 | 53 / 58 (91.4%) | 58 / 62 (93.5%) | **111 / 120 (92.5%)** | 83,260.2 | 564.3 | Expanded +20 harder V5 cases (120 total: algebra, syllogisms, static audit, MCP, JSON, pulse) |
 | **Iterations 27–40** | 2026-12-13 | **58 / 58 (100.0%)** | **62 / 62 (100.0%)** | **120 / 120 (100.0%)** | 84,004.5 | **559.0** | **120 / 120 V5 Pass** across all 20 Dev + Held-Out Val categories |
+| **Iteration 42 (V6 Baseline)** | 2026-12-13 | 64 / 68 (94.1%) | 68 / 72 (94.4%) | **132 / 140 (94.3%)** | 89,131.7 | 566.2 | Expanded +20 V6 cases (140 total: security/injection, speech, multi-item math, ratio, geometry, AST tool) |
+| **Iterations 43–55** | 2026-12-13 | **68 / 68 (100.0%)** | **72 / 72 (100.0%)** | **140 / 140 (100.0%)** | 94,132.6 | 561.4 | **140 / 140 V6 Pass** + **33 / 33 OK** unit suite; closed all 8 V6 security/math/speech/tool gaps |
 
 ## Iteration 0 Category Breakdown
 - **Passed (Dev & Val)**: `general_knowledge`, `logical_reasoning`, `decision_making`, `error_detection`, `multi_step_instruction`, `windows_automation`, `research_retrieval`, `data_analysis`, `creative_thinking`, `real_world_task_execution`.

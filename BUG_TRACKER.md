@@ -27,3 +27,8 @@
 | BUG-023 | Audit `subconscious.py` / Eval `DM-5` | `memory.py`, `subconscious.py` | Subconscious `pulse()` ignored recurring unresolved error episodes (`ok=0`) | Fixed & Verified | Iter 34 |
 | BUG-024 | Eval `PR-7`/`PR-8`/`ED-5` | `agent_builder.py`, `brain.py` | No Python semantic bug audit (mutable defaults, bare except, unreachable code) or `.json` line/col syntax pinpoint | Fixed & Verified | Iter 30–32 |
 | BUG-025 | Eval `MR-8`/`MR-9`/`PS-6`/`PS-7`/`LR-7`/`LR-8` | `brain.py` | Missing equation solver, GCD/LCM/nCr, syllogism & boolean evaluator; `LR-8` eval check also fixed for non-web assert | Fixed & Verified | Iter 27–29 |
+| BUG-026 | Audit + Eval `ED-6` | `win11_settings.py` | `terminate_process("   ")` stripped to empty string matching every non-protected process name and lacked self-PID guard | Fixed & Verified | Iter 43 |
+| BUG-027 | Audit + Eval `ED-7` | `win11_settings.py` | `list_services` / `control_service` escaped only single quotes without rejecting PowerShell metacharacters (`;`, `$`, backtick, pipes) | Fixed & Verified | Iter 43 |
+| BUG-028 | Audit + Eval `CT-6` | `email_skill.py` | `send_email` allowed `\r`/`\n` header injection and weak `@`-only address checks; `read_recent_emails` lacked IMAP `timeout` | Fixed & Verified | Iter 44 |
+| BUG-029 | Audit + Eval `CI-6` | `voice.py` | `_clean_for_speech` mangled `[Label](https://...)` markdown links, left 32–64 hex checksums, pipes `\|`, and `->` arrows | Fixed & Verified | Iter 44 |
+| BUG-030 | Audit + Eval `MR-10`/`MR-11`/`PS-8`/`PR-9` | `brain.py`, `task_runner.py` | ReAct lacked `audit_code` tool; multi-item purchase, ratio split, and rectangle/circle/triangle/square geometry fell to web search | Fixed & Verified | Iter 45–48 |

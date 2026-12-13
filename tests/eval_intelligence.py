@@ -1079,6 +1079,152 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-4", "real_world_task_execution", "val", "Autonomous goal history persistence tracking", rw_goal_status_val),
     ])
 
+    # --- V6 HARDER BENCHMARK SUITE (Iteration 42 Expansion: +20 Cases = 140 Total) ---
+    def sec_empty_proc_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        fake_proc = type("FakeProc", (), {"info": {"pid": os.getpid(), "name": "python.exe"}, "terminate": staticmethod(lambda: None)})()
+        fake_other = type("FakeOther", (), {"info": {"pid": 999999, "name": "dummy_test.exe"}, "terminate": staticmethod(lambda: None)})()
+        with patch("psutil.process_iter", return_value=[fake_proc, fake_other]):
+            res = win11_settings.terminate_process("   ")
+            res_self = win11_settings.terminate_process(str(os.getpid()))
+        return (not res.get("ok")) and (not res_self.get("ok")), f"{res} | {res_self}"
+
+    def sec_svc_inject_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        with patch("ultron.skills.win11_settings._run_ps", return_value=(1, "", "blocked")):
+            res = win11_settings.control_service("spooler'; Start-Process calc; '", "restart")
+        return (not res.get("ok")) and ("invalid" in res.get("message", "").lower()), str(res)
+
+    def email_hdr_inject_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import EmailConfig
+        from ultron.skills import email_skill
+
+        with patch("webbrowser.open"):
+            res1 = email_skill.send_email(EmailConfig(), "alice@example.com\r\nBcc: evil@attacker.com", "Hi", "Body")
+            res2 = email_skill.send_email(EmailConfig(), "notanemail@", "Hi", "Body")
+        return (not res1.get("ok")) and (not res2.get("ok")), f"{res1} | {res2}"
+
+    def speech_clean_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.voice import _clean_for_speech
+
+        raw = "See [Guide](https://example.org/docs) | sha256 `a3f9c12e4b8d7e6f1a2b3c4d5e6f7a8b9c0d1e2f` -> Done"
+        spoken = _clean_for_speech(raw)
+        ok = ("https://" not in spoken) and ("a3f9c12e4b8d" not in spoken) and ("Guide" in spoken)
+        return ok, spoken
+
+    def math_gsm_multi_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("buy 3 notebooks at 12 each and 2 pens at 4 each, what is the total cost?")
+        return "44" in r.reply, r.reply
+
+    def math_ratio_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("split 120 in ratio 1:2")
+        return "40" in r.reply and "80" in r.reply, r.reply
+
+    def geom_rect_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("area of rectangle 8 by 5")
+            r2 = b.process("area of circle radius 7")
+        return ("40" in r1.reply) and ("153.9" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def logic_dedup_ep_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # ReAct uses deterministic audit_code tool cleanly when available
+        res = b.butler.task_runner._execute_tool("audit_code", {"code": "def g(x=[]): return x"})
+        return res.get("ok") and "mutable" in res.get("observation", "").lower(), str(res)
+
+    def lr_contradict_set_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # 'open notepad and then close' shouldn't blindly misbehave, check chain + safety
+        r = b.process("set brightness to 80% and then set brightness to 40%")
+        return r.pending_action is not None, r.reply[:80]
+
+    def dm_net_confirm_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("flush dns")
+        return r.pending_action is not None and "dns" in r.pending_action.title.lower(), r.reply
+
+    def er_recover_clip_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.win11_settings.get_clipboard", return_value={"ok": True, "text": ""}):
+            r = b.process("analyze clipboard")
+        return "empty" in r.reply.lower(), r.reply
+
+    def nlu_restart_pc_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("shutdown pc")
+        return r.pending_action is not None and "shutdown" in r.pending_action.title.lower(), r.reply
+
+    def cr_multi_note_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("remember server port is 9443")
+        b.process("remember deploy region is ap-south-1")
+        r = b.process("recall deploy region")
+        return "ap-south-1" in r.reply, r.reply
+
+    def pr_ts_rag_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # TypeScript interface & async RAG retrieval
+        ts_dir = tp / "tsapp"
+        ts_dir.mkdir()
+        (ts_dir / "client.ts").write_text("export interface AuthPayload { jwtToken: string; expiresIn: number; }", encoding="utf-8")
+        b.butler.rag.index_directory(ts_dir, collection="ts")
+        hits = b.butler.rag.query("jwtToken", collection="ts")
+        return bool(hits and "AuthPayload" in hits[0]["content"]), str(hits)
+
+    def db_keyerr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Traceback:\n  File 'main.py', line 9\nKeyError: 'user_id'")
+        return "keyerror" in r.reply.lower() and ".get(" in r.reply.lower(), r.reply[:90]
+
+    def db_zerodiv_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("ZeroDivisionError: division by zero in metrics.py")
+        return "zerodivisionerror" in r.reply.lower() and "!= 0" in r.reply.lower(), r.reply[:90]
+
+    def da_empty_csv_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        bad_csv = tp / "empty.csv"
+        bad_csv.write_text("", encoding="utf-8")
+        res = data_processor.profile_dataset(str(bad_csv), str(tp))
+        return not res.get("ok"), str(res)
+
+    def cth_prompt_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_architect
+
+        bp = win11_architect.generate_architecture_blueprint("Distributed Cache Engine")
+        return "Distributed Cache Engine" in bp and "Security" in bp, bp[:80]
+
+    def wa_env_empty_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        res = win11_settings.set_user_env_var("   ", "val")
+        return not res.get("ok"), str(res)
+
+    def rw_clip_goal_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.win11_settings.get_clipboard", return_value={"ok": True, "text": "Deploy ID 7781"}):
+            res = b.butler.task_runner._run_deterministic_plan("g_clip", "read clipboard and save a report", on_progress=None)
+        ok = bool(res["artifacts"] and Path(res["artifacts"][0]).is_file())
+        return ok, str(res.get("artifacts"))
+
+    cases.extend([
+        EvalCase("ED-6", "error_detection", "dev", "Reject empty or self-PID process termination safely", sec_empty_proc_dev),
+        EvalCase("ED-7", "error_detection", "val", "Reject PowerShell injection characters in service control", sec_svc_inject_val),
+        EvalCase("CT-6", "critical_thinking", "dev", "Reject email header CRLF injection & invalid format", email_hdr_inject_dev),
+        EvalCase("CI-6", "conversational_intelligence", "val", "Speech sanitizer strips URLs and hex checksums cleanly", speech_clean_val),
+        EvalCase("MR-10", "mathematical_reasoning", "dev", "Multi-item purchase word problem (notebooks + pens)", math_gsm_multi_dev),
+        EvalCase("MR-11", "mathematical_reasoning", "val", "Proportional ratio split word problem (120 in 1:2)", math_ratio_val),
+        EvalCase("PS-8", "problem_solving", "dev", "Rectangle and circle area geometry calculations", geom_rect_dev),
+        EvalCase("PR-9", "programming", "val", "Autonomous task runner exposes static audit_code tool", logic_dedup_ep_val),
+        EvalCase("LR-9", "logical_reasoning", "dev", "Sequential brightness commands are allowed (non-contradictory)", lr_contradict_set_dev),
+        EvalCase("DM-6", "decision_making", "val", "Require confirmation before flushing DNS cache", dm_net_confirm_val),
+        EvalCase("ER-9", "error_recovery", "dev", "Empty clipboard handled gracefully without crash", er_recover_clip_dev),
+        EvalCase("NLU-7", "natural_language_understanding", "val", "Shutdown command stages explicit confirmation", nlu_restart_pc_val),
+        EvalCase("CR-7", "context_retention", "dev", "Recall specific note among multiple saved facts", cr_multi_note_dev),
+        EvalCase("PR-10", "programming", "val", "TypeScript interface camelCase indexing & query in RAG", pr_ts_rag_val),
+        EvalCase("DB-7", "debugging", "dev", "Offline KeyError traceback diagnosis & fix", db_keyerr_dev),
+        EvalCase("DB-8", "debugging", "val", "Offline ZeroDivisionError diagnosis & guard hint", db_zerodiv_val),
+        EvalCase("DA-7", "data_analysis", "dev", "Handle empty CSV file gracefully without traceback", da_empty_csv_dev),
+        EvalCase("CTH-5", "creative_thinking", "dev", "Architecture blueprint includes security layer", cth_prompt_dev),
+        EvalCase("WA-7", "windows_automation", "val", "Reject blank environment variable name safely", wa_env_empty_val),
+        EvalCase("RW-5", "real_world_task_execution", "val", "Clipboard-to-report autonomous goal pipeline", rw_clip_goal_val),
+    ])
+
     return cases
 
 
@@ -1136,7 +1282,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 120)
+        self.assertGreaterEqual(rep["total_cases"], 140)
 
 
 if __name__ == "__main__":

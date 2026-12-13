@@ -486,6 +486,61 @@ class UltronBrain:
             if u1 == u2:
                 return {"action": "math_eval", "expr": f"{rate_m.group(1)} * {rate_m.group(3)}"}
 
+        # Multi-item purchase word math ("buy 3 notebooks at 12 each and 2 pens at 4 each")
+        buy_items = re.findall(
+            r"\b(\d+(?:\.\d+)?)\s+(?!percent\b)([a-z][a-z_-]{1,24})\s+(?:at|for|@)\s+\$?(\d+(?:\.\d+)?)(?:\s+each|\s+per\s+[a-z]+)?\b",
+            low,
+        )
+        if buy_items and re.search(r"\b(?:buy|bought|purchase|purchased|order|total|cost|how\s+much|each)\b", low):
+            expr = " + ".join(f"({qty} * {price})" for qty, _, price in buy_items)
+            return {"action": "math_eval", "expr": expr}
+
+        # Proportional ratio split ("split 120 in ratio 1:2")
+        ratio_m = re.match(
+            r"^(?:please\s+)?(?:split|divide|share)\s+(\d+(?:\.\d+)?)\s+(?:in|into)\s+(?:the\s+)?ratio\s+(?:of\s+)?(\d+(?:\.\d+)?(?:\s*:\s*\d+(?:\.\d+)?)+)\??$",
+            low,
+        )
+        if ratio_m:
+            parts = [float(p.strip()) for p in ratio_m.group(2).split(":")]
+            if len(parts) >= 2 and sum(parts) > 0:
+                return {"action": "ratio_split", "total": float(ratio_m.group(1)), "parts": parts}
+
+        # Geometry area/perimeter/circumference word problems
+        rect_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?(area|perimeter)\s+of\s+(?:a\s+)?rectangle\s+(?:with\s+)?(?:(?:length|width|sides?)\s+)?(\d+(?:\.\d+)?)\s*(?:by|x|\*|and|,)\s*(?:(?:width|height|length)\s+)?(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if rect_m:
+            return {
+                "action": "geometry_eval",
+                "shape": "rectangle",
+                "metric": rect_m.group(1),
+                "dims": [float(rect_m.group(2)), float(rect_m.group(3))],
+            }
+        circ_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?(area|circumference)\s+of\s+(?:a\s+)?circle\s+(?:with\s+)?radius\s+(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if circ_m:
+            return {"action": "geometry_eval", "shape": "circle", "metric": circ_m.group(1), "dims": [float(circ_m.group(2))]}
+        sq_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?(area|perimeter)\s+of\s+(?:a\s+)?square\s+(?:with\s+)?side\s+(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if sq_m:
+            return {"action": "geometry_eval", "shape": "square", "metric": sq_m.group(1), "dims": [float(sq_m.group(2))]}
+        tri_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?area\s+of\s+(?:a\s+)?triangle\s+(?:with\s+)?base\s+(\d+(?:\.\d+)?)\s*(?:and|,)?\s*height\s+(\d+(?:\.\d+)?)\??$",
+            low,
+        )
+        if tri_m:
+            return {
+                "action": "geometry_eval",
+                "shape": "triangle",
+                "metric": "area",
+                "dims": [float(tri_m.group(1)), float(tri_m.group(2))],
+            }
+
         pct_delta = re.match(
             r"^(?:what(?:'s|\s+is)\s+)?(increase|decrease|reduce|raise)\s+(\d+(?:\.\d+)?)\s+by\s+(\d+(?:\.\d+)?)%\??$",
             low,
@@ -1106,6 +1161,42 @@ class UltronBrain:
                 fmt = int(val) if isinstance(val, float) and val.is_integer() else round(val, 6)
                 return BrainResponse(reply=f"**Result:** `{fmt}`", speak_text=f"The result is {fmt}.")
             return BrainResponse(reply=f"Could not evaluate expression `{expr}`.")
+
+        if action == "ratio_split":
+            total = float(intent.get("total", 0.0))
+            parts = [float(p) for p in intent.get("parts", [])]
+            denom = sum(parts)
+            if denom <= 0 or not parts:
+                return BrainResponse(reply="Ratio parts must sum to a positive number.")
+            shares = [total * p / denom for p in parts]
+            fmt_num = lambda x: str(int(x)) if x.is_integer() else str(round(x, 4))
+            ratio_label = ":".join(fmt_num(p) for p in parts)
+            share_strs = [fmt_num(s) for s in shares]
+            reply = f"**Ratio Split ({ratio_label} of {fmt_num(total)}):** " + ", ".join(f"`{s}`" for s in share_strs)
+            return BrainResponse(reply=reply, speak_text=f"Splitting {fmt_num(total)} in ratio {ratio_label} gives {', '.join(share_strs)}.")
+
+        if action == "geometry_eval":
+            import math
+
+            shape = str(intent.get("shape", ""))
+            metric = str(intent.get("metric", "area"))
+            dims = [float(d) for d in intent.get("dims", [])]
+            val: float | None = None
+            if shape == "rectangle" and len(dims) == 2:
+                val = dims[0] * dims[1] if metric == "area" else 2.0 * (dims[0] + dims[1])
+            elif shape == "circle" and len(dims) == 1:
+                val = math.pi * (dims[0] ** 2) if metric == "area" else 2.0 * math.pi * dims[0]
+            elif shape == "square" and len(dims) == 1:
+                val = dims[0] ** 2 if metric == "area" else 4.0 * dims[0]
+            elif shape == "triangle" and len(dims) == 2:
+                val = 0.5 * dims[0] * dims[1]
+            if val is not None:
+                fmt = int(val) if val.is_integer() else round(val, 4)
+                return BrainResponse(
+                    reply=f"**{shape.title()} {metric.title()}:** `{fmt}`",
+                    speak_text=f"The {metric} of the {shape} is {fmt}.",
+                )
+            return BrainResponse(reply="Could not compute geometry metric.")
 
         if action == "compare_quantities":
             return BrainResponse(

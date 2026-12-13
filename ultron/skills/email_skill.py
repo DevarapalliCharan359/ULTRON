@@ -39,8 +39,12 @@ def send_email(
     body: str,
 ) -> dict[str, Any]:
     """Send an email over SMTP with TLS, or open a mailto: draft if unconfigured."""
+    import re
+
     to_clean = to_addr.strip()
-    if "@" not in to_clean:
+    if any(ch in to_addr or ch in subject for ch in ("\r", "\n")):
+        return {"ok": False, "message": "Invalid header newline characters detected; email aborted."}
+    if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", to_clean):
         return {"ok": False, "message": f"Invalid recipient email address: '{to_addr}'."}
 
     if not is_email_configured(cfg):
@@ -96,7 +100,7 @@ def read_recent_emails(cfg: EmailConfig, limit: int = 5) -> dict[str, Any]:
         }
 
     try:
-        with imaplib.IMAP4_SSL(cfg.imap_host, int(cfg.imap_port)) as mail:
+        with imaplib.IMAP4_SSL(cfg.imap_host, int(cfg.imap_port), timeout=15) as mail:
             mail.login(cfg.email_address, cfg.app_password)
             mail.select("INBOX", readonly=True)
             status, data = mail.search(None, "ALL")

@@ -815,6 +815,48 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                 self.assertIsNotNone(louder.pending_action)
                 self.assertIn("50%", louder.pending_action.title)
 
+    def test_mission_iterations_41_to_48_security_and_math(self) -> None:
+        import os
+        from ultron.config import EmailConfig
+        from ultron.core.voice import _clean_for_speech
+        from ultron.skills import email_skill, win11_settings
+
+        # Win11 process & service injection guards
+        fake_proc = type("FakeProc", (), {"info": {"pid": os.getpid(), "name": "python.exe"}, "terminate": staticmethod(lambda: None)})()
+        with patch("psutil.process_iter", return_value=[fake_proc]):
+            self.assertFalse(win11_settings.terminate_process("   ")["ok"])
+            self.assertFalse(win11_settings.terminate_process(str(os.getpid()))["ok"])
+            self.assertFalse(win11_settings.terminate_process("x")["ok"])
+        with patch("ultron.skills.win11_settings._run_ps", return_value=(1, "", "blocked")):
+            self.assertFalse(win11_settings.control_service("spooler'; calc; '", "restart")["ok"])
+            self.assertFalse(win11_settings.list_services("a'; Invoke-Expression x")["ok"])
+
+        # Email header CRLF rejection & voice speech link/hash cleanup
+        with patch("webbrowser.open"):
+            self.assertFalse(email_skill.send_email(EmailConfig(), "a@b.com\r\nBcc: evil@x.com", "Hi", "Body")["ok"])
+            self.assertFalse(email_skill.send_email(EmailConfig(), "bad-email@", "Hi", "Body")["ok"])
+        spoken = _clean_for_speech("Open [Docs](https://example.org/x) | sha `0123456789abcdef0123456789abcdef` -> OK")
+        self.assertIn("Docs", spoken)
+        self.assertNotIn("https://", spoken)
+        self.assertNotIn("0123456789abcdef", spoken)
+
+        # ReAct audit_code tool + word-math / ratio / geometry routing
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tmp_path / "out"), require_confirmation=True)
+            cfg.butler.db_path = str(tmp_path / "ultron.db")
+            cfg.butler.rag_db_path = str(tmp_path / "rag.db")
+            brain = UltronBrain(cfg)
+            aud = brain.butler.task_runner._execute_tool("audit_code", {"code": "def f(a=[]): return a"})
+            self.assertTrue(aud["ok"])
+            self.assertIn("mutable", aud["observation"].lower())
+            self.assertIn("44", brain.process("buy 3 notebooks at 12 each and 2 pens at 4 each, total cost?").reply)
+            ratio_r = brain.process("split 150 in ratio 1:2:2")
+            self.assertIn("30", ratio_r.reply)
+            self.assertIn("60", ratio_r.reply)
+            self.assertIn("40", brain.process("area of rectangle 8 by 5").reply)
+            self.assertIn("153.9", brain.process("area of circle radius 7").reply)
+
 
 if __name__ == "__main__":
     unittest.main()

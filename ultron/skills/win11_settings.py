@@ -161,18 +161,35 @@ def wifi_control(action: str, ssid: str = "") -> dict[str, Any]:
     return {"ok": False, "message": "Provide a valid Wi-Fi SSID or 'disconnect'."}
 
 
+def _validate_service_text(value: str, *, allow_empty: bool = False) -> str | None:
+    """Return stripped service identifier/filter if safe, or None if invalid characters appear."""
+    import re
+
+    cleaned = value.replace("'", "''").strip()
+    if not cleaned:
+        return "" if allow_empty else None
+    # Reject PowerShell metacharacters ($, ;, `, {, }, |, <, >, etc.) and quotes to block injection.
+    if not re.fullmatch(r"[A-Za-z0-9_.\-\s]{1,80}", value.strip()):
+        return None
+    return cleaned
+
+
 def list_services(query: str = "", limit: int = 25) -> dict[str, Any]:
     """List Windows services matching optional filter."""
-    q = query.replace("'", "''").strip()
+    q = _validate_service_text(query, allow_empty=True)
+    if q is None:
+        return {"ok": False, "message": f"Invalid service filter query: '{query}'."}
     where = f"| Where-Object {{ $_.Name -like '*{q}*' -or $_.DisplayName -like '*{q}*' }}" if q else ""
-    ps = f"Get-Service {where} | Select-Object -First {limit} Name, Status, DisplayName | Format-Table -AutoSize | Out-String"
+    ps = f"Get-Service {where} | Select-Object -First {int(limit)} Name, Status, DisplayName | Format-Table -AutoSize | Out-String"
     code, out, err = _run_ps(ps)
     return {"ok": code == 0, "message": f"**Windows Services:**\n```\n{(out or err)[:3200]}\n```"}
 
 
 def control_service(service_name: str, action: str) -> dict[str, Any]:
     """Start, stop, or restart a Windows service (may require elevation)."""
-    svc = service_name.replace("'", "''").strip()
+    svc = _validate_service_text(service_name, allow_empty=False)
+    if svc is None or any(ch.isspace() for ch in svc):
+        return {"ok": False, "message": f"Invalid service name '{service_name}'."}
     act = action.lower().strip()
     cmd_map = {"start": "Start-Service", "stop": "Stop-Service", "restart": "Restart-Service"}
     if act not in cmd_map:
@@ -185,14 +202,25 @@ def control_service(service_name: str, action: str) -> dict[str, Any]:
 
 def terminate_process(target: str) -> dict[str, Any]:
     """Terminate a running process by PID or name (protects critical Windows system processes)."""
+    import os
+
     protected = {"system", "idle", "csrss.exe", "wininit.exe", "winlogon.exe", "lsass.exe", "services.exe", "smss.exe", "explorer.exe"}
     cleaned = target.strip()
+    if not cleaned:
+        return {"ok": False, "message": "Invalid target: provide a non-empty process name or PID to terminate."}
+    self_pid = os.getpid()
+    if cleaned.isdigit():
+        target_pid = int(cleaned)
+        if target_pid in {0, 4, self_pid}:
+            return {"ok": False, "message": f"Refused: cannot terminate ULTRON's own process or kernel PID ({target_pid})."}
+    elif len(cleaned) < 2:
+        return {"ok": False, "message": f"Process filter '{cleaned}' is too short; provide at least 2 characters."}
     killed: list[str] = []
     for proc in psutil.process_iter(["pid", "name"]):
         try:
             name = (proc.info.get("name") or "").lower()
             pid = int(proc.info["pid"])
-            if name in protected:
+            if pid == self_pid or name in protected:
                 continue
             if (cleaned.isdigit() and pid == int(cleaned)) or (not cleaned.isdigit() and cleaned.lower() in name):
                 proc.terminate()

@@ -195,6 +195,34 @@
 - **Verification**: `eval_intelligence.py`: **120 / 120 (100.0%)** Dev `58/58` + Val `62/62` (`84,004.5 ms`, RSS `559.0 MB`); `unittest`: **32 / 32 OK** (`107.616s`).
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (41+)
-- **Iteration 41**: Use `/goal` to execute continuous batches toward 1,000 iterations (next targets: UI latency/thread profiling, `edge_browser` CDP session recovery tests, and live multi-step coding workflow benchmarks).
+## Iterations 41–42 — Security/Voice/Skill Audit & 140-Case V6 Baseline
+- **Objective**: Audit `win11_settings.py`, `email_skill.py`, `voice.py`, `task_runner.py`, `system_updater.py`, and `edge_browser.py`; expand `eval_intelligence.py` with +20 V6 cases (`140` total).
+- **Previous → Pre-Fix V6 Baseline**: Exposed 8 real bugs (`ED-6`, `ED-7`, `CT-6`, `CI-6`, `MR-10`, `MR-11`, `PS-8`, `PR-9`), scoring **132 / 140 (94.3%)** (Dev `64/68`, Val `68/72`, `89,131.7 ms`, RSS `566.2 MB`).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 43 — Windows Process Termination & Service Injection Hardening
+- **Objective**: Prevent wildcard/self process termination and PowerShell metacharacter injection in `ultron/skills/win11_settings.py`.
+- **Changes**: Added empty/single-char and `os.getpid()` kernel-PID guards in `terminate_process()`; extracted `_validate_service_text()` whitelist used by `list_services()` and `control_service()`.
+- **Verification**: `ED-6`, `ED-7`, and `test_mission_iterations_41_to_48_security_and_math` passed cleanly (mocked `psutil` / `_run_ps`).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 44 — Email CRLF Injection Protection & Natural Speech Cleanup
+- **Objective**: Close SMTP/mailto CRLF header injection + IMAP hang risk (`email_skill.py`) and fix speech sanitization of markdown links, hex checksums, pipes, and arrows (`voice.py`).
+- **Changes**: Added `\r`/`\n` header check, strict email regex, and `IMAP4_SSL(..., timeout=15)` in `email_skill.py`; ordered `[Label](https://...)` before URL replacement and normalized hex hashes, `->`/`→`, and `|` in `_clean_for_speech()`.
+- **Verification**: `CT-6` and `CI-6` passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 45–48 — ReAct Static Audit Tool & Word-Math / Ratio / Geometry Solvers
+- **Objective**: Expose AST code auditing to the autonomous planner (`task_runner.py`) and add multi-item purchase, ratio-split, and geometry solvers (`brain.py`).
+- **Changes**: Added `audit_code` to `TOOL_CATALOG_PROMPT` and `_execute_tool()`; added general buy-item cost summation, `ratio_split`, and `geometry_eval` (rectangle, circle, square, triangle) in `brain.py`.
+- **Verification**: `MR-10`, `MR-11`, `PS-8`, and `PR-9` passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 49–55 — Regression Tests, V6 Full Verification & Tracking Docs
+- **Objective**: Add dedicated unit regression tests (`tests/test_ultron.py`), run `compileall` + 140-case `eval_intelligence.py` + `unittest discover`, update docs, and commit locally.
+- **Verification**: `eval_intelligence.py`: **140 / 140 (100.0%)** Dev `68/68` + Val `72/72` (`94,132.6 ms`, RSS `561.4 MB`); `unittest`: **33 / 33 OK** (`126.505s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (56+)
+- **Iterations 56–70**: Audit `ultron/cli.py`, `ultron/ui/app.py`, `ultron/core/butler.py`, `ultron/skills/app_verifier.py`, `ultron/skills/launcher.py`, and `ultron/skills/data_processor.py`; expand benchmark to 160 V7 cases; add verified external NLP/coding dataset subset validation (`DATASETS.md`) and fix newly surfaced bugs.
 

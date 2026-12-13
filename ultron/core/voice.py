@@ -47,7 +47,10 @@ def _encode_ps(script: str) -> str:
 def _clean_for_speech(text: str, max_chars: int = 520) -> str:
     """Strip code blocks, URLs, markdown, and long hashes so spoken output sounds natural."""
     cleaned = re.sub(r"```[\s\S]*?```", " code snippet omitted. ", text)
+    cleaned = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"\1", cleaned)
     cleaned = re.sub(r"https?://\S+", "web link", cleaned)
+    cleaned = re.sub(r"\b[0-9a-fA-F]{32,64}\b", "checksum", cleaned)
+    cleaned = cleaned.replace("->", " to ").replace("→", " to ").replace("|", ", ")
     cleaned = cleaned.replace("`", "").replace("**", "").replace("*", "")
     lines = [ln.strip(" -#•|>") for ln in cleaned.splitlines() if ln.strip()]
     joined = ". ".join(lines)
