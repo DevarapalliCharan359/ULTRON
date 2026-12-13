@@ -946,6 +946,139 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-3", "real_world_task_execution", "dev", "Autonomous local file search + report artifact", rw_v4),
     ])
 
+    # --- V5 HARDER BENCHMARK SUITE (Iteration 26 Expansion: +20 Cases = 120 Total, 60 Dev / 60 Val) ---
+    def alg_lin_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("solve 3x + 5 = 20")
+            r2 = b.process("solve 2*x - 4 = 10")
+        return ("5" in r1.reply and "7" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def alg_quad_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("solve x^2 - 5x + 6 = 0")
+        return ("2" in r.reply and "3" in r.reply), r.reply
+
+    def num_gcd_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("gcd of 48 and 18")
+            r2 = b.process("lcm of 12 and 18")
+        return ("6" in r1.reply and "36" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def comb_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("what is 6 choose 2")
+        return "15" in r.reply, r.reply
+
+    def logic_syll_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("if all cats are mammals and all mammals are animals, are all cats animals?")
+        return "yes" in r.reply.lower(), r.reply
+
+    def logic_bool_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("evaluate logic: true and (not false)")
+        return "WEB_SURF" not in r.reply and "true" in r.reply.lower(), r.reply
+
+    def static_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        has_fn = hasattr(AgentBuilder, "audit_python_code")
+        if not has_fn:
+            return False, "Missing audit_python_code"
+        code = "def f(items=[]):\n    try:\n        return 1\n        x = 2\n    except:\n        pass\n"
+        issues = AgentBuilder.audit_python_code(code)
+        joined = " | ".join(issues).lower()
+        return ("mutable" in joined and "bare" in joined and "unreachable" in joined), str(issues)
+
+    def static_audit_chat_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("audit python: def add(a, lst=[]): return lst")
+        return "WEB_SURF" not in r.reply and "mutable" in r.reply.lower(), r.reply[:90]
+
+    def broken_json_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        jp = tp / "bad.json"
+        jp.write_text('{\n  "name": "ultron",\n  "port": \n}', encoding="utf-8")
+        r = b.process(f"analyze file {jp}")
+        return "json" in r.reply.lower() and "line" in r.reply.lower(), r.reply[:90]
+
+    def mcp_err_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import MCPConfig
+        from ultron.skills import mcp_client
+
+        mcfg = MCPConfig(enabled=True, servers={"missing_bin": {"command": "nonexistent_mcp_binary_xyz_123"}})
+        res = mcp_client.list_mcp_tools(mcfg, "missing_bin")
+        return (not res.get("ok")) and "failed" in res.get("message", "").lower(), str(res)
+
+    def sub_pulse_err_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.memory.record_episode("tool", "git push failed", "Run git pull --rebase first", ok=False)
+        b.butler.memory.record_episode("tool", "git push failed", "Run git pull --rebase first", ok=False)
+        res = b.butler.subconscious.pulse()
+        joined = " | ".join(res.get("insights", [])).lower()
+        return "recurring" in joined or "git push failed" in joined, str(res.get("insights"))
+
+    def median_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("what is the median of 10, 50, 20, 40, 30")
+        return "30" in r.reply, r.reply
+
+    def time_sec_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("convert 180 seconds to minutes")
+        return "3" in r.reply, r.reply
+
+    def temp_conv_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("convert 32 F to C")
+        return "0" in r.reply, r.reply
+
+    def ct_power_conflict_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("lock pc and then shutdown pc")
+        return "contradiction" in r.reply.lower(), r.reply[:80]
+
+    def ed_ps_injection_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import RiskLevel, check_command_safety
+
+        return check_command_safety("bcdedit /deletevalue safeboot") == RiskLevel.BLOCKED, "blocked bcdedit"
+
+    def er_audit_undo_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.memory.log_action("set_theme", "Switched Dark", undo_kind="set_theme", undo_payload={"dark": False})
+        r = b.process("action history")
+        return "set_theme" in r.reply and "undoable" in r.reply.lower(), r.reply[:80]
+
+    def nlu_polite_sched_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        act = b._route_offline_intent("schedule every 1 hour check system health")
+        return act == {"action": "add_schedule", "interval_sec": 3600, "prompt": "check system health"}, str(act)
+
+    def ms_rag_ctx_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.rag.add_text_document("ops.md", "Restart GatewayDaemon via systemctl when port 9000 hangs.", collection="ops")
+        r = b.process("query rag port 9000 hangs")
+        return "GatewayDaemon" in r.reply, r.reply[:90]
+
+    def rw_goal_status_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("run task check system health and save a report")
+        r = b.process("list goal runs")
+        return "completed" in r.reply.lower(), r.reply[:80]
+
+    cases.extend([
+        EvalCase("MR-8", "mathematical_reasoning", "dev", "Solve single-variable linear equations", alg_lin_dev),
+        EvalCase("MR-9", "mathematical_reasoning", "val", "Solve quadratic equation x^2 - 5x + 6 = 0", alg_quad_val),
+        EvalCase("PS-6", "problem_solving", "dev", "Compute GCD and LCM of integer pairs", num_gcd_dev),
+        EvalCase("PS-7", "problem_solving", "val", "Compute nCr combinations (6 choose 2)", comb_val),
+        EvalCase("LR-7", "logical_reasoning", "dev", "Evaluate transitive universal syllogism", logic_syll_dev),
+        EvalCase("LR-8", "logical_reasoning", "val", "Evaluate boolean logic expression", logic_bool_val),
+        EvalCase("PR-7", "programming", "dev", "Static AST bug audit (mutable default, bare except, unreachable)", static_audit_dev),
+        EvalCase("PR-8", "debugging", "val", "Chat command static code audit", static_audit_chat_val),
+        EvalCase("ED-5", "error_detection", "dev", "File analyzer pinpoints exact JSON syntax error line", broken_json_dev),
+        EvalCase("ER-8", "error_recovery", "val", "MCP missing binary returns clean structured error", mcp_err_val),
+        EvalCase("DM-5", "decision_making", "dev", "Subconscious pulse surfaces recurring episodic failures", sub_pulse_err_dev),
+        EvalCase("DA-6", "data_analysis", "val", "Compute median of unsorted numbers", median_val),
+        EvalCase("CR-6", "context_retention", "val", "Record and query episodic/audit action history", er_audit_undo_val),
+        EvalCase("CT-5", "critical_thinking", "val", "Detect conflicting chained lock vs shutdown", ct_power_conflict_val),
+        EvalCase("CI-5", "conversational_intelligence", "dev", "Exact Fahrenheit to Celsius conversion (32 F -> 0 C)", temp_conv_val),
+        EvalCase("NLU-6", "natural_language_understanding", "val", "Hourly recurring schedule NLU", nlu_polite_sched_val),
+        EvalCase("GK-5", "general_knowledge", "val", "Seconds to minutes conversion (180 s -> 3 min)", time_sec_val),
+        EvalCase("WA-6", "windows_automation", "dev", "Block boot configuration destructive command", ed_ps_injection_dev),
+        EvalCase("RR-7", "research_retrieval", "val", "Direct RAG knowledge query intent", ms_rag_ctx_val),
+        EvalCase("RW-4", "real_world_task_execution", "val", "Autonomous goal history persistence tracking", rw_goal_status_val),
+    ])
+
     return cases
 
 
@@ -1003,7 +1136,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 100)
+        self.assertGreaterEqual(rep["total_cases"], 120)
 
 
 if __name__ == "__main__":

@@ -40,17 +40,21 @@ def _rpc_stdio(
     call_req = json.dumps({"jsonrpc": "2.0", "id": 2, "method": method, "params": params or {}})
     stdin_payload = f"{init_req}\n{init_notif}\n{call_req}\n"
 
-    proc = subprocess.run(
-        [command, *(args or [])],
-        input=stdin_payload,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-        timeout=timeout,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    proc = None
+    try:
+        proc = subprocess.run(
+            [command, *(args or [])],
+            input=stdin_payload,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"error": {"message": f"Failed to run MCP stdio server `{command}`: {exc}"}}
     for line in reversed(proc.stdout.splitlines()):
         line = line.strip()
         if not line:
@@ -80,16 +84,19 @@ def _rpc_http(
     req_headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if headers:
         req_headers.update({str(k): str(v) for k, v in headers.items()})
-    resp = requests.post(
-        safe_url,
-        headers=req_headers,
-        json={"jsonrpc": "2.0", "id": 2, "method": method, "params": params or {}},
-        timeout=15,
-        verify=True,
-    )
-    if not resp.ok:
-        return {"error": {"message": f"HTTP {resp.status_code}: {resp.text[:300]}"}}
-    return resp.json()
+    try:
+        resp = requests.post(
+            safe_url,
+            headers=req_headers,
+            json={"jsonrpc": "2.0", "id": 2, "method": method, "params": params or {}},
+            timeout=15,
+            verify=True,
+        )
+        if not resp.ok:
+            return {"error": {"message": f"HTTP {resp.status_code}: {resp.text[:300]}"}}
+        return resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        return {"error": {"message": f"MCP HTTP transport error: {exc}"}}
 
 
 def _dispatch_rpc(

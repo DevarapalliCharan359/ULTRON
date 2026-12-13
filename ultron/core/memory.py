@@ -667,3 +667,14 @@ class ButlerMemory:
                 scored.append((overlap, r))
         scored.sort(key=lambda item: (item[0], item[1].get("ok", 0)), reverse=True)
         return [r for _, r in scored[:limit]]
+
+    def recurring_error_episodes(self, min_hits: int = 2, limit: int = 5) -> list[dict[str, Any]]:
+        """Return unresolved error episodes that have recurred multiple times."""
+        with self._connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM episodic_memory WHERE ok = 0 AND hits >= ? ORDER BY hits DESC, updated_at DESC LIMIT ?",
+                    (max(2, int(min_hits)), limit),
+                ).fetchall()
+            ]

@@ -407,7 +407,39 @@ class UltronBrain:
                 "right": cmp_m.group(3).strip(),
             }
 
-        # Inline code syntax validator ("check code syntax: ...", "validate python: ...")
+        # Explicit boolean logic evaluator & transitive syllogism deduction
+        bool_m = re.match(r"^(?:evaluate|check|solve)\s+(?:logic|bool|boolean)\s*:\s*(.+)$", low)
+        if bool_m:
+            return {"action": "eval_boolean", "expr": bool_m.group(1).strip()}
+        syll_m = re.match(
+            r"^(?:if\s+)?all\s+([a-z]+)\s+are\s+([a-z]+)\s+and\s+all\s+([a-z]+)\s+are\s+([a-z]+)\s*,\s*are\s+all\s+([a-z]+)\s+([a-z]+)\??$",
+            low,
+        )
+        if syll_m:
+            return {
+                "action": "syllogism_check",
+                "a": syll_m.group(1),
+                "b": syll_m.group(2),
+                "c": syll_m.group(3),
+                "d": syll_m.group(4),
+                "q1": syll_m.group(5),
+                "q2": syll_m.group(6),
+            }
+
+        # Linear & quadratic equation solver ("solve 3x + 5 = 20", "solve x^2 - 5x + 6 = 0")
+        eq_m = re.match(r"^(?:solve|find\s+x\s+(?:in|for))\s+([^=]+)=([^=]+)$", low)
+        if eq_m and "x" in eq_m.group(0):
+            return {"action": "solve_equation", "lhs": eq_m.group(1).strip(), "rhs": eq_m.group(2).strip()}
+
+        # Combinatorics, GCD & LCM
+        gcd_m = re.match(r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?(gcd|lcm)\s+(?:of\s+)?(\d+)\s*(?:and|,)\s*(\d+)\??$", low)
+        if gcd_m:
+            return {"action": "gcd_lcm", "op": gcd_m.group(1), "a": int(gcd_m.group(2)), "b": int(gcd_m.group(3))}
+        comb_m = re.match(r"^(?:what(?:'s|\s+is)\s+|calculate\s+)?(\d{1,3})\s+(?:choose|c)\s+(\d{1,3})\??$", low)
+        if comb_m:
+            return {"action": "comb_eval", "n": int(comb_m.group(1)), "k": int(comb_m.group(2))}
+
+        # Inline code syntax validator & static AST bug audit
         code_chk = re.match(
             r"^(?:check\s+code\s+syntax|validate\s+(?:python|code|json)|check\s+python\s+syntax)\s*:\s*(.+)$",
             text,
@@ -415,6 +447,13 @@ class UltronBrain:
         )
         if code_chk:
             return {"action": "validate_code", "code": code_chk.group(1).strip()}
+        code_aud = re.match(
+            r"^(?:audit\s+(?:python|code)|static\s+(?:check|audit))\s*:\s*(.+)$",
+            text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if code_aud:
+            return {"action": "audit_code", "code": code_aud.group(1).strip()}
 
         # Session conversation summary
         if re.search(r"\b(?:summarize|summary\s+of)\s+(?:our\s+|this\s+)?(?:conversation|chat|session)\b", low):
@@ -1077,8 +1116,50 @@ class UltronBrain:
                 )
             )
 
+        if action == "eval_boolean":
+            return BrainResponse(reply=self._eval_safe_boolean(str(intent.get("expr", ""))))
+
+        if action == "syllogism_check":
+            a, b, c, d = str(intent["a"]), str(intent["b"]), str(intent["c"]), str(intent["d"])
+            q1, q2 = str(intent["q1"]), str(intent["q2"])
+            if b == c and q1 == a and q2 == d:
+                reply = f"**Yes** — by transitive syllogism (`All {a} → {b}` and `All {b} → {d}` implies `All {a} → {d}`)."
+            elif a == d and q1 == c and q2 == b:
+                reply = f"**Yes** — by transitive syllogism (`All {c} → {a}` and `All {a} → {b}` implies `All {c} → {b}`)."
+            else:
+                reply = f"**Insufficient guarantee** from the premises (`All {a} are {b}`, `All {c} are {d}`) to conclude `All {q1} are {q2}`."
+            return BrainResponse(reply=reply, speak_text=reply.replace("*", ""))
+
+        if action == "solve_equation":
+            return BrainResponse(reply=self._solve_single_var_equation(str(intent.get("lhs", "")), str(intent.get("rhs", ""))))
+
+        if action == "gcd_lcm":
+            import math
+
+            op = str(intent.get("op", "gcd"))
+            a_v, b_v = int(intent.get("a", 0)), int(intent.get("b", 0))
+            ans = math.gcd(a_v, b_v) if op == "gcd" else math.lcm(a_v, b_v)
+            return BrainResponse(reply=f"**{op.upper()}({a_v}, {b_v})** = `{ans}`", speak_text=f"The {op} of {a_v} and {b_v} is {ans}.")
+
+        if action == "comb_eval":
+            import math
+
+            n_v, k_v = int(intent.get("n", 0)), int(intent.get("k", 0))
+            if k_v > n_v or k_v < 0:
+                return BrainResponse(reply=f"`{n_v} choose {k_v}` is `0` (requires `0 <= k <= n`).")
+            ans = math.comb(n_v, k_v)
+            return BrainResponse(reply=f"**Result:** `{n_v} choose {k_v} = {ans}`", speak_text=f"{n_v} choose {k_v} is {ans}.")
+
         if action == "validate_code":
             return BrainResponse(reply=self._validate_inline_code(str(intent.get("code", ""))))
+
+        if action == "audit_code":
+            code = str(intent.get("code", ""))
+            clean = re.sub(r"^```(?:python)?\s*|\s*```$", "", code.strip(), flags=re.IGNORECASE).strip()
+            issues = AgentBuilder.audit_python_code(clean)
+            if not issues:
+                return BrainResponse(reply="**Static Python Audit:** No syntax or structural issues detected.")
+            return BrainResponse(reply="**Static Python Audit Findings:**\n" + "\n".join(f"- {it}" for it in issues))
 
         if action == "summarize_conversation":
             msgs = self.butler.memory.recent_messages(limit=20, session_id=self.session_id)
@@ -2314,6 +2395,17 @@ class UltronBrain:
                 return BrainResponse(reply=f"**Image OCR (`{p.name}`):**\n```\n{ocr[:3000]}\n```", artifacts=[str(p)])
             return BrainResponse(reply=f"Loaded image `{p.name}` ({p.stat().st_size} bytes).", artifacts=[str(p)])
 
+        if ext == ".json":
+            raw_json = p.read_text(encoding="utf-8", errors="replace")
+            try:
+                json.loads(raw_json)
+            except json.JSONDecodeError as exc:
+                fix = f"Fix invalid JSON syntax at line {exc.lineno} col {exc.colno}: {exc.msg}"
+                self.butler.memory.record_episode("JSONDecodeError", f"{p.name}: {exc.msg}", fix, ok=True)
+                return BrainResponse(
+                    reply=f"**JSON Syntax Error in `{p.name}`** (line {exc.lineno}, col {exc.colno}): `{exc.msg}`.\n\n- **Hint**: {fix}"
+                )
+
         if ext in {".csv", ".tsv", ".json", ".jsonl", ".xlsx", ".xls"}:
             res = data_processor.profile_dataset(str(p), self.config.output_dir)
             if not res.get("ok"):
@@ -2446,6 +2538,96 @@ class UltronBrain:
         if res.get("ok"):
             self.butler.memory.mark_undone(int(item["id"]))
         return res
+    @staticmethod
+    def _eval_safe_boolean(expr: str) -> str:
+        import ast
+
+        norm = re.sub(r"\btrue\b", "True", expr.strip(), flags=re.IGNORECASE)
+        norm = re.sub(r"\bfalse\b", "False", norm, flags=re.IGNORECASE)
+
+        def _ev(node: ast.AST) -> bool:
+            if isinstance(node, ast.Expression):
+                return _ev(node.body)
+            if isinstance(node, ast.Constant) and isinstance(node.value, bool):
+                return bool(node.value)
+            if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+                return not _ev(node.operand)
+            if isinstance(node, ast.BoolOp):
+                vals = [_ev(v) for v in node.values]
+                return all(vals) if isinstance(node.op, ast.And) else any(vals)
+            raise ValueError("Unsupported boolean expression")
+
+        try:
+            res = _ev(ast.parse(norm, mode="eval"))
+            return f"**Boolean Result:** `{res}`"
+        except Exception as exc:
+            return f"Could not evaluate boolean expression `{expr}`: {exc}"
+
+    @staticmethod
+    def _solve_single_var_equation(lhs_raw: str, rhs_raw: str) -> str:
+        import ast
+        import math
+        import operator
+
+        def _normalize(s: str) -> str:
+            out = s.replace("^", "**").strip()
+            out = re.sub(r"(\d)\s*([xX])", r"\1*\2", out)
+            out = re.sub(r"\b[xX]\b", "x", out)
+            return out
+
+        def _eval_poly(expr: str, x_val: float) -> float:
+            ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
+            uops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+            def _walk(node: ast.AST) -> float:
+                if isinstance(node, ast.Expression):
+                    return _walk(node.body)
+                if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+                    return float(node.value)
+                if isinstance(node, ast.Name) and node.id == "x":
+                    return x_val
+                if isinstance(node, ast.UnaryOp) and type(node.op) in uops:
+                    return float(uops[type(node.op)](_walk(node.operand)))
+                if isinstance(node, ast.BinOp) and type(node.op) in ops:
+                    if isinstance(node.op, ast.Pow):
+                        exp_v = _walk(node.right)
+                        if abs(exp_v) > 5:
+                            raise ValueError("Degree too high")
+                        return float(_walk(node.left) ** exp_v)
+                    return float(ops[type(node.op)](_walk(node.left), _walk(node.right)))
+                raise ValueError("Unsupported term")
+
+            return _walk(ast.parse(expr, mode="eval"))
+
+        try:
+            poly = f"({_normalize(lhs_raw)}) - ({_normalize(rhs_raw)})"
+            # Exact finite differences on quadratic f(x) = a*x^2 + b*x + c
+            c = _eval_poly(poly, 0.0)
+            f1 = _eval_poly(poly, 1.0)
+            fm1 = _eval_poly(poly, -1.0)
+            a = 0.5 * (f1 + fm1 - 2.0 * c)
+            b = 0.5 * (f1 - fm1)
+            if abs(a) < 1e-9:
+                if abs(b) < 1e-9:
+                    return "**Identity (all x)**" if abs(c) < 1e-9 else "**No solution**"
+                sol = -c / b
+                fmt = int(round(sol)) if abs(sol - round(sol)) < 1e-9 else round(sol, 6)
+                return f"**Solution:** `x = {fmt}`"
+            disc = b * b - 4.0 * a * c
+            if disc >= -1e-9:
+                sd = math.sqrt(max(0.0, disc))
+                r1 = (-b + sd) / (2.0 * a)
+                r2 = (-b - sd) / (2.0 * a)
+                f_r1 = int(round(r1)) if abs(r1 - round(r1)) < 1e-9 else round(r1, 6)
+                f_r2 = int(round(r2)) if abs(r2 - round(r2)) < 1e-9 else round(r2, 6)
+                if f_r1 == f_r2:
+                    return f"**Solution:** `x = {f_r1}`"
+                lo, hi = sorted([f_r1, f_r2])
+                return f"**Solutions:** `x = {lo}` or `x = {hi}`"
+            return f"**Complex roots** (discriminant `{round(disc, 4)} < 0`)."
+        except Exception as exc:
+            return f"Could not solve equation `{lhs_raw} = {rhs_raw}` cleanly: {exc}"
+
     @staticmethod
     def _validate_inline_code(code: str) -> str:
         import ast

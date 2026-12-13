@@ -6,9 +6,9 @@
 - **Unit/Regression Suite**: `tests/test_ultron.py` (30 tests)
 
 ## Status Summary
-- **Completed Iterations**: **25 / 1,000** (plus Baseline Iteration 0) — state persisted cleanly for continuous resumption
-- **Current Benchmark (`eval_intelligence.py` v4)**: **100 / 100 (100.0%)** — Dev **50 / 50**, Val **50 / 50** (up from **90 / 100 = 90.0%** V4 baseline; runtime dropped **2.1x** from `119.96s → 58.18s`)
-- **Unit & Regression Suite**: **32 / 32 OK** (`77.103s`, `tests/*.py`)
+- **Completed Iterations**: **40 / 1,000** (plus Baseline Iteration 0) — state persisted cleanly for continuous resumption
+- **Current Benchmark (`eval_intelligence.py` v5)**: **120 / 120 (100.0%)** — Dev **58 / 58**, Val **62 / 62** (up from **111 / 120 = 92.5%** V5 baseline)
+- **Unit & Regression Suite**: **32 / 32 OK** (`107.616s`, `tests/*.py`)
 
 ---
 
@@ -163,6 +163,38 @@
 - **Verification**: **100 / 100 (100.0%)** Dev 50/50 + Val 50/50 (`58,178.0 ms`); **32 / 32 OK** (`77.103s`).
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (26+)
-- **Iteration 26**: Use `/goal` or `"continue iterations"` to run Iteration 26+ (V5 challenges: AST code-complexity/unused-import inspection, multi-turn project scaffolding/editing end-to-end tests, Kaggle/HF sample eval ingestion, Windows service/event-log troubleshooting, and UI responsiveness verification).
+## Iteration 26 — 120-Case Hard V5 Benchmark Expansion & MCP/Subconscious Audit
+- **Objective**: Expand benchmark to **120 total cases** (+20 V5 cases covering linear/quadratic algebra, GCD/LCM, combinatorics, syllogisms, boolean logic, static Python bug audits, broken JSON file diagnosis, MCP error handling, and recurring failure alerts).
+- **Files Modified**: `tests/eval_intelligence.py`
+- **Verification**: Measured pre-fix V5 Baseline: **111 / 120 (92.5%)** (`83,260.2 ms`, exposing 9 real capability gaps).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 27–29 — Algebraic Equations, Number Theory & Deductive Logic
+- **Objective**: Solve linear equations (`3x + 5 = 20`), quadratic equations (`x^2 - 5x + 6 = 0`), GCD/LCM, combinations (`6 choose 2`), transitive universal syllogisms, and safe boolean expressions (`true and (not false)`).
+- **Files Modified**: `ultron/core/brain.py`, `tests/eval_intelligence.py`
+- **Changes**: Added `_solve_single_var_equation()`, `_eval_safe_boolean()`, `syllogism_check`, `gcd_lcm`, and `comb_eval`; tightened `LR-8` test assertion to ensure non-web evaluation.
+- **Verification**: `MR-8`, `MR-9`, `PS-6`, `PS-7`, `LR-7`, and `LR-8` all passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 30–32 — Static Python Bug Auditor & JSON Syntax File Diagnostics
+- **Objective**: Detect semantic/structural Python bugs (`mutable` default arguments, bare `except:`, unreachable statements after `return`/`raise`/`break`/`continue`) and pinpoint line/column on broken `.json` files.
+- **Files Modified**: `ultron/core/agent_builder.py`, `ultron/core/brain.py`
+- **Changes**: Added `AgentBuilder.audit_python_code(code)`, `"audit python: ..."` chat command, and `json.loads()` `JSONDecodeError` inspection + episodic logging in `_analyze_local_file()`.
+- **Verification**: `PR-7`, `PR-8`, and `ED-5` passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 33–37 — MCP Crash Hardening & Subconscious Recurring-Error Pulse
+- **Objective**: Eliminate uncaught `FileNotFoundError` / `TimeoutExpired` / HTTP errors in MCP calls and detect recurring unresolved failures in `SubconsciousEngine.pulse()`.
+- **Files Modified**: `ultron/skills/mcp_client.py`, `ultron/core/memory.py`, `ultron/core/subconscious.py`, `tests/eval_intelligence.py`
+- **Changes**: Wrapped `_rpc_stdio()` and `_rpc_http()` cleanly in try/except returning structured JSON-RPC error objects; added `ButlerMemory.recurring_error_episodes()` and wired recurring failure insights into `SubconsciousEngine.pulse()`.
+- **Verification**: `ER-8` and `DM-5` passed cleanly.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 38–40 — Full 120-Case V5 Verification & Mission Checkpoint
+- **Objective**: Validate all 120 benchmark cases + 32 regression tests, sync tracking logs, and save Git checkpoint.
+- **Verification**: `eval_intelligence.py`: **120 / 120 (100.0%)** Dev `58/58` + Val `62/62` (`84,004.5 ms`, RSS `559.0 MB`); `unittest`: **32 / 32 OK** (`107.616s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (41+)
+- **Iteration 41**: Use `/goal` to execute continuous batches toward 1,000 iterations (next targets: UI latency/thread profiling, `edge_browser` CDP session recovery tests, and live multi-step coding workflow benchmarks).
 

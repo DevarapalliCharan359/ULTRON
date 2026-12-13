@@ -23,3 +23,7 @@
 | BUG-019 | Eval `CR-5`/`CI-4` | `memory.py`, `brain.py` | Duplicate pending tasks allowed; conversation summary fell to web search | Fixed & Verified | Iter 18 |
 | BUG-020 | Eval `LR-5`/`LR-6`/`MR-7` | `brain.py` | Fraction/unit comparisons and sequential inventory word arithmetic fell to web search | Fixed & Verified | Iter 19 |
 | BUG-021 | Eval `PR-6`/`ED-4`/`ER-6`/`RR-5`/`RR-6` | `brain.py`, `rag.py`, `task_runner.py`, `web_agent.py` | Missing inline syntax check, `.py` AST file check, source-diverse RAG, ReAct episode hints, web bullet dedup | Fixed & Verified | Iter 20–24 |
+| BUG-022 | Audit `mcp_client.py` / Eval `ER-8` | `mcp_client.py` | Missing MCP binary / timeout / HTTP network errors raised unhandled exceptions instead of structured RPC error dicts | Fixed & Verified | Iter 33 |
+| BUG-023 | Audit `subconscious.py` / Eval `DM-5` | `memory.py`, `subconscious.py` | Subconscious `pulse()` ignored recurring unresolved error episodes (`ok=0`) | Fixed & Verified | Iter 34 |
+| BUG-024 | Eval `PR-7`/`PR-8`/`ED-5` | `agent_builder.py`, `brain.py` | No Python semantic bug audit (mutable defaults, bare except, unreachable code) or `.json` line/col syntax pinpoint | Fixed & Verified | Iter 30–32 |
+| BUG-025 | Eval `MR-8`/`MR-9`/`PS-6`/`PS-7`/`LR-7`/`LR-8` | `brain.py` | Missing equation solver, GCD/LCM/nCr, syllogism & boolean evaluator; `LR-8` eval check also fixed for non-web assert | Fixed & Verified | Iter 27–29 |

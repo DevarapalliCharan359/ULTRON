@@ -13,6 +13,8 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 | **Iterations 12–15** | 2026-12-13 | **38 / 38 (100.0%)** | **42 / 42 (100.0%)** | **80 / 80 (100.0%)** | **53,329.9** | 566.5 | All 80 V3 cases pass; 11s faster via RAG corpus cache |
 | **Iteration 16 (V4 Baseline)** | 2026-12-13 | 45 / 50 (90.0%) | 45 / 50 (90.0%) | **90 / 100 (90.0%)** | 119,961.6 | 572.3 | Expanded +20 harder V4 cases (100 total); exposed HF Hub stall + 10 gaps |
 | **Iterations 17–25** | 2026-12-13 | **50 / 50 (100.0%)** | **50 / 50 (100.0%)** | **100 / 100 (100.0%)** | **58,178.0** | 565.1 | **100 / 100 V4 Pass** + **2.1x faster** via cache-first HF loading |
+| **Iteration 26 (V5 Baseline)** | 2026-12-13 | 53 / 58 (91.4%) | 58 / 62 (93.5%) | **111 / 120 (92.5%)** | 83,260.2 | 564.3 | Expanded +20 harder V5 cases (120 total: algebra, syllogisms, static audit, MCP, JSON, pulse) |
+| **Iterations 27–40** | 2026-12-13 | **58 / 58 (100.0%)** | **62 / 62 (100.0%)** | **120 / 120 (100.0%)** | 84,004.5 | **559.0** | **120 / 120 V5 Pass** across all 20 Dev + Held-Out Val categories |
 
 ## Iteration 0 Category Breakdown
 - **Passed (Dev & Val)**: `general_knowledge`, `logical_reasoning`, `decision_making`, `error_detection`, `multi_step_instruction`, `windows_automation`, `research_retrieval`, `data_analysis`, `creative_thinking`, `real_world_task_execution`.

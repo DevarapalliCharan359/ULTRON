@@ -159,6 +159,14 @@ class SubconsciousEngine:
         if due:
             insights.append(f"{len(due)} scheduled automation(s) due")
 
+        try:
+            for ep in self.memory.recurring_error_episodes(min_hits=2, limit=2):
+                insights.append(
+                    f"Recurring unresolved error ({ep['hits']}x): {ep['signature'][:80]}"
+                )
+        except Exception:
+            pass
+
         # Periodic passive awareness note (at most once every 3 minutes)
         if insights:
             sig = " | ".join(insights)

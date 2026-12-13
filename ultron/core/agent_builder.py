@@ -247,6 +247,43 @@ class AgentBuilder:
         }
 
     @staticmethod
+    def audit_python_code(code: str) -> list[str]:
+        """Run static AST analysis to detect syntax errors, mutable defaults, bare excepts, and unreachable code."""
+        import ast
+
+        issues: list[str] = []
+        try:
+            tree = ast.parse(code)
+        except SyntaxError as exc:
+            return [f"SyntaxError at line {exc.lineno} col {exc.offset or 1}: {exc.msg}"]
+
+        def _check_block(stmts: list[ast.stmt]) -> None:
+            terminated = False
+            for st in stmts:
+                if terminated:
+                    issues.append(f"Unreachable statement at line {st.lineno} after return/raise/break/continue.")
+                    break
+                if isinstance(st, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                    terminated = True
+                for child_attr in ("body", "orelse", "finalbody"):
+                    sub = getattr(st, child_attr, None)
+                    if isinstance(sub, list) and sub and all(isinstance(x, ast.stmt) for x in sub):
+                        _check_block(sub)
+
+        _check_block(tree.body)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                all_defs = list(node.args.defaults) + [d for d in node.args.kw_defaults if d is not None]
+                for d_val in all_defs:
+                    if isinstance(d_val, (ast.List, ast.Dict, ast.Set)):
+                        issues.append(
+                            f"Mutable default argument in function `{node.name}` at line {node.lineno}; use `None` instead."
+                        )
+            elif isinstance(node, ast.ExceptHandler) and node.type is None:
+                issues.append(f"Bare `except:` clause at line {node.lineno}; catch specific exceptions.")
+        return issues
+
+    @staticmethod
     def open_in_vscode(target: str | Path, line: int = 0) -> dict[str, Any]:
         """Open a file or folder in Visual Studio Code."""
         p = Path(str(target).strip().strip('"').strip("'")).expanduser()
