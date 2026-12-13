@@ -406,10 +406,39 @@ class ButlerMemory:
     def upsert_subconscious_memory(
         self, kind: str, topic: str, fact: str, confidence: float = 0.85
     ) -> dict[str, Any]:
+        import re
+
+        clean_kind = kind.strip() or "fact"
         clean_topic = topic.strip()[:80] or "general"
         clean_fact = fact.strip()[:500]
+        low_fact = clean_fact.lower()
         now = _utc_now()
         with self._connect() as conn:
+            # Belief revision: profile name updates supersede old profile names
+            if clean_topic.lower() == "profile" and re.search(r"\b(?:my\s+name\s+is|call\s+me)\b", low_fact):
+                conn.execute(
+                    "DELETE FROM subconscious_memories WHERE lower(topic) = 'profile' AND (lower(fact) LIKE '%my name is%' OR lower(fact) LIKE '%call me%') AND lower(fact) != lower(?)",
+                    (clean_fact,),
+                )
+            # Belief revision: opposite preferences ('never use X' vs 'i prefer X' / 'always use X') reconcile cleanly
+            if clean_kind.lower() == "preference":
+                m_neg = re.search(r"\b(?:never\s+use|i\s+hate|i\s+dislike|don'?t\s+ever)\s+([^,.;!\n]+)", low_fact)
+                m_pos = re.search(r"\b(?:i\s+prefer|i\s+like|always\s+use|please\s+always)\s+([^,.;!\n]+)", low_fact)
+                if m_neg:
+                    target = m_neg.group(1).strip()
+                    if len(target) >= 3:
+                        conn.execute(
+                            "DELETE FROM subconscious_memories WHERE lower(kind) = 'preference' AND lower(topic) = 'style' AND lower(fact) LIKE ?",
+                            (f"%{target}%",),
+                        )
+                elif m_pos and clean_topic.lower() == "style":
+                    target = m_pos.group(1).strip()
+                    if len(target) >= 3:
+                        conn.execute(
+                            "DELETE FROM subconscious_memories WHERE lower(kind) = 'preference' AND lower(topic) = 'avoid' AND lower(fact) LIKE ?",
+                            (f"%{target}%",),
+                        )
+
             existing = conn.execute(
                 "SELECT * FROM subconscious_memories WHERE lower(topic) = lower(?) AND lower(fact) = lower(?) LIMIT 1",
                 (clean_topic, clean_fact),
@@ -426,7 +455,7 @@ class ButlerMemory:
                 INSERT INTO subconscious_memories (kind, topic, fact, confidence, hits, created_at, updated_at)
                 VALUES (?, ?, ?, ?, 1, ?, ?)
                 """,
-                (kind.strip() or "fact", clean_topic, clean_fact, float(confidence), now, now),
+                (clean_kind, clean_topic, clean_fact, float(confidence), now, now),
             )
             row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (cur.lastrowid,)).fetchone()
             return dict(row) if row else {}

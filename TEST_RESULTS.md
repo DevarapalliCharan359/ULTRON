@@ -5,3 +5,5 @@
 | 2026-12-13 | Baseline (Iter 0) | 30 / 30 OK (`20.7s`) | 29 / 40 (`72.5%`: Dev 17/20, Val 12/20) | 35.4s | Baseline Verified |
 | 2026-12-13 | Iteration 1 | — | 30 / 40 (`75.0%`: Dev 17/20, Val 13/20) | 36.7s | Iter 1 Verified |
 | 2026-12-13 | Iterations 2–5 | 32 / 32 OK (`tests/*.py`, `74.6s`) | **40 / 40 (`100.0%`: Dev 20/20, Val 20/20)** | 37.5s | Iter 2–5 Verified |
+| 2026-12-13 | Iteration 6 (V2 Baseline) | — | 51 / 60 (`85.0%`: Dev 24/29, Val 27/31) | 55.4s | Iter 6 Baseline |
+| 2026-12-13 | Iterations 7–10 | 32 / 32 OK (`tests/*.py`, `66.953s`) | **60 / 60 (`100.0%`: Dev 29/29, Val 31/31)** | 51.2s | Iter 7–10 Verified |

@@ -6,9 +6,9 @@
 - **Unit/Regression Suite**: `tests/test_ultron.py` (30 tests)
 
 ## Status Summary
-- **Completed Iterations**: **5 / 1,000** (plus Baseline Iteration 0) — state persisted for continuous resumption
-- **Current Benchmark (`eval_intelligence.py`)**: **40 / 40 (100.0%)** — Dev **20 / 20**, Val **20 / 20** (up from **29 / 40 = 72.5%** baseline)
-- **Unit & Regression Suite**: **32 / 32 OK** (`test_ultron.py` + `eval_intelligence.py`)
+- **Completed Iterations**: **10 / 1,000** (plus Baseline Iteration 0) — state persisted for continuous resumption
+- **Current Benchmark (`eval_intelligence.py` v2)**: **60 / 60 (100.0%)** — Dev **29 / 29**, Val **31 / 31** (up from **51 / 60 = 85.0%** v2 baseline)
+- **Unit & Regression Suite**: **32 / 32 OK** (`66.953s`, `tests/*.py`)
 
 ---
 
@@ -50,7 +50,40 @@
 - **Verification**: `CR-2` and `PL-2` passed; overall benchmark reached **40 / 40 (100.0%)** across all 20 categories and **32 / 32** `unittest` tests passed (`OK`).
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (6+)
-- **Iteration 6**: Expand harder benchmark cases in `eval_intelligence.py` (stress-testing multi-turn code debugging, contradictory RAG facts, Kaggle open dataset evaluation/ingestion, Win11 service diagnostics, and deeper ReAct goal recovery).
-- **Iteration 7**: Evaluate public Kaggle/HuggingFace datasets for conversational intent classification, reasoning, and Python debugging (`DATASETS.md`).
+## Iteration 6 — Harder 60-Case Benchmark Expansion (V2)
+- **Objective**: Gradually raise benchmark difficulty per Section 4 with 20 harder Dev/Validation cases covering memory belief revision, code-aware RAG chunking, percentage-delta/power/root math, polyglot tracebacks, task pronoun follow-ups, slow-PC diagnostics, and security edge cases.
+- **Files Modified**: `tests/eval_intelligence.py`
+- **Verification**: Ran 60-case V2 Baseline prior to code fixes: **51 / 60 (85.0%)** — Dev `24/29 (82.8%)`, Val `27/31 (87.1%)`, `55,365.1 ms`, exposing 9 real capability gaps (`MEM-3`, `MEM-4`, `RAG-3`, `MR-3`, `MR-4`, `DB-3`, `DB-4`, `CR-3`, `PL-3`).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 7 — Subconscious Belief Revision & Preference Reconciliation
+- **Objective**: Supersede stale profile/name facts and reconcile opposing style preferences (`prefer X` vs `never use X`) instead of accumulating contradictory long-term memories.
+- **Files Modified**: `ultron/core/memory.py`
+- **Changes**: Added conflict resolution rules inside `ButlerMemory.upsert_subconscious_memory()`.
+- **Verification**: `MEM-3` and `MEM-4` passed cleanly in `eval_intelligence.py`.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 8 — Boundary-Aware Code & Markdown RAG Chunking
+- **Objective**: Prevent `_chunk_text()` from slicing Python/JS/Java/C++ functions mid-body across chunk splits.
+- **Files Modified**: `ultron/core/rag.py`
+- **Changes**: Upgraded `_chunk_text()` to prefer splitting right before `def`, `async def`, `class`, `function`, `public`/`private`/`protected`, Markdown headings, or blank paragraph breaks without overlapping backward across a clean boundary.
+- **Verification**: `RAG-3` passed (`def beta():` preserved cleanly on chunk boundary).
+- **Outcome**: **COMPLETE**.
+
+## Iteration 9 — Percentage-Delta Math, Powers/Roots & Polyglot Debugging
+- **Objective**: Support `increase/decrease X by Y%`, `2^10`, `sqrt(N)` / `square root of N`, and diagnose JS, Java, C/C++, and PowerShell errors cleanly offline.
+- **Files Modified**: `ultron/core/brain.py`
+- **Changes**: Added `pct_delta`, `sqrt_m`, caret-to-exponent translation, safe `ast.Call` `sqrt` evaluator in `_eval_safe_math()`, and expanded `_diagnose_traceback()` rules for `ReferenceError`, `NullPointerException`, `ClassNotFoundException`, C++ linker/segfault errors, and `CommandNotFoundException`.
+- **Verification**: `MR-3`, `MR-4`, `DB-3`, and `DB-4` all passed.
+- **Outcome**: **COMPLETE**.
+
+## Iteration 10 — Task Pronoun Retention, Slow-PC Planner & Open Dataset Audit
+- **Objective**: Support `complete it` / `finish it` after creating a task, route `diagnose slow pc` to `system_health`, and research vetted open datasets (`GSM8K`, `MBPP`, `HumanEval`, `CoQA`).
+- **Files Modified**: `ultron/core/brain.py`, `ultron/core/task_runner.py`, `DATASETS.md`
+- **Changes**: Added `self._last_task_ref` context tracking on `add_task` + `complete_task` pronoun routing; added `slow pc` / `diagnose pc` patterns to `AutonomousTaskRunner._run_deterministic_plan()`; researched and documented licenses and compatibility for `GSM8K` (MIT), `MBPP` (CC-BY-4.0), `HumanEval` (MIT), and `CoQA` in `DATASETS.md`.
+- **Verification**: `CR-3` and `PL-3` passed; 60-case V2 Eval jumped **51/60 (85.0%) → 60/60 (100.0%)** (`51,196.2 ms`); full `unittest` suite passed **32 / 32 OK (`66.953s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (11+)
+- **Iteration 11**: Ingest a compact sample of MIT-licensed **GSM8K / HumanEval** evaluation problems into `eval_intelligence.py` v3 and improve local ReAct / LLM-error recovery and `RAGEngine` in-memory TF-IDF query caching.
 

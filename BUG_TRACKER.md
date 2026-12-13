@@ -9,3 +9,7 @@
 | BUG-005 | Eval `MR-2`/`PS-1` | `brain.py` | Math engine misses compound `% of`, `% off`, and unit conversions | Fixed & Verified | Iter 3 |
 | BUG-006 | Eval `CT-1`/`CT-2`/`CI-2`/`NLU-2` | `brain.py` | Contradictory chains run unflagged; incomplete commands fall to web; `could you please` prefix misses reminder regex | Fixed & Verified | Iter 4 |
 | BUG-007 | Eval `CR-2`/`PL-2` | `brain.py`, `task_runner.py` | Volume/brightness follow-ups (`make it louder`) unsupported; `network status` missing in deterministic planner | Fixed & Verified | Iter 5 |
+| BUG-008 | Eval `MEM-3`/`MEM-4` | `memory.py` | Contradictory preferences and updated profile names stayed duplicated alongside stale facts | Fixed & Verified | Iter 7 |
+| BUG-009 | Eval `RAG-3` | `rag.py` | `_chunk_text()` sliced code files mid-function regardless of `def`/`class`/section boundaries | Fixed & Verified | Iter 8 |
+| BUG-010 | Eval `MR-3`/`MR-4`/`DB-3`/`DB-4` | `brain.py` | Missing `%` delta, `sqrt`/`^` math, and JS/Java/C++/PowerShell offline traceback rules | Fixed & Verified | Iter 9 |
+| BUG-011 | Eval `CR-3`/`PL-3` | `brain.py`, `task_runner.py` | No task pronoun completion (`complete it`) and `diagnose slow pc` fell to web surf | Fixed & Verified | Iter 10 |

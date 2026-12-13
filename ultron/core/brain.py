@@ -50,6 +50,7 @@ class UltronBrain:
         self.session_id = "default"
         self.history: list[dict[str, str]] = []
         self._last_domain: str = ""
+        self._last_task_ref: str = ""
 
     def new_session(self, title: str = "New Chat") -> dict[str, Any]:
         sess = self.butler.memory.create_session(title)
@@ -370,6 +371,16 @@ class UltronBrain:
         ):
             return {"action": "time_date"}
 
+        pct_delta = re.match(
+            r"^(?:what(?:'s|\s+is)\s+)?(increase|decrease|reduce|raise)\s+(\d+(?:\.\d+)?)\s+by\s+(\d+(?:\.\d+)?)%\??$",
+            low,
+        )
+        if pct_delta:
+            sign = "+" if pct_delta.group(1) in {"increase", "raise"} else "-"
+            return {"action": "math_eval", "expr": f"{pct_delta.group(2)} * (1 {sign} ({pct_delta.group(3)} / 100.0))"}
+        sqrt_m = re.match(r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+)?(?:square\s+root\s+of|sqrt\s*\(?)\s*(\d+(?:\.\d+)?)\)?\??$", low)
+        if sqrt_m:
+            return {"action": "math_eval", "expr": f"sqrt({sqrt_m.group(1)})"}
         pct_off = re.match(r"^(?:what(?:'s|\s+is)\s+)?(\d+(?:\.\d+)?)\s*%\s+off\s+(\d+(?:\.\d+)?)\??$", low)
         if pct_off:
             return {"action": "math_eval", "expr": f"{pct_off.group(2)} * (1 - ({pct_off.group(1)} / 100.0))"}
@@ -391,7 +402,7 @@ class UltronBrain:
             r"(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)",
             r"((\1 / 100.0) * \2)",
             low,
-        )
+        ).replace("^", "**")
         calc_m = re.match(r"^(?:calculate|compute|eval|what(?:'s|\s+is))\s+([0-9+\-*/().%\s]+)\??$", expanded_math)
         if not calc_m and re.match(r"^[0-9+\-*/().\s]+$", expanded_math):
             calc_m = re.match(r"^([0-9+\-*/().\s]+)$", expanded_math)
@@ -400,7 +411,8 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|attribute|import|name|zerodivision|filenotfound|permission)error)\b",
+            r"(?:modulenotfound|syntax|indentation|type|value|key|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri)error|"
+            r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault)\b",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -437,6 +449,8 @@ class UltronBrain:
         done_task = re.search(r"^(?:complete|finish|done)\s+task\s+(.+)$", text, re.IGNORECASE)
         if done_task:
             return {"action": "complete_task", "ref": done_task.group(1).strip()}
+        if low in {"complete it", "finish it", "mark it done", "mark that done", "complete that"} and self._last_task_ref:
+            return {"action": "complete_task", "ref": self._last_task_ref}
 
         rem_note = re.search(r"^(?:remember(?:\s+that)?|save\s+note|note)\s+(.+)$", text, re.IGNORECASE)
         if rem_note:
@@ -1093,6 +1107,7 @@ class UltronBrain:
         if action == "add_task":
             active = self.config.butler.active_project
             task = self.butler.memory.add_task(str(intent.get("title", "")), project_name=active)
+            self._last_task_ref = str(task.get("id", ""))
             return BrainResponse(reply=f"Added task **#{task['id']}**: {task['title']}")
 
         if action == "list_tasks":
@@ -2292,6 +2307,12 @@ class UltronBrain:
             return f"**Traceback Diagnosis (`ModuleNotFoundError`):**\n- **Cause**: Python cannot import module `{pkg}`.\n- **Fix**: Run `pip install {pkg}` (or activate `.venv` first) and retry.{past_note}"
         low = err_text.lower()
         rules = [
+            ("referenceerror", "ReferenceError (JS/Node)", "The variable/identifier isn't declared in this scope — check spelling, imports/requires, or block scoping (`let`/`const`)."),
+            ("nullpointerexception", "NullPointerException (Java)", "A reference is `null` before dereferencing — add a null check or initialize the object/collection before calling methods on it."),
+            ("classnotfoundexception", "ClassNotFoundException (Java)", "Ensure the missing class/JAR is on the runtime classpath (`-cp`) or Maven/Gradle dependency list."),
+            ("undefined reference", "Linker Error (C/C++)", "A declared symbol has no compiled definition — link the implementation `.cpp`/`.o` file or library flag (`-l...`)."),
+            ("segmentation fault", "Segmentation Fault (C/C++)", "Invalid memory access — check null/dangling pointers, out-of-bounds array indices, and uninitialized pointers."),
+            ("commandnotfoundexception", "CommandNotFoundException (PowerShell)", "The cmdlet or executable isn't on PATH — check spelling or run from the full path / `.venv\\Scripts`."),
             ("syntaxerror", "SyntaxError", "Check for missing quotes, mismatched parentheses/brackets, or missing colons (`:`) near the reported line."),
             ("indentationerror", "IndentationError", "Normalize inconsistent tabs and spaces (stick to 4 spaces per block)."),
             ("keyerror", "KeyError", "A dictionary key is missing at runtime — inspect keys first or use `.get(key, default)`."),
@@ -2309,6 +2330,7 @@ class UltronBrain:
     @staticmethod
     def _eval_safe_math(expr: str) -> float | None:
         import ast
+        import math
         import operator
 
         ops = {
@@ -2329,6 +2351,11 @@ class UltronBrain:
                 return float(node.value)
             if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
                 return float(unary_ops[type(node.op)](_eval(node.operand)))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sqrt" and len(node.args) == 1:
+                val = _eval(node.args[0])
+                if val < 0:
+                    raise ValueError("Negative sqrt")
+                return float(math.sqrt(val))
             if isinstance(node, ast.BinOp) and type(node.op) in ops:
                 left = _eval(node.left)
                 right = _eval(node.right)

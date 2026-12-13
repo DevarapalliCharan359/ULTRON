@@ -284,7 +284,7 @@ class AutonomousTaskRunner:
 
         for clause in clauses:
             cl = clause.lower().strip()
-            if re.search(r"\b(?:system\s+health|cpu|ram|disk\s+space|pc\s+health)\b", cl):
+            if re.search(r"\b(?:system\s+health|cpu|ram|disk\s+space|pc\s+health|slow\s+pc|slow\s+computer|diagnose\s+(?:pc|system|performance))\b", cl):
                 planned_ops.append(("Check Windows 11 system health", "system_health", {}))
             elif re.search(r"\b(?:open\s+windows|list\s+windows)\b", cl):
                 planned_ops.append(("List open application windows", "list_windows", {}))

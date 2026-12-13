@@ -63,10 +63,30 @@ def _chunk_text(text: str, chunk_size: int = 1100, overlap: int = 160) -> list[s
     start = 0
     while start < len(clean):
         end = min(len(clean), start + chunk_size)
-        chunks.append(clean[start:end])
-        if end == len(clean):
+        if end < len(clean):
+            window_start = start + max(80, int(chunk_size * 0.45))
+            best_split = -1
+            for m in re.finditer(
+                r"\n(?=(?:def |async\s+def |class |function\s+|public\s+|private\s+|protected\s+|#\s+|##\s+))|\n\s*\n",
+                clean[window_start:end],
+            ):
+                best_split = window_start + m.start() + 1
+            if best_split > start:
+                end = best_split
+            else:
+                nl = clean.rfind("\n", window_start, end)
+                if nl > start:
+                    end = nl + 1
+        piece = clean[start:end].strip("\n")
+        if piece.strip():
+            chunks.append(piece)
+        if end >= len(clean):
             break
-        start = max(start + 1, end - overlap)
+        # Step cleanly without overlap jumping backwards before a function header boundary
+        if "\n" in clean[max(start, end - 2) : end + 1]:
+            start = end
+        else:
+            start = max(start + 1, end - overlap)
     return chunks
 
 

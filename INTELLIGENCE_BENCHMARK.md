@@ -7,6 +7,8 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 | **Iteration 0 (Baseline)** | 2026-12-13 | 17 / 20 (85.0%) | 12 / 20 (60.0%) | **29 / 40 (72.5%)** | 35,375.3 | 470.1 | Cold MiniLM reload per instance; 11 category gaps |
 | **Iteration 1** | 2026-12-13 | 17 / 20 (85.0%) | 13 / 20 (65.0%) | **30 / 40 (75.0%)** | 36,710.0 | 568.0 | Process-wide MiniLM cache (`RR-2` 5.2s → 0.35s) + Polyglot RAG (`PR-2` PASS) |
 | **Iterations 2–5** | 2026-12-13 | **20 / 20 (100.0%)** | **20 / 20 (100.0%)** | **40 / 40 (100.0%)** | 37,465.5 | 567.0 | All 20 Dev + 20 Val baseline benchmark cases passing |
+| **Iteration 6 (V2 Baseline)** | 2026-12-13 | 24 / 29 (82.8%) | 27 / 31 (87.1%) | **51 / 60 (85.0%)** | 55,365.1 | 565.1 | Expanded +20 harder cases (MEM, RAG, MR, DB, CR, PL); exposed 9 gaps |
+| **Iterations 7–10** | 2026-12-13 | **29 / 29 (100.0%)** | **31 / 31 (100.0%)** | **60 / 60 (100.0%)** | 51,196.2 | 565.4 | Resolved all 9 V2 gaps across Dev + Held-Out Validation |
 
 ## Iteration 0 Category Breakdown
 - **Passed (Dev & Val)**: `general_knowledge`, `logical_reasoning`, `decision_making`, `error_detection`, `multi_step_instruction`, `windows_automation`, `research_retrieval`, `data_analysis`, `creative_thinking`, `real_world_task_execution`.

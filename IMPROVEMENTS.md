@@ -12,3 +12,8 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 - **Iteration 3**: Compound `% of`, `% off` discounts, and local deterministic unit conversion (`_convert_units` across temperature, length, mass, and data storage in `brain.py`).
 - **Iteration 4**: Contradiction detection in chained actions (`_run_chained_intents`), underspecified command clarification (`clarify` handler for email/volume/brightness/reminders), and expanded polite prefix matching (`brain.py`).
 - **Iteration 5**: Turn-level device context retention (`_last_domain` + `make it louder/quieter/brighter/dimmer`) and `network_status` planning support in `AutonomousTaskRunner._run_deterministic_plan()` (`task_runner.py`).
+- **Iteration 6**: Expanded `eval_intelligence.py` from 40 to 60 cases (+20 harder adversarial cases across belief revision, code chunking, math, polyglot debugging, and pronoun retention).
+- **Iteration 7**: Subconscious belief revision & preference conflict reconciliation inside `ButlerMemory.upsert_subconscious_memory()` (`memory.py`).
+- **Iteration 8**: Code- and Markdown-boundary-aware RAG chunk splitting (`def`/`class`/`function`/headings) in `_chunk_text()` (`rag.py`).
+- **Iteration 9**: Percentage increase/decrease math, safe `sqrt()` + `^` exponents (`_eval_safe_math`), and polyglot JS/Java/C++/PowerShell error diagnosis (`_diagnose_traceback`) in `brain.py`.
+- **Iteration 10**: Task pronoun context (`self._last_task_ref` → `complete it`), `slow pc` diagnosis planning in `task_runner.py`, and vetted public dataset documentation in `DATASETS.md`.

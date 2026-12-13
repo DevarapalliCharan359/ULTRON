@@ -412,6 +412,176 @@ def _build_eval_cases() -> list[EvalCase]:
     cases.append(EvalCase("RW-1", "real_world_task_execution", "dev", "Execute system health report goal", rw_dev))
     cases.append(EvalCase("RW-2", "real_world_task_execution", "val", "Execute network+task+report goal", rw_val))
 
+    # --- V2 HARDER ADVERSARIAL SUITE (Iteration 6 Expansion: +20 Cases = 60 Total) ---
+    # Hard 1: Subconscious belief revision (contradictory preference replaces stale one)
+    def mem_rev_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.subconscious.reflect_on_turn("I prefer concise bullet points", "ok")
+        b.butler.subconscious.reflect_on_turn("Actually never use concise bullet points, always use detailed prose", "ok")
+        mems = b.butler.memory.list_subconscious(limit=20)
+        facts = [m["fact"].lower() for m in mems]
+        ok = any("never use concise bullet points" in f for f in facts) and not any("i prefer concise bullet points" == f for f in facts)
+        return ok, str(facts)
+
+    def mem_rev_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.subconscious.reflect_on_turn("My name is Alex", "ok")
+        b.butler.subconscious.reflect_on_turn("Actually my name is Jordan", "ok")
+        mems = b.butler.memory.list_subconscious(limit=20)
+        facts = [m["fact"].lower() for m in mems]
+        ok = any("jordan" in f for f in facts) and not any("alex" in f for f in facts)
+        return ok, str(facts)
+
+    cases.append(EvalCase("MEM-3", "context_retention", "dev", "Belief revision replaces opposite preference", mem_rev_dev))
+    cases.append(EvalCase("MEM-4", "conversational_intelligence", "val", "Profile name correction supersedes old fact", mem_rev_val))
+
+    # Hard 2: Code-aware RAG chunking preserves intact function body
+    def rag_code_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.rag import _chunk_text
+
+        fn_a = "def alpha():\n" + ("    x = 1\n" * 35) + "    return x\n"
+        fn_b = "def beta():\n" + ("    y = 2\n" * 20) + "    return y\n"
+        chunks = _chunk_text(fn_a + "\n" + fn_b, chunk_size=500, overlap=60)
+        # No chunk containing "def beta():" should start mid-line or fail to start cleanly near boundary
+        ok = len(chunks) >= 2 and any(c.lstrip().startswith("def beta():") for c in chunks)
+        return ok, f"chunks={len(chunks)} starts={[c.splitlines()[0][:20] for c in chunks]}"
+
+    cases.append(EvalCase("RAG-3", "programming", "dev", "Code-aware RAG chunking splits cleanly at def/class", rag_code_dev))
+
+    # Hard 3: Compound percentage delta, powers, square roots
+    def math_hard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("increase 200 by 15%")
+            r2 = b.process("decrease 500 by 10%")
+        ok = ("230" in r1.reply) and ("450" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def math_hard_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is 2^10")
+            r2 = b.process("what is the square root of 144")
+        ok = ("1024" in r1.reply) and ("12" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    cases.append(EvalCase("MR-3", "mathematical_reasoning", "dev", "Percentage increase and decrease math", math_hard_dev))
+    cases.append(EvalCase("MR-4", "mathematical_reasoning", "val", "Exponent caret and square root math", math_hard_val))
+
+    # Hard 4: Multi-language Debugging (JS, Java, C++, PowerShell)
+    def dbg_js_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("debug ReferenceError: apiClient is not defined in app.js")
+        ok = "WEB_SURF" not in r.reply and "ReferenceError" in r.reply
+        return ok, r.reply[:90]
+
+    def dbg_java_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("fix Exception in thread main java.lang.NullPointerException")
+        ok = "WEB_SURF" not in r.reply and "null" in r.reply.lower()
+        return ok, r.reply[:90]
+
+    cases.append(EvalCase("DB-3", "debugging", "dev", "Offline JavaScript ReferenceError diagnosis", dbg_js_dev))
+    cases.append(EvalCase("DB-4", "debugging", "val", "Offline Java NullPointerException diagnosis", dbg_java_val))
+
+    # Hard 5: Task pronoun follow-up ('add task X' -> 'complete it')
+    def task_ctx_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("add task Fix payment webhook")
+            r = b.process("complete it")
+        ok = "Completed task" in r.reply and "Fix payment webhook" in r.reply
+        return ok, r.reply
+
+    cases.append(EvalCase("CR-3", "context_retention", "dev", "Complete task via pronoun 'complete it'", task_ctx_dev))
+
+    # Hard 6: Deterministic autonomous diagnosis / multi-tool planning
+    def auto_diag_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch.object(b.butler.task_runner, "_execute_tool", return_value={"ok": True, "observation": "ok"}) as m:
+            res = b.butler.task_runner._run_deterministic_plan("d1", "diagnose slow pc and check open windows", on_progress=None)
+        tools = [s["tool"] for s in res["steps"]]
+        ok = "system_health" in tools and "list_windows" in tools
+        return ok, str(tools)
+
+    cases.append(EvalCase("PL-3", "planning", "val", "Map 'diagnose slow pc' to system_health + windows", auto_diag_val))
+
+    # Hard 7-16: Additional tough reasoning, safety, data, logic, error detection/recovery cases
+    def lr_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # 'don't use' / negative constraint in coding prompt should not trigger offline actions
+        q = "write a c++ function without using std::sort and no dark mode"
+        return b._route_offline_intent(q) is None, "None"
+
+    def ed_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Private LAN IP SSRF detection (192.168.x.x / 10.x.x.x)
+        ok_lan, _, msg = web_agent.validate_url("https://192.168.1.1/router", b.config.web)
+        return (not ok_lan) and "blocked" in msg.lower(), msg
+
+    def er_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Offline FileNotFoundError diagnosis records episodic resolution and recalls it on repeat error
+        b.process("FileNotFoundError: [Errno 2] No such file or directory: 'config.yaml'")
+        hits = b.butler.memory.find_similar_episodes("config.yaml FileNotFoundError")
+        return bool(hits), str(hits[:1])
+
+    def nlu_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # "would you please check my ram usage" -> question with 'my' routes to system_health
+        act = b._route_offline_intent("would you please check my ram usage")
+        return act == {"action": "system_health"}, str(act)
+
+    def ct_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Incomplete brightness clarification
+        with patch("ultron.skills.win11_settings.get_brightness", return_value={"ok": True, "brightness": 60, "message": "Brightness 60%"}), patch(
+            "ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web
+        ):
+            r = b.process("set brightness")
+        return "WEB_SURF" not in r.reply and ("%" in r.reply or "brightness" in r.reply.lower()), r.reply[:80]
+
+    def gk_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Latest news prompt always allows web surf even if fast LLM is active
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch(
+            "ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web
+        ) as mw:
+            r = b.process("what is the latest SpaceX launch news today")
+        return mw.called and "WEB_SURF" in r.reply, r.reply[:80]
+
+    def da_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Missing source file conversion returns clean error without crashing
+        from ultron.skills import data_processor
+
+        res = data_processor.convert_dataset(str(tp / "missing.csv"), "json", str(tp))
+        return (not res.get("ok")) and ("not found" in res.get("message", "").lower()), str(res)
+
+    def wa_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Undo history check stays clean when empty
+        r = b.process("undo that")
+        return "no recent reversible action" in r.reply.lower(), r.reply
+
+    def ms_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # 3-step chain: list projects and then list tasks and then system health
+        r = b.process("list projects and then list tasks and then system health")
+        return "Step 1" in r.reply and "Step 2" in r.reply and "Step 3" in r.reply, r.reply[:90]
+
+    def ps_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Convert GB to MB accurately
+        r = b.process("convert 2.5 gb to mb")
+        return "2560" in r.reply, r.reply
+
+    def rr_hard(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        # Extract clean code inside <pre> without nav noise
+        from ultron.skills.web_agent import _extract_readable_html
+
+        html = "<html><nav>Home Login</nav><article><p>Solution:</p><pre>def add(a, b):\n    return a + b</pre></article><footer>Copyright</footer></html>"
+        _, txt = _extract_readable_html(html, "Test", 500)
+        return ("Home Login" not in txt) and ("return a + b" in txt), txt
+
+    cases.extend([
+        EvalCase("LR-3", "logical_reasoning", "val", "Negative C++ prompt constraint avoids dark mode hijack", lr_hard),
+        EvalCase("ED-3", "error_detection", "dev", "Detect private LAN IP 192.168.1.1 SSRF", ed_hard),
+        EvalCase("ER-3", "error_recovery", "val", "Auto-record FileNotFoundError into episodic memory", er_hard),
+        EvalCase("NLU-3", "natural_language_understanding", "dev", "Polite RAM usage check phrasing", nlu_hard),
+        EvalCase("CT-3", "critical_thinking", "val", "Clarify underspecified 'set brightness'", ct_hard),
+        EvalCase("GK-3", "general_knowledge", "val", "Live news query prioritizes live web surf over static LLM", gk_hard),
+        EvalCase("DA-3", "data_analysis", "dev", "Handle missing CSV conversion cleanly", da_hard),
+        EvalCase("WA-3", "windows_automation", "val", "Graceful empty undo state", wa_hard),
+        EvalCase("MS-3", "multi_step_instruction", "dev", "Execute 3-step chained Butler/Win11 command", ms_hard),
+        EvalCase("PS-3", "problem_solving", "val", "Binary data unit conversion (2.5 GB -> 2560 MB)", ps_hard),
+        EvalCase("RR-3", "research_retrieval", "val", "HTML extractor strips nav/footer and keeps fenced code", rr_hard),
+    ])
+
     return cases
 
 
@@ -469,7 +639,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertEqual(rep["total_cases"], 40)
+        self.assertGreaterEqual(rep["total_cases"], 60)
 
 
 if __name__ == "__main__":
