@@ -1607,6 +1607,74 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                 res = web_agent.web_search("ultron timeout resilience test", wcfg, allow_edge_dom=False)
         self.assertTrue(res["ok"])
 
+    def test_mission_iterations_261_to_276_win11_rag_ui_v18(self) -> None:
+        import inspect
+        from ultron.ui import app as ui_app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            root = tp / "ws"
+            (root / ".Venv" / "Lib").mkdir(parents=True, exist_ok=True)
+            (root / "Node_Modules").mkdir(parents=True, exist_ok=True)
+            (root / "app").mkdir(parents=True, exist_ok=True)
+            (root / ".Venv" / "Lib" / "t_mod.py").write_text("x", encoding="utf-8")
+            (root / "Node_Modules" / "t_mod.js").write_text("x", encoding="utf-8")
+            (root / "app" / "t_mod.py").write_text("x", encoding="utf-8")
+
+            found = win11_settings.find_local_files("t_mod", extra_dirs=[str(root)], limit=0)
+            self.assertEqual(len(found.get("files", [])), 1)
+            self.assertTrue(found["files"][0].endswith("t_mod.py"))
+
+            dl = win11_settings.undo_downloads(["bad", {"src": "", "dst": str(tp / "z")}, {"src": str(tp / "a"), "dst": str(tp / "a")}])
+            self.assertEqual(dl["reverted"], 0)
+            empty_png = tp / "empty.png"
+            empty_png.write_bytes(b"")
+            with patch("ultron.skills.win11_settings._run_ps") as mock_ps:
+                self.assertEqual(win11_settings.ocr_image(empty_png), "")
+                self.assertFalse(mock_ps.called)
+
+            ipc_src = inspect.getsource(ui_app.IPCWakeThread.run)
+            wake_src = inspect.getsource(ui_app.UltronWindow._toggle_wake_mode)
+            self.assertIn("settimeout", ipc_src)
+            self.assertIn("finally:", ipc_src)
+            self.assertIn("isRunning", wake_src)
+
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertFalse(brain.butler.rag.add_text_document("   ", "body")["ok"])
+                self.assertFalse(brain.butler.rag.add_text_document("doc", "   ")["ok"])
+                brain.butler.rag.add_text_document("a.md", "alpha beta gamma", collection="c1")
+                brain.butler.rag.add_text_document("b.md", "alpha delta epsilon", collection="c1")
+                with brain.butler.rag._connect() as conn:
+                    conn.execute("UPDATE rag_chunks SET embedding_json = '{}' WHERE source_path = 'a.md'")
+                with patch.object(brain.butler.llm, "embed_texts", return_value=("ollama", [[0.1, 0.2]])):
+                    hits = brain.butler.rag.query("alpha", top_k=-1, collection="c1")
+                self.assertEqual(len(hits), 1)
+
+                self.assertIn("5", brain.process("distance between (1, 2, 3) and (4, 6, 3)").reply)
+                self.assertIn("12682.42", brain.process("compound interest on 10000 at 8% for 3 years compounded quarterly").reply)
+                self.assertIn("0.18", brain.process("bayes p(b|a) 0.9 p(a) 0.01 p(b) 0.05").reply)
+                self.assertIn("15.38%", brain.process("bayes sensitivity 0.9 specificity 0.95 prevalence 0.01").reply)
+                self.assertIn("FF", brain.process("convert 255 from base 10 to base 16").reply.upper())
+                self.assertIn("101010", brain.process("could you please convert 42 from base 10 to base 2?").reply)
+                self.assertIn("45", brain.process("convert 101101 from base 2 to base 10").reply)
+                self.assertIn("1Z", brain.process("convert 71 from base 10 to base 36").reply)
+                self.assertIn("denied", brain.process("what is 0x80070005?").reply.lower())
+                self.assertIn("process", brain.process("explain winerror 32").reply.lower())
+                self.assertIn("timeout", brain.process("TimeoutError: timed out after 10s").reply.lower())
+                self.assertIn("memory", brain.process("MemoryError: unable to allocate 8.0 GiB").reply.lower())
+                self.assertIn("bool", brain.process('infer schema {"id": 1, "active": true}').reply.lower())
+                self.assertIn("&lt;div", brain.process('escape html <div class="a&b">').reply)
+                self.assertIn("<tag>", brain.process("can you unescape html &lt;tag&gt;?").reply)
+                self.assertIn('"role": "Dev"', brain.process("csv to json name,role\nAlice,AI\nBob,Dev").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

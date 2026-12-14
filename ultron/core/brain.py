@@ -656,6 +656,52 @@ class UltronBrain:
         esc_rx_m = re.match(r"^escape\s+regex\s+(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
         if esc_rx_m:
             return {"action": "escape_regex", "text": esc_rx_m.group(1)}
+        bayes_m = re.match(
+            r"^bayes\s+p\(b\|a\)\s*=?\s*(\d+(?:\.\d+)?)\s+p\(a\)\s*=?\s*(\d+(?:\.\d+)?)\s+p\(b\)\s*=?\s*(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if bayes_m:
+            return {
+                "action": "bayes_prob",
+                "mode": "direct",
+                "p_b_given_a": float(bayes_m.group(1)),
+                "p_a": float(bayes_m.group(2)),
+                "p_b": float(bayes_m.group(3)),
+            }
+        bayes_screen_m = re.match(
+            r"^bayes\s+sensitivity\s*=?\s*(\d+(?:\.\d+)?)\s+specificity\s*=?\s*(\d+(?:\.\d+)?)\s+prevalence\s*=?\s*(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if bayes_screen_m:
+            return {
+                "action": "bayes_prob",
+                "mode": "screening",
+                "sens": float(bayes_screen_m.group(1)),
+                "spec": float(bayes_screen_m.group(2)),
+                "prev": float(bayes_screen_m.group(3)),
+            }
+        schema_m = re.match(r"^(?:infer|inspect|extract)\s+schema\s*[:\-]?\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if schema_m:
+            return {"action": "infer_schema", "payload": schema_m.group(1).strip()}
+        winerr_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:error\s+)?|explain\s+)?(?:windows\s+)?(0x[0-9a-f]{4,8}|winerror\s+\d+)\??$",
+            cmd_low,
+        )
+        if winerr_m:
+            return {"action": "winerror_lookup", "code": winerr_m.group(1)}
+        html_m = re.match(
+            r"^(escape|encode|unescape|decode)\s+(?:html|xml)(?:\s+entities)?\s+(.+)$",
+            cmd_text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if html_m:
+            payload_h = html_m.group(2)
+            if (cmd_text != text.strip()) and payload_h.endswith(">?"):
+                payload_h = payload_h[:-1]
+            return {"action": "html_codec", "mode": html_m.group(1).lower(), "payload": payload_h}
+        csv_json_m = re.match(r"^csv\s+to\s+json\s*[:\-]?\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if csv_json_m:
+            return {"action": "csv_to_json", "csv": csv_json_m.group(1).strip()}
         url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE)
         if url_m:
             return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
@@ -824,12 +870,17 @@ class UltronBrain:
             a_s, b_s = hypot_m.group(1), hypot_m.group(2)
             return {"action": "math_eval", "expr": f"sqrt(({a_s})**2 + ({b_s})**2)"}
         dist_m = re.match(
-            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?distance\s+between\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)\s+and\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)\??$",
-            low,
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?distance\s+between\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*(-?\d+(?:\.\d+)?))?\s*\)\s+and\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*(-?\d+(?:\.\d+)?))?\s*\)\??$",
+            cmd_low,
         )
-        if dist_m:
-            x1, y1, x2, y2 = dist_m.group(1), dist_m.group(2), dist_m.group(3), dist_m.group(4)
-            return {"action": "math_eval", "expr": f"sqrt((({x2}) - ({x1}))**2 + (({y2}) - ({y1}))**2)"}
+        if dist_m and (dist_m.group(3) is None) == (dist_m.group(6) is None):
+            x1, y1, z1, x2, y2, z2 = dist_m.groups()
+            expr = (
+                f"sqrt((({x2}) - ({x1}))**2 + (({y2}) - ({y1}))**2 + (({z2}) - ({z1}))**2)"
+                if z1 is not None
+                else f"sqrt((({x2}) - ({x1}))**2 + (({y2}) - ({y1}))**2)"
+            )
+            return {"action": "math_eval", "expr": expr}
         mod_m = re.match(
             r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?remainder\s+(?:of|when)\s+(\d+)\s+(?:is\s+)?divided\s+by\s+(\d+)\??$",
             low,
@@ -1011,16 +1062,27 @@ class UltronBrain:
         if pct_chg_m:
             return {"action": "pct_change", "start": float(pct_chg_m.group(1)), "end": float(pct_chg_m.group(2))}
         ci_m = re.match(
-            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?compound\s+interest\s+on\s+\$?(\d+(?:\.\d+)?)\s+at\s+(\d+(?:\.\d+)?)%\s+for\s+(\d+(?:\.\d+)?)\s+years?(?:\s+compounded\s+(\d+)\s+times)?\??$",
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?compound\s+interest\s+on\s+\$?(\d+(?:\.\d+)?)\s+at\s+(\d+(?:\.\d+)?)%\s+for\s+(\d+(?:\.\d+)?)\s+years?(?:\s+compounded\s+(?:(\d+)\s+times|(annually|yearly|semiannually|semi-annually|quarterly|monthly|weekly|daily)))?\??$",
             low,
         )
         if ci_m:
+            freq_map = {
+                "annually": 1,
+                "yearly": 1,
+                "semiannually": 2,
+                "semi-annually": 2,
+                "quarterly": 4,
+                "monthly": 12,
+                "weekly": 52,
+                "daily": 365,
+            }
+            n_val = int(ci_m.group(4)) if ci_m.group(4) else freq_map.get(ci_m.group(5) or "", 1)
             return {
                 "action": "compound_interest",
                 "principal": float(ci_m.group(1)),
                 "rate": float(ci_m.group(2)),
                 "years": float(ci_m.group(3)),
-                "n": int(ci_m.group(4)) if ci_m.group(4) else 1,
+                "n": n_val,
             }
         seq_m = re.match(
             r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?(?:next\s+(?:number|term)\s+in(?:\s+the)?\s+sequence|what\s+comes\s+next\s+in)\s*:?\s*([0-9.,\s-]+)\??$",
@@ -1031,8 +1093,8 @@ class UltronBrain:
             if len(seq_nums) >= 3:
                 return {"action": "sequence_next", "nums": seq_nums}
         base_m = re.match(
-            r"^(?:please\s+)?convert\s+(0x[0-9a-f]+|0b[01]+|0o[0-7]+|[0-9a-f]+)\s+(?:(binary|bin|hex|hexadecimal|octal|oct|decimal|dec)\s+)?(?:to|in)\s+(binary|bin|hex|hexadecimal|octal|oct|decimal|dec)\??$",
-            low,
+            r"^(?:please\s+)?convert\s+(0x[0-9a-f]+|0b[01]+|0o[0-7]+|[0-9a-z]+)\s+(?:(?:from\s+)?(binary|bin|hex|hexadecimal|octal|oct|decimal|dec|base\s*\d{1,2})\s+)?(?:to|in)\s+(binary|bin|hex|hexadecimal|octal|oct|decimal|dec|base\s*\d{1,2})\??$",
+            cmd_low,
         )
         if base_m:
             raw_num, src_base, dst_base = base_m.group(1), base_m.group(2) or "", base_m.group(3)
@@ -2026,6 +2088,45 @@ class UltronBrain:
         if action == "escape_regex":
             return BrainResponse(reply=f"**Escaped Regex:** `{re.escape(str(intent.get('text', '')))}`")
 
+        if action == "bayes_prob":
+            if intent.get("mode") == "direct":
+                pba = float(intent.get("p_b_given_a", 0.0))
+                pa = float(intent.get("p_a", 0.0))
+                pb = float(intent.get("p_b", 0.0))
+                if pb <= 0 or not (0.0 <= pba <= 1.0 and 0.0 <= pa <= 1.0 and pb <= 1.0):
+                    return BrainResponse(reply="Probabilities must be in `[0, 1]` with `P(B) > 0`.")
+                post = min(1.0, (pba * pa) / pb)
+            else:
+                sens = float(intent.get("sens", 0.0))
+                spec = float(intent.get("spec", 0.0))
+                prev = float(intent.get("prev", 0.0))
+                if not all(0.0 <= x <= 1.0 for x in (sens, spec, prev)):
+                    return BrainResponse(reply="Sensitivity, specificity, and prevalence must be in `[0, 1]`.")
+                denom = (sens * prev) + ((1.0 - spec) * (1.0 - prev))
+                if denom <= 0:
+                    return BrainResponse(reply="Positive denominator required (`P(+) > 0`).")
+                post = (sens * prev) / denom
+            pct = round(post * 100.0, 2)
+            return BrainResponse(reply=f"**Bayes Posterior `P(A|B)`:** **`{round(post, 4):.4f}`** (`{pct}%`)")
+
+        if action == "infer_schema":
+            return BrainResponse(reply=self._infer_structured_schema(str(intent.get("payload", ""))))
+
+        if action == "winerror_lookup":
+            return BrainResponse(reply=self._lookup_windows_error(str(intent.get("code", ""))))
+
+        if action == "html_codec":
+            import html as _html
+
+            raw_h = str(intent.get("payload", ""))
+            mode_h = str(intent.get("mode", "escape")).lower()
+            out_h = _html.unescape(raw_h) if mode_h in {"unescape", "decode"} else _html.escape(raw_h, quote=True)
+            label_h = "Unescaped HTML/XML" if mode_h in {"unescape", "decode"} else "Escaped HTML/XML"
+            return BrainResponse(reply=f"**{label_h}:** `{out_h}`")
+
+        if action == "csv_to_json":
+            return BrainResponse(reply=self._convert_csv_inline_to_json(str(intent.get("csv", ""))))
+
         if action == "simple_interest":
             p = float(intent.get("principal", 0.0))
             r = float(intent.get("rate", 0.0))
@@ -2082,11 +2183,13 @@ class UltronBrain:
             n = max(1, int(intent.get("n", 1)))
             amount = p * ((1.0 + (r / 100.0) / n) ** (n * t))
             interest = amount - p
-            amt_s = round(amount, 4)
-            int_s = round(interest, 4)
+            amt_r = round(amount, 2)
+            int_r = round(interest, 2)
+            amt_s = f"{int(amt_r)}" if amt_r.is_integer() else f"{amt_r:.2f}"
+            int_s = f"{int(int_r)}" if int_r.is_integer() else f"{int_r:.2f}"
             return BrainResponse(
-                reply=f"**Compound Interest:** Total Amount = `{amt_s:g}`, Interest = `{int_s:g}` (`P={p:g}`, `r={r:g}%`, `t={t:g}y`, `n={n}`)",
-                speak_text=f"Total amount is {amt_s:g} with compound interest of {int_s:g}.",
+                reply=f"**Compound Interest:** Total Amount = `{amt_s}`, Interest = `{int_s}` (`P={p:g}`, `r={r:g}%`, `t={t:g}y`, `n={n}`)",
+                speak_text=f"Total amount is {amt_s} with compound interest of {int_s}.",
             )
 
         if action == "base_convert":
@@ -4196,21 +4299,46 @@ class UltronBrain:
 
     @staticmethod
     def _convert_number_base(raw: str, src_base: str, dst_base: str) -> str:
-        """Convert integers between decimal, binary, hexadecimal, and octal bases."""
+        """Convert integers across binary, octal, decimal, hexadecimal, or arbitrary bases (2..36)."""
         base_map = {"binary": 2, "bin": 2, "octal": 8, "oct": 8, "decimal": 10, "dec": 10, "hex": 16, "hexadecimal": 16}
-        in_base = base_map.get(src_base.lower(), 0) if src_base else 0
+
+        def _parse_base(spec: str) -> int:
+            s = spec.lower().strip()
+            if not s:
+                return 0
+            if s in base_map:
+                return base_map[s]
+            m = re.match(r"^base\s*(\d{1,2})$", s)
+            return int(m.group(1)) if m else -1
+
+        in_base = _parse_base(src_base)
+        out_base = _parse_base(dst_base)
+        if in_base < 0 or (in_base != 0 and not (2 <= in_base <= 36)) or not (2 <= out_base <= 36):
+            return "Base must be between `2` and `36`."
         try:
             num = int(raw.strip(), in_base)
         except ValueError:
-            return f"Could not parse `{raw}` in the requested base."
-        dst = dst_base.lower()
-        if dst in {"binary", "bin"}:
+            return f"Could not parse `{raw}` in base `{in_base or 'auto'}`."
+        if out_base == 2:
             return f"**Base Conversion:** `{raw}` → `0b{num:b}` (`{num:b}`)"
-        if dst in {"hex", "hexadecimal"}:
+        if out_base == 16:
             return f"**Base Conversion:** `{raw}` → `0x{num:x}` (`{num:X}`)"
-        if dst in {"octal", "oct"}:
+        if out_base == 8:
             return f"**Base Conversion:** `{raw}` → `0o{num:o}` (`{num:o}`)"
-        return f"**Base Conversion:** `{raw}` → **`{num}`** (decimal)"
+        if out_base == 10:
+            return f"**Base Conversion:** `{raw}` → **`{num}`** (decimal)"
+        digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        sign = "-" if num < 0 else ""
+        n_abs = abs(num)
+        if n_abs == 0:
+            encoded = "0"
+        else:
+            chars: list[str] = []
+            while n_abs:
+                n_abs, rem = divmod(n_abs, out_base)
+                chars.append(digits[rem])
+            encoded = sign + "".join(reversed(chars))
+        return f"**Base Conversion (`base {out_base}`):** `{raw}` → **`{encoded}`**"
 
     @staticmethod
     def _extrapolate_sequence(nums: list[float]) -> str:
@@ -4761,3 +4889,74 @@ class UltronBrain:
             return f"**Codepoint (`{s}`):** **`{cp}`** (`0x{cp:02x}`, `0b{cp:08b}`)"
         items = [f"`{c}`={ord(c)} (`0x{ord(c):x}`)" for c in s[:32]]
         return "**Codepoints:** " + ", ".join(items)
+
+    @staticmethod
+    def _infer_structured_schema(payload: str) -> str:
+        """Infer column/key schema types from inline JSON objects/arrays."""
+        try:
+            data = json.loads(payload)
+        except json.JSONDecodeError as exc:
+            return f"**Schema Error:** Invalid JSON payload ({exc.msg} at col {exc.colno})."
+        sample: dict[str, Any] | None = None
+        if isinstance(data, dict):
+            sample = data
+        elif isinstance(data, list) and data and isinstance(data[0], dict):
+            sample = data[0]
+        if not sample:
+            return f"**Schema:** Top-level type `{type(data).__name__}` (provide a JSON object or list of objects)."
+
+        def _tname(v: Any) -> str:
+            if v is None:
+                return "null"
+            if isinstance(v, bool):
+                return "bool"
+            if isinstance(v, int):
+                return "int"
+            if isinstance(v, float):
+                return "float"
+            if isinstance(v, str):
+                return "str"
+            if isinstance(v, list):
+                return "array"
+            if isinstance(v, dict):
+                return "object"
+            return type(v).__name__
+
+        lines = [f"- `{k}`: `{_tname(v)}`" for k, v in sample.items()]
+        return f"**Inferred Schema ({len(sample)} fields):**\n" + "\n".join(lines)
+
+    @staticmethod
+    def _lookup_windows_error(code_raw: str) -> str:
+        """Explain common Windows Win32 and HRESULT / NTSTATUS error codes offline."""
+        norm = code_raw.lower().strip()
+        table = {
+            "0x80070005": ("ERROR_ACCESS_DENIED", "Access denied — insufficient permissions, UAC elevation needed, or protected ACL."),
+            "winerror 5": ("ERROR_ACCESS_DENIED", "Access denied — close elevated locks, check file permissions, or write to a user-owned path."),
+            "0x80070002": ("ERROR_FILE_NOT_FOUND", "The system cannot find the specified file — verify path, working directory, or missing dependency."),
+            "winerror 2": ("ERROR_FILE_NOT_FOUND", "Target file not found on disk."),
+            "winerror 32": ("ERROR_SHARING_VIOLATION", "The process cannot access the file because it is being used by another process (close open handles/SQLite connections first)."),
+            "0x80070020": ("ERROR_SHARING_VIOLATION", "Sharing violation — file handle is locked by another process."),
+            "0x80070057": ("E_INVALIDARG", "One or more arguments passed to the Windows API or COM call are invalid."),
+            "0x80004005": ("E_FAIL", "Unspecified Windows/COM failure — check Event Viewer or underlying service logs."),
+            "0xc000013a": ("STATUS_CONTROL_C_EXIT", "Process terminated via Ctrl+C (`SIGINT`) or console close signal."),
+            "0xc0000005": ("STATUS_ACCESS_VIOLATION", "Native process attempted invalid memory read/write."),
+            "winerror 10048": ("WSAEADDRINUSE", "Socket address/port already in use by another listening process."),
+            "winerror 10061": ("WSAECONNREFUSED", "Target TCP host actively refused connection (service not listening)."),
+        }
+        if norm in table:
+            sym, desc = table[norm]
+            return f"**Windows Error `{code_raw}` (`{sym}`):** {desc}"
+        return f"**Windows Error `{code_raw}`:** Uncatalogued Win32/HRESULT code — run `certutil -error {code_raw}` or `net helpmsg` in terminal for localized OS details."
+
+    @staticmethod
+    def _convert_csv_inline_to_json(raw_csv: str) -> str:
+        """Convert inline CSV text into formatted JSON rows."""
+        import csv as _csv
+        import io as _io
+
+        lines = [ln for ln in raw_csv.splitlines() if ln.strip()]
+        if len(lines) < 2:
+            return "Provide a CSV header row plus at least one data row."
+        reader = _csv.DictReader(_io.StringIO("\n".join(lines)))
+        rows = [dict(r) for r in reader]
+        return f"**JSON Output ({len(rows)} rows):**\n```json\n{json.dumps(rows, indent=2)}\n```"

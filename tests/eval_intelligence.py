@@ -3317,6 +3317,208 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-16", "real_world_task_execution", "dev", "Index Rust source files via RAGEngine, retrieve match, and delete collection cleanly", rw_rag_rust_delete_dev),
     ])
 
+    # --- V18 HARDER BENCHMARK SUITE (Iteration 262 Expansion: +20 Cases = 380 Total) ---
+    def ct_win11_limit_skip_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import ctypes
+        from ultron.skills import win11_settings
+
+        if hasattr(ctypes, "windll"):
+            res_win = win11_settings.list_open_windows(limit=-2)
+            win_ok = len(res_win.get("windows", [])) <= 1
+        else:
+            win_ok = True
+        search_root = tp / "scan"
+        (search_root / ".VENV" / "Lib").mkdir(parents=True, exist_ok=True)
+        (search_root / "Node_Modules" / "pkg").mkdir(parents=True, exist_ok=True)
+        (search_root / "src").mkdir(parents=True, exist_ok=True)
+        (search_root / ".VENV" / "Lib" / "target_secret.py").write_text("x", encoding="utf-8")
+        (search_root / "Node_Modules" / "pkg" / "target_js.py").write_text("x", encoding="utf-8")
+        (search_root / "src" / "target_ok.py").write_text("x", encoding="utf-8")
+        res_f = win11_settings.find_local_files("target_", extra_dirs=[str(search_root)], limit=0)
+        files = res_f.get("files", [])
+        return win_ok and len(files) == 1 and files[0].endswith("target_ok.py"), f"win_ok={win_ok}, files={files}"
+
+    def ed_undo_dl_ocr_empty_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        dl = win11_settings.undo_downloads(["bad_item", {"src": "", "dst": str(tp / "x.txt")}, {"src": str(tp / "a"), "dst": str(tp / "a")}])
+        zero_img = tp / "empty.png"
+        zero_img.write_bytes(b"")
+        with patch("ultron.skills.win11_settings._run_ps") as mock_ps:
+            txt = win11_settings.ocr_image(zero_img)
+        return dl.get("reverted") == 0 and txt == "" and not mock_ps.called, f"dl={dl}, ocr={txt!r}, ps={mock_ps.called}"
+
+    def ci_rag_bounds_dense_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r_blank = b.butler.rag.add_text_document("   ", "body text")
+        r_empty = b.butler.rag.add_text_document("doc", "   ")
+        b.butler.rag.add_text_document("alpha.md", "alpha beta gamma vector", collection="c1")
+        b.butler.rag.add_text_document("beta.md", "alpha delta epsilon matrix", collection="c1")
+        with b.butler.rag._connect() as conn:
+            conn.execute("UPDATE rag_chunks SET embedding_json = '{}' WHERE source_path = 'alpha.md'")
+        try:
+            with patch.object(b.butler.llm, "embed_texts", return_value=("ollama", [[0.1, 0.2]])):
+                hits = b.butler.rag.query("alpha", top_k=-1, collection="c1")
+            no_crash = len(hits) == 1
+        except Exception:
+            no_crash = False
+        return (not r_blank.get("ok")) and (not r_empty.get("ok")) and no_crash, f"blank={r_blank}, empty={r_empty}, no_crash={no_crash}"
+
+    def er_ui_ipc_wake_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.ui import app as ui_app
+
+        ipc_src = inspect.getsource(ui_app.IPCWakeThread.run)
+        wake_src = inspect.getsource(ui_app.UltronWindow._toggle_wake_mode)
+        has_timeout = "settimeout" in ipc_src and "finally:" in ipc_src
+        has_guard = "isRunning" in wake_src
+        return has_timeout and has_guard, f"timeout={has_timeout}, wake_guard={has_guard}"
+
+    def mr_euclidean_dist_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r2d = b.process("distance between (1, 2) and (4, 6)")
+            r3d = b.process("distance between (1, 2, 3) and (4, 6, 3)")
+        ok = ("[WEB_SURF" not in r2d.reply and "5" in r2d.reply) and ("[WEB_SURF" not in r3d.reply and "5" in r3d.reply)
+        return ok, f"{r2d.reply} | {r3d.reply}"
+
+    def ps_compound_freq_bayes_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("compound interest on 10000 at 8% for 3 years compounded quarterly")
+            r2 = b.process("bayes p(b|a) 0.9 p(a) 0.01 p(b) 0.05")
+        ok = ("[WEB_SURF" not in r1.reply and "12682.42" in r1.reply) and ("[WEB_SURF" not in r2.reply and "0.18" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def da_schema_inspect_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('infer schema {"id": 1, "name": "ultron", "active": true}')
+        ok = ("[WEB_SURF" not in r.reply) and ("int" in r.reply.lower()) and ("str" in r.reply.lower()) and ("bool" in r.reply.lower())
+        return ok, r.reply
+
+    def gk_winerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is 0x80070005?")
+            r2 = b.process("explain winerror 32")
+        ok = ("[WEB_SURF" not in r1.reply and "access" in r1.reply.lower() and "denied" in r1.reply.lower()) and (
+            "[WEB_SURF" not in r2.reply and "process" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def db_timeout_mem_err_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("TimeoutError: timed out after 10s")
+            r2 = b.process("MemoryError: unable to allocate 8.0 GiB")
+        ok = ("timeout" in r1.reply.lower()) and ("memory" in r2.reply.lower() or "chunk" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def pr_base_convert_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("convert 255 from base 10 to base 16")
+            r2 = b.process("convert 101101 from base 2 to base 10")
+        ok = ("[WEB_SURF" not in r1.reply and "FF" in r1.reply.upper()) and ("[WEB_SURF" not in r2.reply and "45" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def rr_ds_v18_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 44, str(ds)
+
+    def lr_bayes_screening_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("bayes sensitivity 0.9 specificity 0.95 prevalence 0.01")
+        return ("[WEB_SURF" not in r.reply) and ("0.1538" in r.reply or "15.38%" in r.reply), r.reply
+
+    def dm_http504_hsts_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is http 504?")
+            r2 = b.process("explain header Strict-Transport-Security")
+        ok = ("[WEB_SURF" not in r1.reply and "gateway" in r1.reply.lower()) and (
+            "[WEB_SURF" not in r2.reply and "https" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def nlu_polite_base_html_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please convert 42 from base 10 to base 2?")
+            r2 = b.process("can you unescape html &lt;tag&gt;?")
+        ok = ("101010" in r1.reply) and ("<tag>" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def wa_find_files_case_skip_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        root = tp / "ws"
+        (root / ".Venv" / "bin").mkdir(parents=True, exist_ok=True)
+        (root / "__PyCache__").mkdir(parents=True, exist_ok=True)
+        (root / "app").mkdir(parents=True, exist_ok=True)
+        (root / ".Venv" / "bin" / "main_mod.py").write_text("x", encoding="utf-8")
+        (root / "__PyCache__" / "main_mod.pyc").write_text("x", encoding="utf-8")
+        (root / "app" / "main_mod.py").write_text("x", encoding="utf-8")
+        res = win11_settings.find_local_files("main_mod", extra_dirs=[str(root)], limit=10)
+        files = res.get("files", [])
+        return len(files) == 1 and files[0].endswith("main_mod.py") and ".Venv" not in files[0], f"files={files}"
+
+    def cr_session_hist_note_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        s_a = b.butler.memory.create_session("Alpha")
+        b.switch_session(s_a["id"])
+        b.butler.memory.log_message("user", "alpha_only_secret", session_id=s_a["id"])
+        b.process("remember that my backup_port is 9443")
+        s_b = b.butler.memory.create_session("Beta")
+        b.switch_session(s_b["id"])
+        hist_b = [m["content"] for m in b.butler.memory.recent_messages(limit=20, session_id=s_b["id"])]
+        r = b.process("what is my backup_port?")
+        return ("alpha_only_secret" not in " ".join(hist_b)) and ("9443" in r.reply), f"hist_b={hist_b} | {r.reply}"
+
+    def cth_html_codec_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process('escape html <div class="a&b">')
+            r2 = b.process("unescape html &lt;p&gt;Tom &amp; Jerry&lt;/p&gt;")
+        ok = ("&lt;div" in r1.reply and "&amp;" in r1.reply) and ("<p>Tom & Jerry</p>" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_base_html_winerr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("convert 255 from base 10 to base 16 and then escape html <b> and then explain winerror 32")
+        ok = ("FF" in r.reply.upper()) and ("&lt;b&gt;" in r.reply) and ("process" in r.reply.lower())
+        return ok, r.reply
+
+    def pr_csv_to_json_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("csv to json name,role\nAlice,AI\nBob,Dev")
+        ok = ("[WEB_SURF" not in r.reply) and ('"name": "Alice"' in r.reply) and ('"role": "Dev"' in r.reply)
+        return ok, r.reply
+
+    def rw_goal_patch_undo_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        target = tp / "app_cfg.py"
+        target.write_text("PORT = 8000\n", encoding="utf-8")
+        pr = b.butler.builder.apply_proposed_files(tp, [{"path": "app_cfg.py", "search": "PORT = 8000", "replace": "PORT = 8080"}])
+        changed = target.read_text(encoding="utf-8")
+        ur = b.butler.builder.undo_file_changes(pr.get("undo_entries", []))
+        reverted = target.read_text(encoding="utf-8")
+        return bool(pr.get("ok")) and "8080" in changed and bool(ur.get("ok")) and "8000" in reverted, f"pr={pr}, ur={ur}"
+
+    cases.extend([
+        EvalCase("CT-19", "critical_thinking", "dev", "Clamp win11_settings list_open_windows/find_local_files limits >=1 & skip case-variant dirs", ct_win11_limit_skip_dev),
+        EvalCase("ED-19", "error_detection", "val", "Guard malformed/empty undo_downloads entries and skip OCR subprocess on 0-byte images", ed_undo_dl_ocr_empty_val),
+        EvalCase("CI-18", "conversational_intelligence", "val", "Reject blank RAG docs, clamp query top_k>=1, and type-guard malformed dense embeddings", ci_rag_bounds_dense_val),
+        EvalCase("ER-22", "error_recovery", "dev", "IPCWakeThread sets client timeout & closes socket in finally; wake toggle guards active worker", er_ui_ipc_wake_guard_dev),
+        EvalCase("MR-24", "mathematical_reasoning", "dev", "Compute 2D and 3D Euclidean point distance offline", mr_euclidean_dist_dev),
+        EvalCase("PS-20", "problem_solving", "dev", "Compute non-annual compound interest (quarterly/monthly) and Bayes P(A|B) offline", ps_compound_freq_bayes_dev),
+        EvalCase("DA-19", "data_analysis", "dev", "Infer field schema and data types from structured JSON payloads offline", da_schema_inspect_dev),
+        EvalCase("GK-17", "general_knowledge", "val", "Explain Windows HRESULT / WinError codes (0x80070005, WinError 32) offline", gk_winerror_val),
+        EvalCase("DB-21", "debugging", "val", "Diagnose Python TimeoutError and MemoryError tracebacks cleanly offline", db_timeout_mem_err_val),
+        EvalCase("PR-30", "programming", "dev", "Convert integers between arbitrary bases (2..36) offline", pr_base_convert_dev),
+        EvalCase("RR-19", "research_retrieval", "val", "Expanded 44-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v18_val),
+        EvalCase("LR-21", "logical_reasoning", "dev", "Compute positive predictive value (PPV) from Bayes sensitivity/specificity/prevalence", lr_bayes_screening_dev),
+        EvalCase("DM-18", "decision_making", "val", "Explain HTTP 504 Gateway Timeout and Strict-Transport-Security header offline", dm_http504_hsts_val),
+        EvalCase("NLU-19", "natural_language_understanding", "val", "Handle polite wrappers on base conversion and HTML unescaping tools", nlu_polite_base_html_val),
+        EvalCase("WA-20", "windows_automation", "dev", "find_local_files skips case-insensitive .Venv and __PyCache__ folders cleanly", wa_find_files_case_skip_dev),
+        EvalCase("CR-19", "context_retention", "val", "Isolate chat history per session while retaining personal notes across sessions", cr_session_hist_note_val),
+        EvalCase("CTH-17", "creative_thinking", "val", "Escape and unescape XML/HTML entities cleanly offline", cth_html_codec_val),
+        EvalCase("MS-13", "multi_step_instruction", "dev", "Chain base conversion, HTML entity escaping, and WinError lookup cleanly", ms_three_base_html_winerr_dev),
+        EvalCase("PR-31", "programming", "val", "Convert inline CSV text rows into formatted JSON arrays offline", pr_csv_to_json_val),
+        EvalCase("RW-17", "real_world_task_execution", "dev", "Apply search-replace patch to workspace config and revert via AgentBuilder undo", rw_goal_patch_undo_dev),
+    ])
+
     return cases
 
 
@@ -3379,7 +3581,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 360)
+        self.assertGreaterEqual(rep["total_cases"], 380)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

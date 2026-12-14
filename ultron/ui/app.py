@@ -276,18 +276,27 @@ class IPCWakeThread(QThread):
         except OSError:
             return
 
-        while self._running:
-            try:
-                conn, _ = self._srv.accept()
-                with conn:
-                    data = conn.recv(64)
-                    if b"ACTIVATE" in data:
-                        conn.sendall(b"OK\n")
-                        self.activate_requested.emit()
-            except socket.timeout:
-                continue
-            except OSError:
-                break
+        try:
+            while self._running:
+                try:
+                    conn, _ = self._srv.accept()
+                    conn.settimeout(1.0)
+                    with conn:
+                        data = conn.recv(64)
+                        if b"ACTIVATE" in data:
+                            conn.sendall(b"OK\n")
+                            self.activate_requested.emit()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+        finally:
+            if self._srv is not None:
+                try:
+                    self._srv.close()
+                except OSError:
+                    pass
+                self._srv = None
 
     def stop(self) -> None:
         self._running = False
@@ -1509,6 +1518,13 @@ class UltronWindow(QMainWindow):
 
     def _toggle_wake_mode(self) -> None:
         if self.wake_btn.isChecked():
+            existing = getattr(self, "_wake_worker", None)
+            if existing is not None and existing.isRunning():
+                self.voice.stop_wake_loop()
+                existing.wait(500)
+                if existing.isRunning():
+                    self._set_status(f"WAKE WORD ACTIVE ('{self.cfg.voice.wake_word}')", "#22c55e")
+                    return
             self.wake_btn.setText("Wake Word: ON")
             self._set_status(f"WAKE WORD ACTIVE ('{self.cfg.voice.wake_word}')", "#22c55e")
             self._wake_worker = WakeWordWorker(self.voice)
@@ -1518,6 +1534,9 @@ class UltronWindow(QMainWindow):
         else:
             self.wake_btn.setText("Wake Word: OFF")
             self.voice.stop_wake_loop()
+            existing = getattr(self, "_wake_worker", None)
+            if existing is not None and existing.isRunning():
+                existing.wait(500)
             self._set_status("ONLINE • CTRL+ALT+U READY", "#ef4444")
 
     def _open_settings(self) -> None:

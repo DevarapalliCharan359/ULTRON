@@ -446,3 +446,21 @@
 ## Next Planned Iterations (261+)
 - **Iterations 261–280 (V18 — 380 Cases)**: Audit remaining partial/unaudited files (`win11_settings.py` lines 316–524, `rag.py` lines 171–369, `ui/app.py` chat/tray/voice workers, `config.py` lines 1–54); add offline compound interest, Bayes rule/conditional probability, XML/HTML entity escape/unescape, JSON Schema / CSV header validator, and Python `TimeoutError`/`MemoryError` + Windows error-code diagnostics to `brain.py`; expand `eval_datasets.py` (`40 -> 44`) and `eval_intelligence.py` (`360 -> 380` V18 cases).
 
+## Iterations 261–262 — Win11/RAG/UI Audit, 44-Item Dataset Suite & 380-Case V18 Baseline
+- **Objective**: Audit remaining `win11_settings.py` (316–530), `rag.py` (171–413), `ui/app.py` workers (`IPCWakeThread`/`_toggle_wake_mode`), and `config.py` (1–55); expand `eval_datasets.py` (`40 -> 44`) and `eval_intelligence.py` (`360 -> 380` V18 cases).
+- **Pre-Fix V18 Baseline**: **354 / 380 (93.2%)** (Dev `175/185 = 94.6%`, Val `179/195 = 91.8%`, `188,579.5 ms`, RSS `490.7 MB`, Datasets `43/44`), surfacing genuine gaps (`CT-19` negative/zero Win11 limit slicing, `ED-19` `undo_downloads` malformed entry `AttributeError` & 0-byte OCR call, `CI-18` RAG blank docs / negative `top_k` / dict dense JSON, `ER-22` IPC timeout/`finally` & wake guard, `MR-24` 3D point distance, `PS-20` & `GSM-24` quarterly compound interest + Bayes posterior, `DA-19` JSON schema inference, `GK-17` WinError/HRESULT, `PR-30` base 2..36 conversion, `LR-21` Bayes screening PPV, `NLU-19`, `WA-20` case-insensitive `.Venv` skip, `CTH-17` HTML codec, `MS-13` chaining, `PR-31` CSV-to-JSON) alongside test helper typos (`CR-19` `log_message`, `RW-17` `apply_proposed_files`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 263–280 — Bounds/Worker/RAG Hardening, Bayes/Radix/Schema/WinError Tools & V18 Verification
+- **Objective**: Fix every surfaced V18 audit issue and offline intelligence gap cleanly and verify the entire suite.
+- **Changes**:
+  - `win11_settings.py`: Clamped `limit` (`1..500`) in `list_open_windows()` & `find_local_files()`, case-insensitive `skip_dirs` matching, validated `undo_downloads()` records & distinct non-empty paths, and short-circuited 0-byte `ocr_image()` inputs.
+  - `rag.py` & `ui/app.py`: Rejected blank `add_text_document()` titles/bodies, clamped `query(top_k >= 1)`, type-checked dense embedding JSON (`isinstance(c_vec, list)`), added `conn.settimeout(1.0)` + `finally` socket close in `IPCWakeThread.run()`, and added active `_wake_worker` guard inside `_toggle_wake_mode()`.
+  - `brain.py`: Supported 3D Euclidean point distance, named compounding frequencies (`quarterly`/`monthly`/`weekly`/`daily`) with non-truncated cent formatting (`12682.42`), arbitrary radix conversion (`base 2..36`), Bayes posterior & screening PPV, `_infer_structured_schema()`, `_lookup_windows_error()`, HTML entity codec, and `_convert_csv_inline_to_json()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`, `README.md`: Added `finally: brain.butler.close()` cleanup to `run_dataset_suite()`, fixed `CR-19`/`RW-17`/`CI-18` helper attribute typos, added `test_mission_iterations_261_to_276_win11_rag_ui_v18`, and updated `README.md` with full baseline history, mistakes, technologies, and iterations 0–280.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **44 / 44** (`24/24` GSM8K, `20/20` HumanEval); `eval_intelligence.py`: **380 / 380 (100.0%)** Dev `185/185` + Val `195/195` (`192,617.4 ms`, **RSS 471.8 MB = -121.9 MB vs V17**); `unittest`: **45 / 45 OK (`230.206s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (281+)
+- **Iterations 281–300 (300-Iteration Milestone / V19 — 400 Cases)**: Audit remaining sections of `memory.py` (lines 91–489), `llm_providers.py` (lines 451–519), `web_agent.py` (lines 416–554 & 626–1035), and `voice.py` (lines 1–414); add 3D distance/midpoint & vector cross-product, CI/CD HTTP webhook signature verification helper, DNS record types / HTTP methods quick reference, SQLite `UNIQUE`/`FOREIGN KEY` snippet advisor, and Python `StopIteration`/`RecursionError` traceback rules; expand `eval_datasets.py` (`44 -> 48`) and `eval_intelligence.py` (`380 -> 400` V19 cases).
+

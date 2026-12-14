@@ -35,6 +35,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-20", "question": "hamming distance between 10110 and 10011", "answer": "#### 2"},
     {"id": "GSM-21", "question": "arithmetic nth term first 3 diff 4 n 10", "answer": "#### 39"},
     {"id": "GSM-22", "question": "geometric sum first 2 ratio 3 terms 4", "answer": "#### 80"},
+    {"id": "GSM-23", "question": "distance between (1, 2) and (4, 6)", "answer": "#### 5"},
+    {"id": "GSM-24", "question": "compound interest on 10000 at 8% for 3 years compounded quarterly", "answer": "#### 12682.42"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -140,6 +142,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "expect_clean": True,
         "tests": ["assert rotate_right([1, 2, 3, 4, 5], 2) == [4, 5, 1, 2, 3]", "assert rotate_right([], 3) == []"],
     },
+    {
+        "id": "HE-19",
+        "code": "def valid_parens(s: str) -> bool:\n    bal = 0\n    for ch in s:\n        bal += 1 if ch == '(' else (-1 if ch == ')' else 0)\n        if bal < 0:\n            return False\n    return bal == 0\n",
+        "expect_clean": True,
+        "tests": ["assert valid_parens('(())()') is True", "assert valid_parens('(()') is False", "assert valid_parens(')(') is False"],
+    },
+    {
+        "id": "HE-20",
+        "code": "def chunk_list(items: list[int], size: int) -> list[list[int]]:\n    if size <= 0:\n        return []\n    return [items[i:i + size] for i in range(0, len(items), size)]\n",
+        "expect_clean": True,
+        "tests": ["assert chunk_list([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]", "assert chunk_list([1, 2], 0) == []"],
+    },
 ]
 
 
@@ -192,8 +206,10 @@ def run_dataset_suite(tmp_dir: Path) -> dict[str, Any]:
     cfg.ai.provider = "offline"
     cfg.web.enabled = False
     brain = UltronBrain(cfg)
-
-    gsm_res = evaluate_gsm8k_records(CURATED_GSM8K_ALIGNED, brain)
+    try:
+        gsm_res = evaluate_gsm8k_records(CURATED_GSM8K_ALIGNED, brain)
+    finally:
+        brain.butler.close()
     he_passed = 0
     for item in CURATED_HUMANEVAL_ALIGNED:
         code_src = str(item["code"])

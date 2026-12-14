@@ -332,6 +332,8 @@ def list_open_windows(limit: int = 25) -> dict[str, Any]:
         return {"ok": False, "windows": [], "message": "Windows only."}
     from ctypes import wintypes
 
+    safe_limit = max(1, min(500, int(limit)))
+
     user32 = ctypes.windll.user32
     titles: list[dict[str, Any]] = []
     enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
@@ -350,7 +352,7 @@ def list_open_windows(limit: int = 25) -> dict[str, Any]:
         return True
 
     user32.EnumWindows(enum_proc(_cb), 0)
-    shown = titles[:limit]
+    shown = titles[:safe_limit]
     lines = [f"- {w['title']}" for w in shown]
     return {
         "ok": True,
@@ -384,6 +386,7 @@ def find_local_files(
     q = query.lower().strip()
     if not q:
         return {"ok": False, "files": [], "message": "Provide a filename or search term."}
+    safe_limit = max(1, min(500, int(limit)))
     roots = [
         Path.home() / "Desktop",
         Path.home() / "Documents",
@@ -400,16 +403,16 @@ def find_local_files(
         if not root.is_dir():
             continue
         for p in root.rglob("*"):
-            if len(matches) >= limit:
+            if len(matches) >= safe_limit:
                 break
             try:
-                if any(part in skip_dirs for part in p.parts):
+                if any(part.lower() in skip_dirs for part in p.parts):
                     continue
                 if p.is_file() and q in p.name.lower():
                     matches.append(str(p))
             except OSError:
                 continue
-        if len(matches) >= limit:
+        if len(matches) >= safe_limit:
             break
 
     if not matches:
@@ -478,8 +481,16 @@ def undo_downloads(moves: list[dict[str, str]]) -> dict[str, Any]:
 
     reverted = 0
     for m in moves:
-        src = Path(str(m.get("src", "")))
-        dst = Path(str(m.get("dst", "")))
+        if not isinstance(m, dict):
+            continue
+        raw_src = str(m.get("src", "")).strip()
+        raw_dst = str(m.get("dst", "")).strip()
+        if not raw_src or not raw_dst:
+            continue
+        src = Path(raw_src)
+        dst = Path(raw_dst)
+        if src.resolve() == dst.resolve():
+            continue
         if dst.is_file() and not src.exists():
             src.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(dst), str(src))
@@ -491,6 +502,11 @@ def ocr_image(image_path: str | Path) -> str:
     """Extract text from an image/screenshot using rapidocr or Windows 11 built-in OCR."""
     p = Path(image_path)
     if not p.is_file():
+        return ""
+    try:
+        if p.stat().st_size == 0:
+            return ""
+    except OSError:
         return ""
     try:
         from rapidocr_onnxruntime import RapidOCR  # type: ignore

@@ -238,13 +238,17 @@ class RAGEngine:
         self, title: str, content: str, collection: str = "notes"
     ) -> dict[str, Any]:
         """Index an arbitrary text note or web summary into RAG."""
+        clean_title = str(title).strip()
+        clean_content = str(content)
+        if not clean_title or not clean_content.strip():
+            return {"ok": False, "collection": collection, "chunks": 0, "source": title, "message": "Title and content must be non-empty."}
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-        pieces = _chunk_text(content)
+        digest = hashlib.sha256(clean_content.encode("utf-8")).hexdigest()
+        pieces = _chunk_text(clean_content)
         with self._connect() as conn:
             conn.execute(
                 "DELETE FROM rag_chunks WHERE collection = ? AND source_path = ?",
-                (collection, title),
+                (collection, clean_title),
             )
             for idx, chunk in enumerate(pieces):
                 conn.execute(
@@ -252,10 +256,10 @@ class RAGEngine:
                     INSERT INTO rag_chunks (collection, source_path, file_hash, chunk_index, content, embedding_json, updated_at)
                     VALUES (?, ?, ?, ?, ?, '', ?)
                     """,
-                    (collection, title, digest, idx, chunk, now),
+                    (collection, clean_title, digest, idx, chunk, now),
                 )
         self._corpus_cache.clear()
-        return {"ok": True, "collection": collection, "chunks": len(pieces), "source": title}
+        return {"ok": True, "collection": collection, "chunks": len(pieces), "source": clean_title}
 
     def delete_collection(self, collection: str) -> int:
         """Delete all indexed chunks belonging to a collection and clear cache."""
@@ -283,6 +287,7 @@ class RAGEngine:
         self, query_text: str, top_k: int = 4, collection: str = ""
     ) -> list[dict[str, Any]]:
         """Retrieve top-K relevant chunks using dense cosine (if present) + TF-IDF cosine."""
+        top_k = max(1, min(100, int(top_k)))
         q_tokens = _tokenize(query_text)
         if not q_tokens:
             return []
@@ -352,11 +357,11 @@ class RAGEngine:
             if q_dense and row["embedding_json"]:
                 try:
                     c_vec = json.loads(row["embedding_json"])
-                    if len(c_vec) == len(q_dense):
+                    if isinstance(c_vec, list) and len(c_vec) == len(q_dense):
                         c_norm = math.sqrt(sum(x * x for x in c_vec)) or 1.0
                         qd_norm = math.sqrt(sum(x * x for x in q_dense)) or 1.0
                         dense_sim = sum(a * b for a, b in zip(q_dense, c_vec)) / (c_norm * qd_norm)
-                except ValueError:
+                except (ValueError, TypeError):
                     dense_sim = 0.0
 
             score = (0.55 * dense_sim + 0.45 * sparse_sim) if q_dense else sparse_sim
