@@ -31,6 +31,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-16", "question": "sum of integers from 1 to 100", "answer": "#### 5050"},
     {"id": "GSM-17", "question": "profit margin cost 80 price 100", "answer": "#### 20"},
     {"id": "GSM-18", "question": "set bits in 29", "answer": "#### 4"},
+    {"id": "GSM-19", "question": "12th triangular number", "answer": "#### 78"},
+    {"id": "GSM-20", "question": "hamming distance between 10110 and 10011", "answer": "#### 2"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -111,6 +113,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def longest_common_prefix(strs: list[str]) -> str:\n    if not strs:\n        return ''\n    pref = strs[0]\n    for s in strs[1:]:\n        while not s.startswith(pref):\n            pref = pref[:-1]\n    return pref\n",
         "expect_clean": True,
         "tests": ["assert longest_common_prefix(['flower', 'flow', 'flight']) == 'fl'", "assert longest_common_prefix(['dog', 'car']) == ''"],
+    },
+    {
+        "id": "HE-15",
+        "code": "def second_largest(nums: list[int]) -> int | None:\n    uniq = sorted(set(nums))\n    return uniq[-2] if len(uniq) >= 2 else None\n",
+        "expect_clean": True,
+        "tests": ["assert second_largest([3, 1, 4, 4, 2]) == 3", "assert second_largest([5, 5]) is None"],
+    },
+    {
+        "id": "HE-16",
+        "code": "def two_sum(nums: list[int], target: int) -> list[int]:\n    seen: dict[int, int] = {}\n    for idx, val in enumerate(nums):\n        need = target - val\n        if need in seen:\n            return [seen[need], idx]\n        seen[val] = idx\n    return []\n",
+        "expect_clean": True,
+        "tests": ["assert two_sum([2, 7, 11, 15], 9) == [0, 1]", "assert two_sum([1, 2], 9) == []"],
     },
 ]
 

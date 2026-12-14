@@ -498,9 +498,72 @@ class UltronBrain:
             nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", stat_m.group(2))]
             if nums:
                 return {"action": "stat_eval", "op": stat_m.group(1), "nums": nums}
-        enc_m = re.match(r"^(base64url\s+(?:encode|decode)|base64\s+(?:encode|decode)|sha(?:256|512)\s+hash)\s+(.+)$", cmd_text, re.IGNORECASE)
+        enc_m = re.match(r"^(base64url\s+(?:encode|decode)|base64\s+(?:encode|decode)|(?:sha256|sha512|md5)\s+hash)\s+(.+)$", cmd_text, re.IGNORECASE)
         if enc_m:
             return {"action": "encode_hash", "op": enc_m.group(1).lower(), "payload": enc_m.group(2)}
+        hmac_m = re.match(
+            r"^hmac\s+(sha256|sha512|md5)\s+key\s+(\S+)\s+(?:msg|message|text)\s+(.+)$",
+            cmd_text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if hmac_m:
+            return {
+                "action": "hmac_digest",
+                "algo": hmac_m.group(1).lower(),
+                "key": hmac_m.group(2),
+                "msg": hmac_m.group(3),
+            }
+        tri_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?(\d+)(?:st|nd|rd|th)?\s+triangular(?:\s+number)?\??$",
+            cmd_low,
+        )
+        if tri_m:
+            return {"action": "triangular_num", "n": int(tri_m.group(1))}
+        div_m = re.match(
+            r"^(?:what\s+are\s+(?:the\s+)?|find\s+(?:the\s+)?|list\s+(?:the\s+)?)?divisors\s+of\s+(\d+)\??$",
+            cmd_low,
+        )
+        if div_m:
+            return {"action": "divisors", "n": int(div_m.group(1))}
+        ham_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?hamming\s+distance\s+(?:between\s+)?([^\s]+)\s+(?:and|,)\s+([^\s]+)\??$",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if ham_m:
+            return {"action": "hamming_dist", "a": ham_m.group(1), "b": ham_m.group(2)}
+        perc_m = re.match(
+            r"^(?:calculate\s+|compute\s+|what\s+is\s+(?:the\s+)?)?percentile\s+(\d+(?:\.\d+)?)\s+(?:of|for)\s+([0-9.,\s-]+)\??$",
+            cmd_low,
+        )
+        if perc_m:
+            nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", perc_m.group(2))]
+            if nums:
+                return {"action": "percentile", "p": float(perc_m.group(1)), "nums": nums}
+        chmod_m = re.match(r"^(?:explain\s+|decode\s+)?chmod\s+([0-7]{3,4})\??$", cmd_low)
+        if chmod_m:
+            return {"action": "chmod_explain", "mode": chmod_m.group(1)}
+        ep2iso_m = re.match(r"^(?:convert\s+)?epoch\s+(-?\d+(?:\.\d+)?)\s+(?:to|in)\s+iso\??$", cmd_low)
+        if ep2iso_m:
+            return {"action": "timestamp_conv", "mode": "ep2iso", "val": ep2iso_m.group(1)}
+        iso2ep_m = re.match(r"^(?:convert\s+)?iso\s+([0-9tTzZ:\-+.\s]+?)\s+(?:to|in)\s+epoch\??$", cmd_low)
+        if iso2ep_m:
+            return {"action": "timestamp_conv", "mode": "iso2ep", "val": iso2ep_m.group(1).strip()}
+        hdr_m = re.match(r"^(?:explain\s+|what\s+is\s+)?(?:http\s+)?header\s+([a-zA-Z0-9\-_]+)\??$", cmd_low)
+        if hdr_m:
+            return {"action": "http_header", "name": hdr_m.group(1)}
+        t2b_m = re.match(r"^(?:convert\s+)?text\s+to\s+bin(?:ary)?\s+(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if t2b_m:
+            return {"action": "text_bin_codec", "mode": "t2b", "val": t2b_m.group(1)}
+        b2t_m = re.match(r"^(?:convert\s+)?bin(?:ary)?\s+to\s+text\s+([01\s]+)$", cmd_text, re.IGNORECASE)
+        if b2t_m:
+            return {"action": "text_bin_codec", "mode": "b2t", "val": b2t_m.group(1)}
+        sem_m = re.match(
+            r"^(?:compare\s+)?(?:semver|version)\s+v?(\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?)\s+(?:vs\.?|and|to)\s+v?(\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?)\??$",
+            cmd_low,
+        )
+        if sem_m:
+            return {"action": "semver_compare", "v1": sem_m.group(1), "v2": sem_m.group(2)}
         matmul_m = re.match(
             r"^(?:what\s+is\s+)?(?:multiply\s+matrix|matrix\s+multiply|matmul)\s+(\[\[.+?\]\])\s+(?:by|and|with|\*)\s+(\[\[.+?\]\])\??$",
             cmd_low,
@@ -1770,8 +1833,57 @@ class UltronBrain:
             if "sha512" in op_e:
                 digest = hashlib.sha512(payload.encode("utf-8")).hexdigest()
                 return BrainResponse(reply=f"**SHA-512 Digest:** `{digest}`")
+            if "md5" in op_e:
+                digest = hashlib.md5(payload.encode("utf-8")).hexdigest()
+                return BrainResponse(reply=f"**MD5 Digest:** `{digest}`")
             digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
             return BrainResponse(reply=f"**SHA-256 Digest:** `{digest}`")
+
+        if action == "hmac_digest":
+            import hashlib
+            import hmac
+
+            algo = str(intent.get("algo", "sha256")).lower()
+            key = str(intent.get("key", "")).encode("utf-8")
+            msg = str(intent.get("msg", "")).encode("utf-8")
+            digest = hmac.new(key, msg, algo).hexdigest()
+            return BrainResponse(reply=f"**HMAC-{algo.upper()} Digest:** `{digest}`")
+
+        if action == "triangular_num":
+            n = int(intent.get("n", 0))
+            if n < 0 or n > 10**9:
+                return BrainResponse(reply="Triangular index must be between `0` and `10^9`.")
+            val = n * (n + 1) // 2
+            return BrainResponse(reply=f"**Triangular Number T({n}):** **`{val}`**")
+
+        if action == "divisors":
+            return BrainResponse(reply=self._calc_divisors(int(intent.get("n", 0))))
+
+        if action == "hamming_dist":
+            a_s = str(intent.get("a", ""))
+            b_s = str(intent.get("b", ""))
+            if len(a_s) != len(b_s):
+                return BrainResponse(reply=f"Hamming distance requires equal-length strings (`{len(a_s)}` vs `{len(b_s)}`).")
+            dist = sum(1 for c1, c2 in zip(a_s, b_s) if c1 != c2)
+            return BrainResponse(reply=f"**Hamming Distance:** **`{dist}`** differing position(s) between `{a_s}` and `{b_s}`")
+
+        if action == "percentile":
+            return BrainResponse(reply=self._calc_percentile(float(intent.get("p", 50.0)), list(intent.get("nums") or [])))
+
+        if action == "chmod_explain":
+            return BrainResponse(reply=self._explain_chmod(str(intent.get("mode", ""))))
+
+        if action == "timestamp_conv":
+            return BrainResponse(reply=self._convert_timestamp(str(intent.get("mode", "")), str(intent.get("val", ""))))
+
+        if action == "http_header":
+            return BrainResponse(reply=self._lookup_http_header(str(intent.get("name", ""))))
+
+        if action == "text_bin_codec":
+            return BrainResponse(reply=self._text_binary_codec(str(intent.get("mode", "")), str(intent.get("val", ""))))
+
+        if action == "semver_compare":
+            return BrainResponse(reply=self._compare_semver(str(intent.get("v1", "")), str(intent.get("v2", ""))))
 
         if action == "matrix_mul":
             return BrainResponse(reply=self._multiply_matrices(str(intent.get("a", "")), str(intent.get("b", ""))))
@@ -3631,6 +3743,7 @@ class UltronBrain:
             ("timeouterror", "TimeoutError", "Operation exceeded time limit — check network reachability, increase socket/HTTP timeout, or retry with backoff."),
             ("integrityerror", "IntegrityError", "Database constraint violation (UNIQUE, NOT NULL, or FOREIGN KEY) — check for duplicates before inserting, use `INSERT OR IGNORE` / `ON CONFLICT DO UPDATE` upsert, or validate input."),
             ("sslerror", "SSLError", "TLS handshake/certificate failure — verify system CA bundle (`certifi`), HTTPS URL hostname, and system clock accuracy."),
+            ("eoferror", "EOFError", "Input stream reached unexpected End-Of-File — wrap `input()` in `try/except EOFError:`, handle empty stdin/pipe streams, or check file truncation."),
             ("brokenpipeerror", "BrokenPipeError", "Peer closed the socket/pipe early — handle disconnect cleanly or stop writing once EOF occurs."),
         ]
         for token, title, advice in rules:
@@ -4328,3 +4441,139 @@ class UltronBrain:
             return "No URL query parameters found."
         lines = [f"- `{k}` = `{v}`" for k, v in pairs[:30]]
         return f"**URL Query Parameters (`{len(pairs)}`):**\n" + "\n".join(lines)
+
+    @staticmethod
+    def _calc_divisors(n: int) -> str:
+        """Compute all positive divisors, count, and sum for integers in [1, 10^9]."""
+        if n < 1 or n > 10**9:
+            return "Divisors computation supports integers between `1` and `10^9`."
+        small: list[int] = []
+        large: list[int] = []
+        d = 1
+        while d * d <= n:
+            if n % d == 0:
+                small.append(d)
+                if d != n // d:
+                    large.append(n // d)
+            d += 1
+        all_divs = small + list(reversed(large))
+        return f"**Divisors of `{n}` ({len(all_divs)} total, sum `{sum(all_divs)}`):** `{all_divs}`"
+
+    @staticmethod
+    def _calc_percentile(p: float, nums: list[float]) -> str:
+        """Compute linear-interpolated percentile cleanly."""
+        if not nums or not (0.0 <= p <= 100.0):
+            return "Provide a percentile in `0..100` and non-empty numeric values."
+        ordered = sorted(nums)
+        if len(ordered) == 1:
+            val = ordered[0]
+        else:
+            pos = (p / 100.0) * (len(ordered) - 1)
+            lo = int(pos)
+            hi = min(len(ordered) - 1, lo + 1)
+            frac = pos - lo
+            val = ordered[lo] + frac * (ordered[hi] - ordered[lo])
+        fmt = int(round(val)) if abs(val - round(val)) < 1e-12 else round(val, 6)
+        return f"**Percentile P{p:g}:** **`{fmt}`**"
+
+    @staticmethod
+    def _explain_chmod(mode: str) -> str:
+        """Decode 3- or 4-digit octal Unix file permissions cleanly."""
+        bits_map = ["---", "--x", "-w-", "-wx", "r--", "r-x", "rw-", "rwx"]
+        m = mode.strip()
+        spec_note = ""
+        if len(m) == 4:
+            spec_n = int(m[0])
+            flags = [lbl for bit, lbl in ((4, "setuid"), (2, "setgid"), (1, "sticky")) if spec_n & bit]
+            spec_note = f" | Special: {', '.join(flags) or 'none'}"
+            m = m[1:]
+        owner, group, others = (bits_map[int(ch)] for ch in m)
+        return (
+            f"**Unix Mode `{mode}` (`{owner}{group}{others}`):**\n"
+            f"- **Owner**: `{owner}` | **Group**: `{group}` | **Others**: `{others}`{spec_note}"
+        )
+
+    @staticmethod
+    def _convert_timestamp(mode: str, raw: str) -> str:
+        """Convert bidirectionally between Unix epochs (s/ms) and UTC ISO-8601 timestamps."""
+        from datetime import datetime, timezone
+
+        if mode == "ep2iso":
+            try:
+                ts = float(raw)
+            except ValueError:
+                return f"Could not parse Unix epoch `{raw}`."
+            note = ""
+            if abs(ts) > 1e11:
+                ts /= 1000.0
+                note = " *(converted from milliseconds)*"
+            if ts < -62135596800 or ts > 253402300799:
+                return "Epoch out of supported year range `0001..9999`."
+            dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+            return f"**UTC Timestamp:** `{dt.strftime('%Y-%m-%dT%H:%M:%SZ')}`{note}"
+
+        s = raw.strip()
+        if s.endswith(("z", "Z")):
+            s = s[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(s)
+        except ValueError as exc:
+            return f"**ISO Timestamp Parse Error:** `{exc}`."
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ep = int(round(dt.timestamp()))
+        return f"**Unix Epoch:** **`{ep}`**"
+
+    @staticmethod
+    def _lookup_http_header(name: str) -> str:
+        """Explain standard HTTP request/response security and caching headers."""
+        headers = {
+            "access-control-allow-origin": ("CORS Origin Policy", "Controls which external origins are permitted by browsers to read responses (avoid `*` with credentials)."),
+            "access-control-allow-methods": ("CORS Methods", "Specifies HTTP methods allowed during CORS preflight checks."),
+            "cache-control": ("HTTP Caching Directive", "Directs browsers and CDNs on caching behavior (`no-store`, `private`, `public, max-age=3600`)."),
+            "content-security-policy": ("CSP Security Policy", "Mitigates XSS/injection by restricting allowed script, style, frame, and fetch sources."),
+            "strict-transport-security": ("HSTS", "Instructs browsers to access the domain exclusively over HTTPS (`max-age=31536000; includeSubDomains`)."),
+            "x-frame-options": ("Clickjacking Defense", "Prevents the page from being framed (`DENY` or `SAMEORIGIN`)."),
+            "x-content-type-options": ("MIME Sniffing Guard", "Set to `nosniff` so browsers strictly obey declared `Content-Type`."),
+            "authorization": ("Auth Credentials", "Carries authentication credentials such as `Bearer <token>` or `Basic <b64>`."),
+            "www-authenticate": ("Auth Challenge", "Sent with HTTP `401 Unauthorized` to indicate expected authentication scheme."),
+            "content-type": ("Media Type", "Declares payload MIME type and charset (`application/json; charset=utf-8`)."),
+            "etag": ("Entity Tag", "Content hash/version validator used for conditional requests (`If-None-Match` -> `304 Not Modified`)."),
+            "set-cookie": ("Cookie Issuance", "Sets browser cookies; secure sessions should mark `HttpOnly; Secure; SameSite=Lax`."),
+        }
+        key = name.lower().strip()
+        if key in headers:
+            title, desc = headers[key]
+            return f"**HTTP Header `{name}` ({title}):** {desc}"
+        return f"**HTTP Header `{name}`:** Standard or custom HTTP metadata header (not in built-in core cheat-sheet)."
+
+    @staticmethod
+    def _text_binary_codec(mode: str, raw: str) -> str:
+        """Convert UTF-8 text to/from 8-bit binary strings."""
+        if mode == "t2b":
+            bits = " ".join(f"{b:08b}" for b in raw.encode("utf-8"))
+            return f"**Binary Bytes:** `{bits}`"
+        compact = re.sub(r"\s+", "", raw)
+        if not compact or len(compact) % 8 != 0 or not re.fullmatch(r"[01]+", compact):
+            return "**Binary Decode Error:** Expected multiples of 8 binary bits (`0`/`1`)."
+        data = bytes(int(compact[i : i + 8], 2) for i in range(0, len(compact), 8))
+        return f"**Decoded Text:** `{data.decode('utf-8', errors='replace')}`"
+
+    @staticmethod
+    def _compare_semver(v1: str, v2: str) -> str:
+        """Compare two semantic versions (Major.Minor.Patch[-pre]) numerically."""
+        def _parse(v: str) -> tuple[tuple[int, int, int], int, str]:
+            core, _, pre = v.partition("-")
+            maj, mino, pat = (int(x) for x in core.split("."))
+            # Stable release (no pre-release) sorts higher than pre-release
+            return ((maj, mino, pat), 1 if not pre else 0, pre)
+
+        k1 = _parse(v1)
+        k2 = _parse(v2)
+        if k1 > k2:
+            rel = "> (newer)"
+        elif k1 < k2:
+            rel = "< (older)"
+        else:
+            rel = "== (equal)"
+        return f"**SemVer Comparison:** `{v1}` **{rel}** `{v2}`"

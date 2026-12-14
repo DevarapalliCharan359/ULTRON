@@ -150,6 +150,8 @@ def resolve_target(target: str) -> tuple[str, str]:
     """Classify and resolve a user target into (kind, resolved_value)."""
     raw = target.strip().strip('"').strip("'")
     lowered = raw.lower()
+    if not raw:
+        return ("unknown", "")
 
     if lowered in WINDOWS_SETTINGS_URIS:
         return ("settings", WINDOWS_SETTINGS_URIS[lowered])
@@ -157,7 +159,7 @@ def resolve_target(target: str) -> tuple[str, str]:
     if re.match(r"^ms-settings:[a-z0-9-]*$", lowered):
         return ("settings", raw)
 
-    if re.match(r"^ms-[a-z0-9-]+:", lowered):
+    if re.match(r"^(?:ms-[a-z0-9-]+|search-ms|shell|javascript|vbscript|data|hcp|ftp):", lowered):
         return ("blocked", raw)
 
     if re.match(r"^https?://", lowered):

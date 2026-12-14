@@ -2954,6 +2954,208 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-14", "real_world_task_execution", "dev", "Create, complete, and verify pending task cleanup cleanly", rw_task_lifecycle_dev),
     ])
 
+    # --- V16 HARDER BENCHMARK SUITE (Iteration 222 Expansion: +20 Cases = 340 Total) ---
+    def ct_launcher_scheme_block_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import launcher
+
+        checks = [
+            launcher.resolve_target("search-ms:query=passwords"),
+            launcher.resolve_target("shell:startup"),
+            launcher.resolve_target("javascript:alert(1)"),
+        ]
+        res = launcher.open_target("search-ms:query=passwords", b.config.web)
+        return all(k == "blocked" for k, _ in checks) and (not res.get("ok")), f"{checks} | {res}"
+
+    def ed_winget_midflag_inj_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import system_updater
+
+        bad1 = system_updater._is_valid_winget_arg("git --source evil")
+        bad2 = system_updater._is_valid_winget_arg("Git.Git --override /c calc")
+        r_search = system_updater.search_winget_package("git --source evil")
+        ok_good = system_updater._is_valid_winget_arg("notepad-plus-plus")
+        return (not bad1) and (not bad2) and (not r_search.get("ok")) and ok_good, f"bad1={bad1}, bad2={bad2}, good={ok_good}"
+
+    def ci_mcp_nondict_ssrf_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import MCPConfig
+        from ultron.skills import mcp_client
+
+        cfg = MCPConfig(enabled=True, servers={"srv": {"url": "https://example.com/mcp"}})
+        with patch("ultron.skills.mcp_client._dispatch_rpc", return_value={"result": ["raw_list"]}):
+            r1 = mcp_client.call_mcp_tool(cfg, "srv", "ping")
+        with patch("ultron.skills.mcp_client._dispatch_rpc", return_value={"error": "string failure"}):
+            r2 = mcp_client.list_mcp_tools(cfg, "srv")
+        seen_redir: list[Any] = []
+
+        class _OkResp:
+            ok = True
+            status_code = 200
+
+            @staticmethod
+            def json() -> dict[str, Any]:
+                return {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+        def fake_post(u: str, **kw: Any) -> _OkResp:
+            seen_redir.append(kw.get("allow_redirects"))
+            return _OkResp()
+
+        with patch("ultron.skills.web_agent.validate_url", return_value=(True, "https://example.com/mcp", "")), patch(
+            "ultron.skills.mcp_client.requests.post", side_effect=fake_post
+        ):
+            mcp_client._rpc_http("https://example.com/mcp", None, "tools/list", {}, b.config.web)
+        return ("raw_list" in r1.get("message", "")) and (not r2.get("ok")) and seen_redir == [False], f"{r1} | {r2} | redir={seen_redir}"
+
+    def er_win11_arch_sanitize_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import ast
+        from ultron.skills import win11_architect
+
+        out = win11_architect.scaffold_windows11_project('Bad"; $(calc) #', str(tp))
+        root = Path(out["root_path"])
+        pkg_dirs = list((root / "src").iterdir())
+        main_src = (pkg_dirs[0] / "main.py").read_text(encoding="utf-8")
+        ps1_src = (root / "scripts" / "setup_win11.ps1").read_text(encoding="utf-8")
+        ast.parse(main_src)
+        return ("$(calc)" not in ps1_src) and ('";' not in main_src), f"ps1={ps1_src[-80:]}"
+
+    def mr_triangular_divisors_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("12th triangular number")
+            r2 = b.process("divisors of 36")
+        ok = ("[WEB_SURF" not in r1.reply and "78" in r1.reply) and ("[WEB_SURF" not in r2.reply and "18" in r2.reply and "36" in r2.reply and "9" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ps_hamming_dist_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("hamming distance between 10110 and 10011")
+            r2 = b.process("hamming distance between karolin and kathrin")
+        ok = ("[WEB_SURF" not in r1.reply and "2" in r1.reply) and ("[WEB_SURF" not in r2.reply and "3" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def da_percentile_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("percentile 90 of 10, 20, 30, 40, 50")
+            r2 = b.process("percentile 50 of 10, 20, 30, 40, 50")
+        ok = ("[WEB_SURF" not in r1.reply and "46" in r1.reply) and ("[WEB_SURF" not in r2.reply and "30" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def gk_chmod_explain_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain chmod 755")
+            r2 = b.process("explain chmod 644")
+        ok = ("[WEB_SURF" not in r1.reply and "rwxr-xr-x" in r1.reply) and ("[WEB_SURF" not in r2.reply and "rw-r--r--" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def db_eoferr_http_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("EOFError: EOF when reading a line")
+        r2 = b.process("what is http 502?")
+        ok = ("EOFError" in r1.reply and "eof" in r1.reply.lower()) and ("bad gateway" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def pr_md5_hmac_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import hashlib
+        import hmac
+
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("md5 hash ultron")
+            r2 = b.process("hmac sha256 key mysecret msg hello")
+        exp_md5 = hashlib.md5(b"ultron").hexdigest()
+        exp_hmac = hmac.new(b"mysecret", b"hello", "sha256").hexdigest()
+        ok = ("[WEB_SURF" not in r1.reply and exp_md5 in r1.reply) and ("[WEB_SURF" not in r2.reply and exp_hmac in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def rr_ds_v16_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 36, str(ds)
+
+    def lr_epoch_iso_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("epoch 1700000000 to iso")
+            r2 = b.process("iso 2023-11-14T22:13:20Z to epoch")
+        ok = ("[WEB_SURF" not in r1.reply and "2023-11-14" in r1.reply and "22:13:20" in r1.reply) and ("[WEB_SURF" not in r2.reply and "1700000000" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def dm_http_headers_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain header Access-Control-Allow-Origin")
+            r2 = b.process("explain header Cache-Control")
+        ok = ("[WEB_SURF" not in r1.reply and "cors" in r1.reply.lower()) and ("[WEB_SURF" not in r2.reply and "cach" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def nlu_polite_chmod_epoch_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please explain chmod 755?")
+            r2 = b.process("can you convert epoch 1700000000 to iso?")
+        ok = ("rwxr-xr-x" in r1.reply) and ("2023-11-14" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def wa_launcher_matrix_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import launcher
+
+        k_set, v_set = launcher.resolve_target("ms-settings:privacy-microphone")
+        k_emp, _ = launcher.resolve_target("   ")
+        return k_set == "settings" and v_set == "ms-settings:privacy-microphone" and k_emp == "unknown", f"{k_set}:{v_set} | {k_emp}"
+
+    def cr_audit_undo_vol_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.config.require_confirmation = False
+        with patch("ultron.skills.audio_devices.get_system_volume", return_value={"ok": True, "volume_percent": 50}), patch(
+            "ultron.skills.audio_devices.set_system_volume", return_value={"ok": True, "message": "Volume set."}
+        ) as mock_set:
+            b.process("set volume to 65")
+            audit_rows = b.butler.memory.list_audit(limit=5)
+            undo_r = b.process("undo last action")
+        restored_50 = any(c.args and c.args[0] == 50 for c in mock_set.call_args_list)
+        return bool(audit_rows) and restored_50 and ("reverted" in undo_r.reply.lower() or "undone" in undo_r.reply.lower() or "volume" in undo_r.reply.lower()), f"undo={undo_r.reply}"
+
+    def cth_ascii_bin_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("text to binary hi")
+            r2 = b.process("binary to text 01101000 01101001")
+        ok = ("[WEB_SURF" not in r1.reply and "01101000" in r1.reply and "01101001" in r1.reply) and ("[WEB_SURF" not in r2.reply and "hi" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_tri_chmod_md5_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import hashlib
+
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("12th triangular number and then explain chmod 755 and then md5 hash ai")
+        exp_md5 = hashlib.md5(b"ai").hexdigest()
+        return ("78" in r.reply) and ("rwxr-xr-x" in r.reply) and (exp_md5 in r.reply), r.reply
+
+    def pr_semver_compare_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("compare semver 2.10.0 vs 2.2.9")
+        return ("[WEB_SURF" not in r.reply) and ("2.10.0" in r.reply) and (">" in r.reply or "newer" in r.reply.lower() or "greater" in r.reply.lower()), r.reply
+
+    def rw_goal_profile_csv_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        csv_p = tp / "metrics.csv"
+        csv_p.write_text("name,score\na,10\nb,20\nc,30\n", encoding="utf-8")
+        r = b.process(f"profile data {csv_p}")
+        return ("rows" in r.reply.lower() or "3" in r.reply) and ("score" in r.reply.lower()), r.reply[:120]
+
+    cases.extend([
+        EvalCase("CT-17", "critical_thinking", "dev", "Block search-ms, shell:, and javascript: URI schemes cleanly in launcher", ct_launcher_scheme_block_dev),
+        EvalCase("ED-17", "error_detection", "val", "Reject mid-string winget CLI flag injection cleanly", ed_winget_midflag_inj_val),
+        EvalCase("CI-16", "conversational_intelligence", "val", "Guard non-dict JSON-RPC results/errors and disable HTTP redirects in mcp_client", ci_mcp_nondict_ssrf_val),
+        EvalCase("ER-20", "error_recovery", "dev", "Sanitize scaffolded PowerShell/Python templates against project name injection", er_win11_arch_sanitize_dev),
+        EvalCase("MR-22", "mathematical_reasoning", "dev", "Compute triangular numbers and positive integer divisor lists/counts offline", mr_triangular_divisors_dev),
+        EvalCase("PS-18", "problem_solving", "dev", "Compute Hamming distance between bitstrings and equal-length strings offline", ps_hamming_dist_dev),
+        EvalCase("DA-17", "data_analysis", "dev", "Compute interpolated percentiles cleanly offline", da_percentile_dev),
+        EvalCase("GK-15", "general_knowledge", "val", "Decode octal Unix chmod permissions (755, 644) offline", gk_chmod_explain_val),
+        EvalCase("DB-19", "debugging", "val", "Diagnose EOFError tracebacks and HTTP 502 Bad Gateway offline", db_eoferr_http_val),
+        EvalCase("PR-26", "programming", "dev", "Compute MD5 and HMAC-SHA256 digests cleanly offline", pr_md5_hmac_dev),
+        EvalCase("RR-17", "research_retrieval", "val", "Expanded 36-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v16_val),
+        EvalCase("LR-19", "logical_reasoning", "dev", "Convert bidirectionally between Unix epochs and ISO-8601 UTC timestamps", lr_epoch_iso_dev),
+        EvalCase("DM-16", "decision_making", "val", "Explain standard HTTP security/caching headers (CORS, Cache-Control) offline", dm_http_headers_val),
+        EvalCase("NLU-17", "natural_language_understanding", "val", "Handle polite wrappers on chmod permission and epoch timestamp utilities", nlu_polite_chmod_epoch_val),
+        EvalCase("WA-18", "windows_automation", "dev", "Validate ms-settings subpaths and blank target rejections in launcher", wa_launcher_matrix_dev),
+        EvalCase("CR-17", "context_retention", "val", "Undo last confirmed system volume adjustment via action_audit rollback", cr_audit_undo_vol_val),
+        EvalCase("CTH-15", "creative_thinking", "val", "Convert UTF-8 text to/from 8-bit binary byte strings cleanly offline", cth_ascii_bin_val),
+        EvalCase("MS-11", "multi_step_instruction", "dev", "Chain triangular number, chmod permission decode, and MD5 hash cleanly", ms_three_tri_chmod_md5_dev),
+        EvalCase("PR-27", "programming", "val", "Compare semantic version (SemVer) strings numerically rather than lexicographically", pr_semver_compare_val),
+        EvalCase("RW-15", "real_world_task_execution", "dev", "Profile a real CSV file via Brain data_processor integration cleanly", rw_goal_profile_csv_dev),
+    ])
+
     return cases
 
 
@@ -3011,7 +3213,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 320)
+        self.assertGreaterEqual(rep["total_cases"], 340)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

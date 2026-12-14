@@ -43,7 +43,7 @@ def _is_valid_winget_arg(value: str, *, allow_empty: bool = False) -> bool:
     cleaned = value.strip()
     if not cleaned:
         return allow_empty
-    if cleaned.startswith("-"):
+    if re.search(r"(?:^|\s)-", cleaned):
         return False
     return bool(re.fullmatch(r"[A-Za-z0-9_.+:/@\-\s]{1,120}", cleaned))
 

@@ -409,3 +409,22 @@
 ## Next Planned Iterations (221+)
 - **Iterations 221–240 (V16 — 340 Cases)**: Audit `skills/launcher.py`, `skills/system_updater.py`, `skills/mcp_client.py`, and `skills/win11_architect.py`; add MD5/HMAC checksum helper, Unix epoch <-> ISO-8601 timestamp converter, HTTP header/CORS explainer, standard deviation/percentile estimator, and Linux/Windows permission mode (`chmod 755`) decoder to `brain.py`; expand `eval_datasets.py` (`32 -> 36`) and `eval_intelligence.py` (`320 -> 340` V16 cases).
 
+## Iterations 221–222 — Launcher/Updater/MCP/Architect Audit, 36-Item Dataset Suite & 340-Case V16 Baseline
+- **Objective**: Audit `launcher.py`, `system_updater.py`, `mcp_client.py`, and `win11_architect.py`; expand `eval_datasets.py` (`32 -> 36`) and `eval_intelligence.py` (`320 -> 340` V16 cases).
+- **Pre-Fix V16 Baseline**: **316 / 340 (92.9%)** (Dev `156/165 = 94.5%`, Val `160/175 = 91.4%`, `218,434.2 ms`, RSS `384.0 MB`), surfacing 24 concrete bugs/gaps (`WA-18` `resolve_target("")` cwd match, `CT-17` `search-ms:`/`shell:`/`javascript:` schemes, `ED-17` mid-string winget CLI flag injection, `CI-16` `mcp_client` non-dict crash, `ER-20` `win11_architect` Python/PS1 injection, `CR-17`, `DB-19`, `MR-22`, `PS-18`, `DA-17`, `GK-15`, `PR-26`, `RR-11..17`, `LR-19`, `DM-16`, `NLU-17`, `CTH-15`, `MS-11`, `PR-27`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 223–240 — URI/Flag/RPC/Template Hardening, Crypto/Unix/SemVer Tools & V16 Verification
+- **Objective**: Resolve every surfaced V16 bug cleanly without duplicating logic and verify the full benchmark and regression suite.
+- **Changes**:
+  - `launcher.py`: Fixed blank/whitespace `resolve_target("")` resolving `Path("")` (cwd) as existing `"path"`, and explicitly blocked `search-ms:`, `shell:`, `javascript:`, `vbscript:`, `data:`, `hcp:`, and `ftp:` schemes.
+  - `system_updater.py` & `win11_architect.py`: Rejected whitespace-preceded mid-string `-` flags in `_is_valid_winget_arg()`; sanitized project display strings via `_safe_label()` before rendering `.py`/`.ps1` scaffold templates.
+  - `mcp_client.py`: Extracted `_err_msg()`, guarded non-dict JSON-RPC `"result"` / `"error"` payloads cleanly, and set `allow_redirects=False` in `_rpc_http()`.
+  - `brain.py`: Added triangular numbers, `_calc_divisors()`, Hamming distance, `_calc_percentile()`, `_explain_chmod()`, `EOFError` diagnostics, MD5 & HMAC-SHA256 digests, `_convert_timestamp()`, `_lookup_http_header()`, `_text_binary_codec()`, and `_compare_semver()`.
+  - `tests/test_ultron.py`, `tests/eval_datasets.py`, `tests/eval_intelligence.py`: Fixed `CR-17` (`list_audit`), added `test_mission_iterations_221_to_236_launcher_winget_mcp_arch_v16`, expanded datasets (`36 / 36`), and verified **340 / 340 V16**.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **36 / 36** (`20/20` GSM8K, `16/16` HumanEval); `eval_intelligence.py`: **340 / 340 (100.0%)** Dev `165/165` + Val `175/175` (`195,236.5 ms`, **23.2s faster than V16 baseline**, RSS `594.0 MB`); `unittest`: **43 / 43 OK** (`236.238s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (241+)
+- **Iterations 241–260 (V17 — 360 Cases)**: Audit `skills/app_verifier.py`, `skills/audio_devices.py`, `skills/win11_settings.py` (remaining process/network/brightness helpers), and `core/task_runner.py` (lines 400–682); add 3D cone/pyramid geometry, arithmetic/geometric nth term & series sum, ASCII codepoint converter, MIME extension lookup, and Python `DeprecationWarning`/`AssertionError` + HTTP `409`/`422` diagnostics to `brain.py`; expand `eval_datasets.py` (`36 -> 40`) and `eval_intelligence.py` (`340 -> 360` V17 cases).
+

@@ -1450,6 +1450,69 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_221_to_236_launcher_winget_mcp_arch_v16(self) -> None:
+        import ast
+        import hashlib
+        import hmac
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ultron.config import MCPConfig, UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.skills import launcher, mcp_client, system_updater, win11_architect
+
+        self.assertEqual(launcher.resolve_target("search-ms:query=pw")[0], "blocked")
+        self.assertEqual(launcher.resolve_target("shell:startup")[0], "blocked")
+        self.assertEqual(launcher.resolve_target("javascript:alert(1)")[0], "blocked")
+        self.assertEqual(launcher.resolve_target("   ")[0], "unknown")
+
+        self.assertFalse(system_updater._is_valid_winget_arg("git --source evil"))
+        self.assertFalse(system_updater._is_valid_winget_arg("Git.Git --override calc"))
+        self.assertTrue(system_updater._is_valid_winget_arg("notepad-plus-plus"))
+
+        mcp_cfg = MCPConfig(enabled=True, servers={"srv": {"url": "https://example.com/mcp"}})
+        with patch("ultron.skills.mcp_client._dispatch_rpc", return_value={"result": ["raw_item"]}):
+            self.assertIn("raw_item", mcp_client.call_mcp_tool(mcp_cfg, "srv", "p")["message"])
+        with patch("ultron.skills.mcp_client._dispatch_rpc", return_value={"error": "string err"}):
+            self.assertFalse(mcp_client.list_mcp_tools(mcp_cfg, "srv")["ok"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            sc = win11_architect.scaffold_windows11_project('Bad"; $(calc) #', str(tp))
+            s_root = Path(sc["root_path"])
+            pkg = list((s_root / "src").iterdir())[0]
+            ast.parse((pkg / "main.py").read_text(encoding="utf-8"))
+            self.assertNotIn("$(calc)", (s_root / "scripts" / "setup_win11.ps1").read_text(encoding="utf-8"))
+
+            cfg = UltronConfig()
+            cfg.output_dir = str(tp / "out")
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertIn("78", brain.process("12th triangular number").reply)
+                self.assertIn("36", brain.process("divisors of 36").reply)
+                self.assertIn("2", brain.process("hamming distance between 10110 and 10011").reply)
+                self.assertIn("3", brain.process("hamming distance between karolin and kathrin").reply)
+                self.assertIn("46", brain.process("percentile 90 of 10, 20, 30, 40, 50").reply)
+                self.assertIn("rwxr-xr-x", brain.process("could you please explain chmod 755?").reply)
+                self.assertIn("rw-r--r--", brain.process("explain chmod 644").reply)
+                self.assertIn("EOFError", brain.process("EOFError: EOF when reading a line").reply)
+                self.assertIn(hashlib.md5(b"ultron").hexdigest(), brain.process("md5 hash ultron").reply)
+                self.assertIn(hmac.new(b"k", b"hi", "sha256").hexdigest(), brain.process("hmac sha256 key k msg hi").reply)
+                self.assertIn("2023-11-14T22:13:20Z", brain.process("epoch 1700000000 to iso").reply)
+                self.assertIn("1700000000", brain.process("iso 2023-11-14T22:13:20Z to epoch").reply)
+                self.assertIn("CORS", brain.process("explain header Access-Control-Allow-Origin").reply)
+                self.assertIn("01101000 01101001", brain.process("text to binary hi").reply)
+                self.assertIn("hi", brain.process("binary to text 01101000 01101001").reply)
+                self.assertIn("2.10.0", brain.process("compare semver 2.10.0 vs 2.2.9").reply)
+                self.assertIn("> (newer)", brain.process("compare semver 2.10.0 vs 2.2.9").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

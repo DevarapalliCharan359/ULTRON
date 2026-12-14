@@ -97,6 +97,7 @@ def _rpc_http(
             json={"jsonrpc": "2.0", "id": 2, "method": method, "params": params or {}},
             timeout=15,
             verify=True,
+            allow_redirects=False,
         )
         if not resp.ok:
             return {"error": {"message": f"HTTP {resp.status_code}: {resp.text[:300]}"}}
@@ -151,11 +152,15 @@ def list_mcp_servers(mcp_cfg: MCPConfig) -> dict[str, Any]:
     return {"ok": True, "servers": items, "message": "**Configured MCP Servers:**\n" + "\n".join(lines)}
 
 
+def _err_msg(err: Any) -> str:
+    return str(err.get("message", err)) if isinstance(err, dict) else str(err)
+
+
 def list_mcp_tools(mcp_cfg: MCPConfig, server_name: str, web_cfg: WebConfig | None = None) -> dict[str, Any]:
     """Discover available tools exposed by an MCP server."""
     res = _dispatch_rpc(mcp_cfg, server_name, "tools/list", {}, web_cfg=web_cfg)
     if "error" in res:
-        msg = res["error"].get("message", str(res["error"]))
+        msg = _err_msg(res["error"])
         return {"ok": False, "tools": [], "message": f"MCP `{server_name}` tools/list failed: {msg}"}
     result = res.get("result") or {}
     tools = result.get("tools", []) if isinstance(result, dict) else []
@@ -181,18 +186,19 @@ def call_mcp_tool(
         web_cfg=web_cfg,
     )
     if "error" in res:
-        msg = res["error"].get("message", str(res["error"]))
+        msg = _err_msg(res["error"])
         return {"ok": False, "message": f"MCP tool `{server_name}.{tool_name}` failed: {msg}"}
-    result = res.get("result") or {}
-    blocks = (result.get("content", []) if isinstance(result, dict) else []) or []
+    raw_result = res.get("result")
+    result = raw_result if isinstance(raw_result, dict) else {}
+    blocks = result.get("content", []) or []
     texts = [
         str(b.get("text", ""))
         for b in blocks
         if isinstance(b, dict) and b.get("type") == "text"
     ]
-    body = "\n".join(texts).strip() or json.dumps(result, indent=2)
+    body = "\n".join(texts).strip() or json.dumps(raw_result if raw_result is not None else result, indent=2)
     return {
         "ok": not bool(result.get("isError")),
-        "result": result,
+        "result": raw_result if raw_result is not None else result,
         "message": f"**[MCP: {server_name}.{tool_name}]**\n\n{body}",
     }
