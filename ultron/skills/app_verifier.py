@@ -59,7 +59,8 @@ def list_installed_apps(filter_query: str = "", limit: int = 40) -> list[dict[st
             continue
 
     apps.sort(key=lambda item: item["name"].lower())
-    return apps[:limit]
+    safe_lim = max(1, min(1000, int(limit)))
+    return apps[:safe_lim]
 
 
 def _read_reg_str(key: Any, value_name: str) -> str:
@@ -210,6 +211,7 @@ def system_health_snapshot() -> dict[str, Any]:
 
     return {
         "ok": True,
+        "drive": sys_drive.rstrip("\\") if os.name == "nt" else "/",
         "cpu_percent": cpu,
         "ram_used_gb": round(mem.used / (1024**3), 2),
         "ram_total_gb": round(mem.total / (1024**3), 2),

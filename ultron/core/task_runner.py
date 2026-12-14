@@ -463,6 +463,8 @@ class AutonomousTaskRunner:
         }
         tool_name = aliases.get(tool_name, tool_name)
         try:
+            if check_command_safety(json.dumps(args, ensure_ascii=False)) == RiskLevel.BLOCKED:
+                return {"ok": False, "observation": "Blocked: destructive command parameters rejected."}
             if tool_name == "web_surf_qa":
                 q = str(args.get("question") or args.get("query") or "")
                 res = web_agent.answer_with_web_surf(q, self.config.web, llm_router=self.llm, user_name=self.config.user_name)
@@ -619,6 +621,8 @@ class AutonomousTaskRunner:
                     kind=str(args.get("kind", "fact")),
                     topic=str(args.get("topic", "autonomous")),
                 )
+                if not rec or not rec.get("id"):
+                    return {"ok": False, "observation": "Refused to store sensitive credential or secret in subconscious memory."}
                 return {"ok": True, "observation": f"Subconscious learned #{rec.get('id')}: {rec.get('fact')}"}
 
             if tool_name == "subconscious_recall":
@@ -630,11 +634,15 @@ class AutonomousTaskRunner:
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("text") or res.get("message", ""))}
 
             if tool_name == "write_report":
-                tasks_dir = Path(self.config.output_dir) / "tasks"
+                from ultron.core.safety import is_within_dir
+
+                tasks_dir = Path(self.config.output_dir).resolve() / "tasks"
                 tasks_dir.mkdir(parents=True, exist_ok=True)
                 raw_name = Path(str(args.get("filename", "ultron_report.md"))).name
                 safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name).strip("._") or "ultron_report.md"
-                dest = tasks_dir / safe_name
+                dest = (tasks_dir / safe_name).resolve()
+                if not is_within_dir(dest, tasks_dir):
+                    return {"ok": False, "observation": "Invalid report output path."}
                 dest.write_text(str(args.get("content", "")), encoding="utf-8")
                 return {"ok": True, "observation": f"Saved file `{dest}`.", "artifacts": [str(dest)]}
 
@@ -645,7 +653,10 @@ class AutonomousTaskRunner:
             if tool_name == "open_app":
                 from ultron.skills import launcher
 
-                res = launcher.open_target(str(args.get("target", "")), self.config.web)
+                tgt = str(args.get("target", ""))
+                if check_command_safety(tgt) == RiskLevel.BLOCKED:
+                    return {"ok": False, "observation": f"Blocked destructive target `{tgt}`."}
+                res = launcher.open_target(tgt, self.config.web)
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
 
             if tool_name == "set_volume":

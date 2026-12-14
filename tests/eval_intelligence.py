@@ -3156,6 +3156,167 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-15", "real_world_task_execution", "dev", "Profile a real CSV file via Brain data_processor integration cleanly", rw_goal_profile_csv_dev),
     ])
 
+    # --- V17 HARDER BENCHMARK SUITE (Iteration 242 Expansion: +20 Cases = 360 Total) ---
+    def ct_power_plan_blank_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        r1 = win11_settings.set_power_plan("")
+        r2 = win11_settings.set_power_plan("   ")
+        return (not r1.get("ok")) and (not r2.get("ok")), f"{r1} | {r2}"
+
+    def ed_audio_blank_bounds_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices
+
+        with patch("ultron.skills.audio_devices.list_audio_devices", return_value={"ok": True, "inputs": [{"id": 0, "name": "Realtek Mic"}], "outputs": []}):
+            d_blank = audio_devices.resolve_device("input", "   ")
+        with patch("ultron.skills.audio_devices._is_windows", return_value=True):
+            r_huge = audio_devices.record_wav_from_device(tp / "huge.wav", duration_sec=99999)
+        return (d_blank is None) and (not r_huge.get("ok")), f"d_blank={d_blank} | huge={r_huge}"
+
+    def ci_runner_safety_secret_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r_blk = b.butler.task_runner._execute_tool("open_app", {"target": "format c:"})
+        r_sec = b.butler.task_runner._execute_tool("subconscious_learn", {"fact": "my github token ghp_ABCDEF1234567890abcdef12", "topic": "sec"})
+        return (not r_blk.get("ok")) and (not r_sec.get("ok")) and ("#None" not in r_sec.get("observation", "")), f"{r_blk} | {r_sec}"
+
+    def er_health_drive_svc_lim_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import app_verifier, win11_settings
+
+        snap = app_verifier.system_health_snapshot()
+        seen_ps: list[str] = []
+        with patch("ultron.skills.win11_settings._run_ps", side_effect=lambda ps, **kw: (seen_ps.append(ps), (0, "ok", ""))[1]):
+            win11_settings.list_services("wuauserv", limit=-5)
+        ok_lim = bool(seen_ps) and ("-First 1 " in seen_ps[0])
+        return ("drive" in snap) and ok_lim, f"drive={snap.get('drive')} | ps={seen_ps}"
+
+    def mr_arith_geom_series_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("arithmetic nth term first 3 diff 4 n 10")
+            r2 = b.process("geometric sum first 2 ratio 3 terms 4")
+        ok = ("[WEB_SURF" not in r1.reply and "39" in r1.reply) and ("[WEB_SURF" not in r2.reply and "80" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ps_cone_pyramid_vol_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("volume of cone radius 3 height 7")
+            r2 = b.process("volume of pyramid base 6 height 5")
+        ok = ("[WEB_SURF" not in r1.reply and "65.97" in r1.reply) and ("[WEB_SURF" not in r2.reply and "60" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def da_mad_stats_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("mean absolute deviation of 2, 4, 6, 8")
+        return ("[WEB_SURF" not in r.reply) and ("2" in r.reply), r.reply
+
+    def gk_mime_lookup_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is mime type .json?")
+            r2 = b.process("what is mime type .wasm?")
+        ok = ("[WEB_SURF" not in r1.reply and "application/json" in r1.reply.lower()) and ("[WEB_SURF" not in r2.reply and "application/wasm" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def db_assert_http409_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("AssertionError: expected 5 got 4")
+        r2 = b.process("what is http 409?")
+        ok = ("AssertionError" in r1.reply) and ("conflict" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def pr_ascii_codepoint_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("ascii code of A")
+            r2 = b.process("chr 65")
+        ok = ("[WEB_SURF" not in r1.reply and "65" in r1.reply) and ("[WEB_SURF" not in r2.reply and "A" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def rr_ds_v17_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 40, str(ds)
+
+    def lr_mod_congruence_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("is 37 congruent to 12 mod 5?")
+            r2 = b.process("is 38 congruent to 12 mod 5?")
+        ok = ("[WEB_SURF" not in r1.reply and "yes" in r1.reply.lower()) and ("[WEB_SURF" not in r2.reply and "no" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def dm_csp_422_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain header Content-Security-Policy")
+            r2 = b.process("what is http 422?")
+        ok = ("[WEB_SURF" not in r1.reply and "xss" in r1.reply.lower()) and ("[WEB_SURF" not in r2.reply and "unprocessable" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def nlu_polite_mime_ascii_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please explain mime type .svg?")
+            r2 = b.process("can you tell me the ascii code of Z?")
+        ok = ("image/svg+xml" in r1.reply.lower()) and ("90" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def wa_wifi_shot_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.skills import win11_settings
+
+        r_bad = win11_settings.wifi_control("connect", "Evil\nSSID")
+        src_shot = inspect.getsource(win11_settings.capture_screenshot)
+        return (not r_bad.get("ok")) and ("%f" in src_shot), f"r_bad={r_bad} | shot_has_us={'%f' in src_shot}"
+
+    def cr_subconscious_consolidate_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.memory.upsert_subconscious_memory("preference", "test", "always use pytest.", confidence=0.8)
+        b.butler.memory.upsert_subconscious_memory("preference", "test2", "Always   use pytest!", confidence=0.9)
+        removed = b.butler.memory.consolidate_subconscious()
+        remaining = [m for m in b.butler.memory.list_subconscious(limit=20) if "pytest" in m["fact"].lower()]
+        return removed >= 1 and len(remaining) == 1, f"removed={removed}, remaining={remaining}"
+
+    def cth_acronym_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("acronym for Universal Serial Bus")
+        return ("[WEB_SURF" not in r.reply) and ("USB" in r.reply), r.reply
+
+    def ms_three_arith_ascii_mime_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("arithmetic nth term first 3 diff 4 n 10 and then ascii code of A and then mime type .png")
+        return ("39" in r.reply) and ("65" in r.reply) and ("image/png" in r.reply.lower()), r.reply
+
+    def pr_escape_regex_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("escape regex a.b+c? (v1)")
+        return ("[WEB_SURF" not in r.reply) and (re.escape("a.b+c? (v1)") in r.reply), r.reply
+
+    def rw_rag_rust_delete_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        repo = tp / "rust_app"
+        repo.mkdir(parents=True, exist_ok=True)
+        (repo / "lib.rs").write_text("pub fn compute_checksum(x: u32) -> u32 { x ^ 0xFF }\n", encoding="utf-8")
+        idx = b.butler.rag.index_directory(repo, collection="rust_mod")
+        hits = b.butler.rag.query("compute_checksum", top_k=2, collection="rust_mod")
+        deleted = b.butler.rag.delete_collection("rust_mod")
+        after = b.butler.rag.query("compute_checksum", top_k=2, collection="rust_mod")
+        return bool(idx.get("ok")) and len(hits) >= 1 and deleted >= 1 and len(after) == 0, f"hits={len(hits)}, deleted={deleted}, after={len(after)}"
+
+    cases.extend([
+        EvalCase("CT-18", "critical_thinking", "dev", "Reject blank/whitespace power plan queries cleanly in set_power_plan", ct_power_plan_blank_dev),
+        EvalCase("ED-18", "error_detection", "val", "Reject blank device queries and bound huge WAV record durations cleanly", ed_audio_blank_bounds_val),
+        EvalCase("CI-17", "conversational_intelligence", "val", "TaskRunner _execute_tool enforces blocked command safety & handles secret refusal", ci_runner_safety_secret_val),
+        EvalCase("ER-21", "error_recovery", "dev", "system_health_snapshot exposes dynamic drive key and list_services clamps limit>=1", er_health_drive_svc_lim_dev),
+        EvalCase("MR-23", "mathematical_reasoning", "dev", "Compute arithmetic nth term and finite geometric series sum offline", mr_arith_geom_series_dev),
+        EvalCase("PS-19", "problem_solving", "dev", "Compute 3D cone and square pyramid volumes accurately offline", ps_cone_pyramid_vol_dev),
+        EvalCase("DA-18", "data_analysis", "dev", "Compute Mean Absolute Deviation (MAD) cleanly offline", da_mad_stats_dev),
+        EvalCase("GK-16", "general_knowledge", "val", "Look up standard MIME content-types by file extension offline", gk_mime_lookup_val),
+        EvalCase("DB-20", "debugging", "val", "Diagnose AssertionError tracebacks and HTTP 409 Conflict offline", db_assert_http409_val),
+        EvalCase("PR-28", "programming", "dev", "Convert characters <-> ASCII/Unicode integer codepoints offline", pr_ascii_codepoint_dev),
+        EvalCase("RR-18", "research_retrieval", "val", "Expanded 40-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v17_val),
+        EvalCase("LR-20", "logical_reasoning", "dev", "Evaluate modular integer congruence (a ≡ b mod m) offline", lr_mod_congruence_dev),
+        EvalCase("DM-17", "decision_making", "val", "Explain Content-Security-Policy header and HTTP 422 offline", dm_csp_422_val),
+        EvalCase("NLU-18", "natural_language_understanding", "val", "Handle polite wrappers on MIME extension and ASCII codepoint utilities", nlu_polite_mime_ascii_val),
+        EvalCase("WA-19", "windows_automation", "dev", "Guard newline injection in wifi_control SSID and use microsecond screenshot naming", wa_wifi_shot_guard_dev),
+        EvalCase("CR-18", "context_retention", "val", "Deduplicate normalized subconscious memories differing only in case/punctuation", cr_subconscious_consolidate_val),
+        EvalCase("CTH-16", "creative_thinking", "val", "Generate clean acronyms/initialisms from phrases offline", cth_acronym_val),
+        EvalCase("MS-12", "multi_step_instruction", "dev", "Chain arithmetic progression, ASCII codepoint, and MIME type lookup cleanly", ms_three_arith_ascii_mime_dev),
+        EvalCase("PR-29", "programming", "val", "Escape regex metacharacters cleanly offline", pr_escape_regex_val),
+        EvalCase("RW-16", "real_world_task_execution", "dev", "Index Rust source files via RAGEngine, retrieve match, and delete collection cleanly", rw_rag_rust_delete_dev),
+    ])
+
     return cases
 
 
@@ -3174,6 +3335,11 @@ def run_benchmark() -> dict[str, Any]:
                 passed, detail = case.runner(brain, tp)
             except Exception as exc:
                 passed, detail = False, f"EXCEPTION: {exc}"
+            finally:
+                try:
+                    brain.butler.close()
+                except Exception:
+                    pass
             ms = round((time.perf_counter() - c0) * 1000, 1)
             results.append(
                 {
@@ -3213,7 +3379,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 340)
+        self.assertGreaterEqual(rep["total_cases"], 360)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

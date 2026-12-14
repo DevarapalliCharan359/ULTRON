@@ -293,17 +293,31 @@ def web_search(
             pass
         return _filter_relevant_results(q, out)
 
-    # Run fast HTTP search engines concurrently
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    # Run fast HTTP search engines concurrently without blocking on slow/stalled backends
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=3)
+    try:
         futs = [pool.submit(_try_ddg_html), pool.submit(_try_ddg_lite), pool.submit(_try_ddg_api)]
-        for fut in concurrent.futures.as_completed(futs, timeout=fast_timeout + 1.0):
-            try:
-                cand = fut.result()
-                if cand:
-                    results = cand
-                    break
-            except Exception:
-                continue
+        try:
+            for fut in concurrent.futures.as_completed(futs, timeout=fast_timeout + 1.0):
+                try:
+                    cand = fut.result()
+                    if cand:
+                        results = cand
+                        break
+                except Exception:
+                    continue
+        except concurrent.futures.TimeoutError:
+            for fut in futs:
+                if fut.done() and not fut.cancelled():
+                    try:
+                        cand = fut.result()
+                        if cand:
+                            results = cand
+                            break
+                    except Exception:
+                        continue
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     # Bing GET fallback (fast, relevance-filtered)
     if not results:

@@ -1513,6 +1513,100 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_241_to_256_win11_audio_verifier_v17(self) -> None:
+        import inspect
+        import re
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.skills import app_verifier, audio_devices, win11_settings
+
+        self.assertFalse(win11_settings.set_power_plan("")["ok"])
+        self.assertFalse(win11_settings.set_power_plan("   ")["ok"])
+        self.assertFalse(win11_settings.wifi_control("connect", "Bad\nSSID")["ok"])
+        self.assertIn("%f", inspect.getsource(win11_settings.capture_screenshot))
+
+        seen_ps: list[str] = []
+        with patch("ultron.skills.win11_settings._run_ps", side_effect=lambda ps, **_k: (seen_ps.append(ps), (0, "ok", ""))[1]):
+            win11_settings.list_services("wuauserv", limit=-5)
+        self.assertIn("-First 1 ", seen_ps[0])
+
+        with patch("ultron.skills.audio_devices.list_audio_devices", return_value={"ok": True, "inputs": [{"id": 0, "name": "Mic"}], "outputs": []}):
+            self.assertIsNone(audio_devices.resolve_device("input", "   "))
+        with patch("ultron.skills.audio_devices._is_windows", return_value=True):
+            self.assertFalse(audio_devices.record_wav_from_device("out.wav", duration_sec=9999)["ok"])
+
+        snap = app_verifier.system_health_snapshot()
+        self.assertIn("drive", snap)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig()
+            cfg.output_dir = str(tp / "out")
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertFalse(brain.butler.task_runner._execute_tool("open_app", {"target": "format c:"})["ok"])
+                sec = brain.butler.task_runner._execute_tool(
+                    "subconscious_learn", {"fact": "ghp_ABCDEF1234567890abcdef12", "topic": "sec"}
+                )
+                self.assertFalse(sec["ok"])
+                self.assertNotIn("#None", sec["observation"])
+
+                self.assertIn("39", brain.process("arithmetic nth term first 3 diff 4 n 10").reply)
+                self.assertIn("80", brain.process("geometric sum first 2 ratio 3 terms 4").reply)
+                self.assertIn("65.97", brain.process("volume of cone radius 3 height 7").reply)
+                self.assertIn("60", brain.process("volume of pyramid base 6 height 5").reply)
+                self.assertIn("2", brain.process("mean absolute deviation of 2, 4, 6, 8").reply)
+                self.assertIn("application/wasm", brain.process("what is mime type .wasm?").reply)
+                self.assertIn("image/svg+xml", brain.process("could you please explain mime type .svg?").reply)
+                self.assertIn("AssertionError", brain.process("AssertionError: expected 5 got 4").reply)
+                self.assertIn("65", brain.process("ascii code of A").reply)
+                self.assertIn("A", brain.process("chr 65").reply)
+                self.assertIn("Yes", brain.process("is 37 congruent to 12 mod 5?").reply)
+                self.assertIn("No", brain.process("is 38 congruent to 12 mod 5?").reply)
+                self.assertIn("USB", brain.process("acronym for Universal Serial Bus").reply)
+                self.assertIn(re.escape("a.b+c? (v1)"), brain.process("escape regex a.b+c? (v1)").reply)
+
+                # Underscore/hyphen personal notes recall locally without leaking to web search
+                brain.process("remember my deploy_env is staging")
+                with patch("ultron.skills.web_agent.answer_with_web_surf") as mock_web:
+                    r_env = brain.process("what is my deploy_env?")
+                    self.assertFalse(mock_web.called)
+                    self.assertIn("staging", r_env.reply.lower())
+            finally:
+                brain.butler.close()
+
+        # web_search must survive partial engine TimeoutError instead of crashing on unfinished futures
+        import time as _t
+
+        class _FakeResp:
+            def __init__(self, ok: bool = True, text: str = "", json_data: dict | None = None) -> None:
+                self.ok = ok
+                self.text = text
+                self._json = json_data or {}
+
+            def json(self) -> dict:
+                return self._json
+
+        def _fake_http_get(url: str, *args, **kwargs):
+            if "html.duckduckgo.com" in url:
+                _t.sleep(1.35)
+                return _FakeResp(ok=False)
+            return _FakeResp(ok=False)
+
+        wcfg = WebConfig(enabled=True, timeout_sec=0.05, use_edge_profile=False)
+        with patch.object(web_agent._HTTP_SESSION, "get", side_effect=_fake_http_get):
+            with patch("ultron.skills.web_agent._SEARCH_CACHE", {}):
+                res = web_agent.web_search("ultron timeout resilience test", wcfg, allow_edge_dom=False)
+        self.assertTrue(res["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

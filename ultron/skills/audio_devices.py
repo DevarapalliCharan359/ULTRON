@@ -127,6 +127,8 @@ def resolve_device(kind: str, query: str) -> dict[str, Any] | None:
     devices = list_audio_devices()
     pool = devices["inputs"] if kind == "input" else devices["outputs"]
     q = query.strip().lower()
+    if not q:
+        return None
     if q in {"default", "-1", "auto"}:
         return {"id": -1, "name": "Windows Default"}
     if q.isdigit():
@@ -162,10 +164,10 @@ def record_wav_from_device(
     """Capture 16-bit mono PCM audio from a specific Windows waveIn device ID to a WAV file."""
     if not _is_windows():
         return {"ok": False, "message": "WinMM recording is only supported on Windows."}
-    if duration_sec <= 0:
-        return {"ok": False, "message": "Recording duration must be greater than 0 seconds."}
-    if sample_rate < 8000:
-        return {"ok": False, "message": "Sample rate must be at least 8000 Hz."}
+    if duration_sec <= 0 or duration_sec > 300:
+        return {"ok": False, "message": "Recording duration must be between 0 and 300 seconds."}
+    if sample_rate < 8000 or sample_rate > 192000:
+        return {"ok": False, "message": "Sample rate must be between 8000 and 192000 Hz."}
 
     winmm = ctypes.windll.winmm
     fmt = WAVEFORMATEX(

@@ -93,6 +93,8 @@ def set_power_plan(query: str) -> dict[str, Any]:
     if code != 0:
         return {"ok": False, "message": err or out}
     q = query.lower().strip()
+    if not q:
+        return {"ok": False, "message": "Provide a non-empty power plan name or GUID."}
     guid = ""
     plan_name = ""
     for line in out.splitlines():
@@ -155,8 +157,11 @@ def wifi_control(action: str, ssid: str = "") -> dict[str, Any]:
     if action == "disconnect":
         code, out, err = _run_cmd(["netsh", "wlan", "disconnect"])
         return {"ok": code == 0, "message": out or err}
-    if action == "connect" and ssid.strip():
-        code, out, err = _run_cmd(["netsh", "wlan", "connect", f"name={ssid.strip()}"])
+    if action == "connect":
+        clean_ssid = ssid.strip()
+        if not clean_ssid or any(ch in ssid for ch in ("\r", "\n", "\x00")):
+            return {"ok": False, "message": "Invalid Wi-Fi SSID."}
+        code, out, err = _run_cmd(["netsh", "wlan", "connect", f"name={clean_ssid}"])
         return {"ok": code == 0, "message": out or err}
     return {"ok": False, "message": "Provide a valid Wi-Fi SSID or 'disconnect'."}
 
@@ -180,7 +185,8 @@ def list_services(query: str = "", limit: int = 25) -> dict[str, Any]:
     if q is None:
         return {"ok": False, "message": f"Invalid service filter query: '{query}'."}
     where = f"| Where-Object {{ $_.Name -like '*{q}*' -or $_.DisplayName -like '*{q}*' }}" if q else ""
-    ps = f"Get-Service {where} | Select-Object -First {int(limit)} Name, Status, DisplayName | Format-Table -AutoSize | Out-String"
+    safe_lim = max(1, min(500, int(limit)))
+    ps = f"Get-Service {where} | Select-Object -First {safe_lim} Name, Status, DisplayName | Format-Table -AutoSize | Out-String"
     code, out, err = _run_ps(ps)
     return {"ok": code == 0, "message": f"**Windows Services:**\n```\n{(out or err)[:3200]}\n```"}
 
@@ -273,7 +279,7 @@ def capture_screenshot(output_dir: str | Path) -> dict[str, Any]:
 
         shots_dir = Path(output_dir) / "screenshots"
         shots_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         dest = shots_dir / f"screen_{stamp}.png"
         img = ImageGrab.grab()
         img.save(dest)

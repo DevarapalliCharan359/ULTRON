@@ -33,6 +33,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-18", "question": "set bits in 29", "answer": "#### 4"},
     {"id": "GSM-19", "question": "12th triangular number", "answer": "#### 78"},
     {"id": "GSM-20", "question": "hamming distance between 10110 and 10011", "answer": "#### 2"},
+    {"id": "GSM-21", "question": "arithmetic nth term first 3 diff 4 n 10", "answer": "#### 39"},
+    {"id": "GSM-22", "question": "geometric sum first 2 ratio 3 terms 4", "answer": "#### 80"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -125,6 +127,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def two_sum(nums: list[int], target: int) -> list[int]:\n    seen: dict[int, int] = {}\n    for idx, val in enumerate(nums):\n        need = target - val\n        if need in seen:\n            return [seen[need], idx]\n        seen[val] = idx\n    return []\n",
         "expect_clean": True,
         "tests": ["assert two_sum([2, 7, 11, 15], 9) == [0, 1]", "assert two_sum([1, 2], 9) == []"],
+    },
+    {
+        "id": "HE-17",
+        "code": "def is_anagram(a: str, b: str) -> bool:\n    return sorted(c.lower() for c in a if c.isalnum()) == sorted(c.lower() for c in b if c.isalnum())\n",
+        "expect_clean": True,
+        "tests": ["assert is_anagram('Listen', 'Silent') is True", "assert is_anagram('hello', 'world') is False"],
+    },
+    {
+        "id": "HE-18",
+        "code": "def rotate_right(nums: list[int], k: int) -> list[int]:\n    if not nums:\n        return []\n    k %= len(nums)\n    return nums[-k:] + nums[:-k]\n",
+        "expect_clean": True,
+        "tests": ["assert rotate_right([1, 2, 3, 4, 5], 2) == [4, 5, 1, 2, 3]", "assert rotate_right([], 3) == []"],
     },
 ]
 

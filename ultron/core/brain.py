@@ -491,7 +491,7 @@ class UltronBrain:
 
         # Statistical list math, factorial, primality, leap years, geometry, and rate word math
         stat_m = re.match(
-            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+|compute\s+)?(average|mean|sum|median|standard\s+deviation|stdev|std|variance|range|min|minimum|max|maximum|product|geometric\s+mean|harmonic\s+mean)\s+of\s+([0-9.,\s-]+)\??$",
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+)?(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+|compute\s+)?(average|mean|sum|median|standard\s+deviation|stdev|std|variance|range|min|minimum|max|maximum|product|geometric\s+mean|harmonic\s+mean|mean\s+absolute\s+deviation|mad)\s+of\s+([0-9.,\s-]+)\??$",
             low,
         )
         if stat_m:
@@ -598,6 +598,64 @@ class UltronBrain:
         q_m = re.match(r"^(?:parse|decode|extract)\s+(?:url\s+)?query(?:\s+params?)?\s*[:\-]?\s*(\S+)$", cmd_text, re.IGNORECASE)
         if q_m:
             return {"action": "parse_query", "url": q_m.group(1)}
+        arith_m = re.match(
+            r"^arithmetic\s+(?:nth\s+term|term)\s+first\s+(-?\d+(?:\.\d+)?)\s+diff\s+(-?\d+(?:\.\d+)?)\s+n\s+(\d+)\??$",
+            cmd_low,
+        )
+        if arith_m:
+            return {
+                "action": "series_eval",
+                "kind": "arith_nth",
+                "first": float(arith_m.group(1)),
+                "step": float(arith_m.group(2)),
+                "n": int(arith_m.group(3)),
+            }
+        geom_sum_m = re.match(
+            r"^geometric\s+(?:series\s+)?sum\s+first\s+(-?\d+(?:\.\d+)?)\s+ratio\s+(-?\d+(?:\.\d+)?)\s+(?:terms|n)\s+(\d+)\??$",
+            cmd_low,
+        )
+        if geom_sum_m:
+            return {
+                "action": "series_eval",
+                "kind": "geom_sum",
+                "first": float(geom_sum_m.group(1)),
+                "step": float(geom_sum_m.group(2)),
+                "n": int(geom_sum_m.group(3)),
+            }
+        cone_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?volume\s+of\s+(?:a\s+)?cone\s+radius\s+(\d+(?:\.\d+)?)\s+height\s+(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if cone_m:
+            return {"action": "geom_3d_v17", "shape": "cone", "a": float(cone_m.group(1)), "h": float(cone_m.group(2))}
+        pyr_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?volume\s+of\s+(?:a\s+)?pyramid\s+(base|base_area)\s+(\d+(?:\.\d+)?)\s+height\s+(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if pyr_m:
+            return {"action": "geom_3d_v17", "shape": pyr_m.group(1), "a": float(pyr_m.group(2)), "h": float(pyr_m.group(3))}
+        mime_m = re.match(r"^(?:what\s+is\s+|explain\s+|lookup\s+)?mime(?:\s+type)?\s+\.?([a-z0-9+.\-]+)\??$", cmd_low)
+        if mime_m:
+            return {"action": "mime_lookup", "ext": mime_m.group(1)}
+        asc_m = re.match(
+            r"^(?:tell\s+me\s+(?:the\s+)?|what\s+is\s+(?:the\s+)?)?(?:ascii|unicode)\s+(?:code|codepoint|value)\s+(?:of|for)\s+(.+?)\??$",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if asc_m:
+            return {"action": "ascii_codec", "mode": "ord", "val": asc_m.group(1)}
+        chr_m = re.match(r"^chr\s+(\d+)\??$", cmd_low)
+        if chr_m:
+            return {"action": "ascii_codec", "mode": "chr", "val": chr_m.group(1)}
+        cong_m = re.match(r"^is\s+(-?\d+)\s+congruent\s+to\s+(-?\d+)\s+(?:mod|modulo)\s+(\d+)\??$", cmd_low)
+        if cong_m:
+            return {"action": "mod_congruence", "a": int(cong_m.group(1)), "b": int(cong_m.group(2)), "m": int(cong_m.group(3))}
+        acr_m = re.match(r"^(?:create\s+|generate\s+|make\s+)?acronym\s+(?:for|of)\s+(.+?)\??$", cmd_text, re.IGNORECASE)
+        if acr_m:
+            return {"action": "make_acronym", "text": acr_m.group(1).strip()}
+        esc_rx_m = re.match(r"^escape\s+regex\s+(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if esc_rx_m:
+            return {"action": "escape_regex", "text": esc_rx_m.group(1)}
         url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE)
         if url_m:
             return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
@@ -1009,7 +1067,7 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational|integrity)error|"
+            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational|integrity|assertion)error|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
             r"database\s+is\s+locked|unique\s+constraint\s+failed|http\s+429|too\s+many\s+requests)",
@@ -1545,12 +1603,14 @@ class UltronBrain:
             if not re.search(r"\b(?:a\s+python|python\s+(?:script|code|loop|program)|script\s+to|function\s+to|learning)\b", target, re.IGNORECASE):
                 return {"action": "open", "target": target}
 
-        personal_q = re.match(r"^what(?:'s|\s+is)\s+my\s+([a-z0-9\s]{2,40})\??$", low)
+        personal_q = re.match(r"^what(?:'s|\s+is)\s+my\s+([a-z0-9_\-\s]{2,60})\??$", low)
         if personal_q:
             key = personal_q.group(1).strip()
             if key not in {"ip", "ip address", "volume", "brightness", "theme", "cpu usage", "ram usage"}:
                 notes = self.butler.memory.search_notes(key, limit=3)
-                toks = [t for t in key.split() if len(t) >= 3]
+                toks = [t for t in re.split(r"[\s_\-]+", key) if len(t) >= 3]
+                if len(key) >= 3 and key not in toks:
+                    toks.append(key)
                 sub_hits = [
                     s
                     for s in self.butler.memory.recall_subconscious(key, limit=5)
@@ -1801,6 +1861,9 @@ class UltronBrain:
                 if any(x == 0 for x in nums):
                     return BrainResponse(reply="Harmonic mean requires non-zero numbers.")
                 val = len(nums) / sum(1.0 / x for x in nums)
+            elif "absolute deviation" in norm_op or norm_op == "mad":
+                mu = sum(nums) / len(nums)
+                val = sum(abs(x - mu) for x in nums) / len(nums)
             else:
                 val = sum(nums)
             fmt = int(val) if float(val).is_integer() else round(val, 6)
@@ -1909,6 +1972,59 @@ class UltronBrain:
 
         if action == "parse_query":
             return BrainResponse(reply=self._parse_url_query(str(intent.get("url", ""))))
+
+        if action == "series_eval":
+            return BrainResponse(
+                reply=self._eval_series_term_sum(
+                    str(intent.get("kind", "")),
+                    float(intent.get("first", 0.0)),
+                    float(intent.get("step", 0.0)),
+                    int(intent.get("n", 1)),
+                )
+            )
+
+        if action == "geom_3d_v17":
+            import math as _math
+
+            shape = str(intent.get("shape", ""))
+            a = float(intent.get("a", 0.0))
+            h = float(intent.get("h", 0.0))
+            if shape == "cone":
+                vol = (_math.pi * (a**2) * h) / 3.0
+                label = f"Cone (`r={a:g}, h={h:g}`)"
+            elif shape == "base_area":
+                vol = (a * h) / 3.0
+                label = f"Pyramid (`area={a:g}, h={h:g}`)"
+            else:
+                vol = ((a**2) * h) / 3.0
+                label = f"Square Pyramid (`base={a:g}, h={h:g}`)"
+            fmt = int(round(vol)) if abs(vol - round(vol)) < 1e-12 else round(vol, 4)
+            return BrainResponse(reply=f"**3D Volume ({label}):** **`{fmt}`**")
+
+        if action == "mime_lookup":
+            return BrainResponse(reply=self._lookup_mime_type(str(intent.get("ext", ""))))
+
+        if action == "ascii_codec":
+            return BrainResponse(reply=self._ascii_codepoint_codec(str(intent.get("mode", "")), str(intent.get("val", ""))))
+
+        if action == "mod_congruence":
+            a_i = int(intent.get("a", 0))
+            b_i = int(intent.get("b", 0))
+            m_i = int(intent.get("m", 1))
+            if m_i <= 0:
+                return BrainResponse(reply="Modulus `m` must be positive (`>= 1`).")
+            ra, rb = a_i % m_i, b_i % m_i
+            ok_c = ra == rb
+            verdict = "Yes (congruent)" if ok_c else "No (not congruent)"
+            return BrainResponse(reply=f"**Modular Congruence:** `{a_i} mod {m_i} = {ra}`, `{b_i} mod {m_i} = {rb}` -> **{verdict}**")
+
+        if action == "make_acronym":
+            words = re.findall(r"[A-Za-z0-9]+", str(intent.get("text", "")))
+            acr = "".join(w[0].upper() for w in words if w)
+            return BrainResponse(reply=f"**Acronym:** **`{acr}`**")
+
+        if action == "escape_regex":
+            return BrainResponse(reply=f"**Escaped Regex:** `{re.escape(str(intent.get('text', '')))}`")
 
         if action == "simple_interest":
             p = float(intent.get("principal", 0.0))
@@ -2038,7 +2154,9 @@ class UltronBrain:
 
         if action == "recall_personal":
             q = str(intent.get("query", ""))
-            toks = [t for t in q.lower().split() if len(t) >= 3]
+            toks = [t for t in re.split(r"[\s_\-]+", q.lower()) if len(t) >= 3]
+            if len(q.strip()) >= 3 and q.strip().lower() not in toks:
+                toks.append(q.strip().lower())
             notes = self.butler.memory.search_notes(q, limit=5)
             sub_hits = [
                 s
@@ -3745,6 +3863,7 @@ class UltronBrain:
             ("sslerror", "SSLError", "TLS handshake/certificate failure — verify system CA bundle (`certifi`), HTTPS URL hostname, and system clock accuracy."),
             ("eoferror", "EOFError", "Input stream reached unexpected End-Of-File — wrap `input()` in `try/except EOFError:`, handle empty stdin/pipe streams, or check file truncation."),
             ("brokenpipeerror", "BrokenPipeError", "Peer closed the socket/pipe early — handle disconnect cleanly or stop writing once EOF occurs."),
+            ("assertionerror", "AssertionError", "An expected runtime invariant assertion failed — inspect the condition values, boundary test inputs, and state leading to `assert`."),
         ]
         for token, title, advice in rules:
             if token in low:
@@ -4577,3 +4696,68 @@ class UltronBrain:
         else:
             rel = "== (equal)"
         return f"**SemVer Comparison:** `{v1}` **{rel}** `{v2}`"
+
+    @staticmethod
+    def _eval_series_term_sum(kind: str, first: float, step: float, n: int) -> str:
+        """Compute bounded arithmetic nth term or geometric finite series sum cleanly."""
+        fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 6))
+        if kind == "arith_nth":
+            if n < 1 or n > 10**6:
+                return "Series index `n` must be between `1` and `10^6`."
+            val = first + (n - 1) * step
+            return f"**Arithmetic Nth Term (`n={n}`):** **`{fmt(val)}`**"
+        if n < 1 or n > 200 or abs(step) > 1000:
+            return "Geometric sum bounds require `1 <= terms <= 200` and `|ratio| <= 1000`."
+        val = first * n if abs(step - 1.0) < 1e-12 else first * (1.0 - (step**n)) / (1.0 - step)
+        return f"**Geometric Series Sum (`n={n}`):** **`{fmt(val)}`**"
+
+    @staticmethod
+    def _lookup_mime_type(ext: str) -> str:
+        """Look up standard MIME content-types by extension."""
+        import mimetypes
+
+        clean = ext.lower().lstrip(".")
+        known = {
+            "json": "application/json",
+            "jsonl": "application/x-ndjson",
+            "wasm": "application/wasm",
+            "svg": "image/svg+xml",
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "webp": "image/webp",
+            "woff2": "font/woff2",
+            "md": "text/markdown",
+            "yaml": "application/yaml",
+            "yml": "application/yaml",
+            "toml": "application/toml",
+            "ts": "text/typescript",
+            "py": "text/x-python",
+            "csv": "text/csv",
+            "pdf": "application/pdf",
+            "html": "text/html",
+        }
+        mime = known.get(clean) or mimetypes.guess_type(f"sample.{clean}")[0]
+        if mime:
+            return f"**MIME Type (`.{clean}`):** `{mime}`"
+        return f"**MIME Type (`.{clean}`):** Unknown extension (generic binary fallback: `application/octet-stream`)."
+
+    @staticmethod
+    def _ascii_codepoint_codec(mode: str, raw: str) -> str:
+        """Convert between characters and decimal/hex Unicode/ASCII codepoints."""
+        if mode == "chr":
+            try:
+                cp = int(raw)
+            except ValueError:
+                return f"Could not parse codepoint `{raw}`."
+            if not (0 <= cp <= 0x10FFFF):
+                return "Unicode codepoint must be between `0` and `1114111` (`0x10FFFF`)."
+            ch = chr(cp)
+            printable = repr(ch) if not ch.isprintable() else ch
+            return f"**Character (`chr({cp})`):** `{printable}` (`0x{cp:x}`)"
+        s = raw.strip("'\"") if len(raw) >= 3 and raw[0] == raw[-1] and raw[0] in {"'", '"'} else raw
+        if len(s) == 1:
+            cp = ord(s)
+            return f"**Codepoint (`{s}`):** **`{cp}`** (`0x{cp:02x}`, `0b{cp:08b}`)"
+        items = [f"`{c}`={ord(c)} (`0x{ord(c):x}`)" for c in s[:32]]
+        return "**Codepoints:** " + ", ".join(items)
