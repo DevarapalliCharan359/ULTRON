@@ -107,7 +107,8 @@ def read_recent_emails(cfg: EmailConfig, limit: int = 5) -> dict[str, Any]:
             if status != "OK" or not data or not data[0]:
                 return {"ok": True, "messages": [], "message": "Inbox is empty."}
 
-            ids = data[0].split()[-limit:]
+            safe_limit = max(1, min(100, int(limit)))
+            ids = data[0].split()[-safe_limit:]
             results: list[dict[str, str]] = []
             for msg_id in reversed(ids):
                 st, msg_data = mail.fetch(msg_id, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")

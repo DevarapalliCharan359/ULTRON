@@ -29,6 +29,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-14", "question": "roman MCMXCIV to decimal", "answer": "#### 1994"},
     {"id": "GSM-15", "question": "dot product of [2, 3, 4] and [5, 6, 7]", "answer": "#### 56"},
     {"id": "GSM-16", "question": "sum of integers from 1 to 100", "answer": "#### 5050"},
+    {"id": "GSM-17", "question": "profit margin cost 80 price 100", "answer": "#### 20"},
+    {"id": "GSM-18", "question": "set bits in 29", "answer": "#### 4"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -97,6 +99,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "id": "HE-12",
         "code": "import pickle\ndef load_blob(raw: bytes):\n    return pickle.loads(raw)\n",
         "expect_clean": False,
+    },
+    {
+        "id": "HE-13",
+        "code": "def merge_sorted(a: list[int], b: list[int]) -> list[int]:\n    out = []\n    i = j = 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            out.append(a[i])\n            i += 1\n        else:\n            out.append(b[j])\n            j += 1\n    return out + a[i:] + b[j:]\n",
+        "expect_clean": True,
+        "tests": ["assert merge_sorted([1, 4, 6], [2, 3, 5]) == [1, 2, 3, 4, 5, 6]", "assert merge_sorted([], [1]) == [1]"],
+    },
+    {
+        "id": "HE-14",
+        "code": "def longest_common_prefix(strs: list[str]) -> str:\n    if not strs:\n        return ''\n    pref = strs[0]\n    for s in strs[1:]:\n        while not s.startswith(pref):\n            pref = pref[:-1]\n    return pref\n",
+        "expect_clean": True,
+        "tests": ["assert longest_common_prefix(['flower', 'flow', 'flight']) == 'fl'", "assert longest_common_prefix(['dog', 'car']) == ''"],
     },
 ]
 

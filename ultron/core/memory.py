@@ -538,10 +538,21 @@ class ButlerMemory:
         if not q:
             return 0
         with self._connect() as conn:
+            victims = [
+                str(r["fact"]).strip().lower()
+                for r in conn.execute(
+                    "SELECT fact FROM subconscious_memories WHERE lower(topic) LIKE ? OR lower(fact) LIKE ?",
+                    (f"%{q}%", f"%{q}%"),
+                ).fetchall()
+            ]
             cur = conn.execute(
                 "DELETE FROM subconscious_memories WHERE lower(topic) LIKE ? OR lower(fact) LIKE ?",
                 (f"%{q}%", f"%{q}%"),
             )
+            conn.execute("DELETE FROM subconscious_feed WHERE lower(message) LIKE ?", (f"%{q}%",))
+            for fact_low in victims:
+                if fact_low:
+                    conn.execute("DELETE FROM subconscious_feed WHERE lower(message) LIKE ?", (f"%{fact_low}%",))
             return cur.rowcount
 
     def consolidate_subconscious(self) -> int:

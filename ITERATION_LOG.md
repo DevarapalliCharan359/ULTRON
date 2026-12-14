@@ -390,3 +390,22 @@
 ## Next Planned Iterations (201+)
 - **Iterations 201–220 (V15 — 320 Cases)**: Audit `transformers_engine.py`, `subconscious.py`, `data_processor.py`, and `skills/email_skill.py` + `skills/launcher.py`; add 2x2 matrix multiplication, profit margin vs markup calculator, Base64url encode/decode + SHA-512 hash, IPv6 subnet/compression normalizer, and Python `PermissionError`/`OverflowError`/HTTP `502`/`504` diagnostics to `brain.py`; expand `eval_datasets.py` (`28 -> 32`) & `eval_intelligence.py` (`300 -> 320` V15 cases).
 
+## Iterations 201–202 — Subconscious/Email/Whisper/Data Audit, 32-Item Dataset Suite & 320-Case V15 Baseline
+- **Objective**: Audit `subconscious.py`, `email_skill.py`, `transformers_engine.py`, `data_processor.py`, and `memory.py`; expand `eval_datasets.py` (`28 -> 32`) and `eval_intelligence.py` (`300 -> 320` V15 cases).
+- **Pre-Fix V15 Baseline**: **297 / 320 (92.8%)** (Dev `146/155 = 94.2%`, Val `151/165 = 91.5%`, `302,396.1 ms`, RSS `333.8 MB`), surfacing 23 concrete bugs/gaps (`CT-16` false-positive `"sk-"` blocking `"task-"` while leaking `ghp_`/`Bearer`, `ED-16` `limit=0` `[-0:]` full-inbox dump, `ER-19` 0-byte WAV Whisper weight load & scalar JSON, `WA-17`, `CR-16` `forget_subconscious_topic` feed leak, `DB-18`, `MR-21`, `PS-17`, `DA-16`, `GK-14`, `PR-24`, `RR-11..16`, `LR-18`, `DM-15`, `NLU-16`, `CTH-14`, `MS-10`, `PR-25`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 203–220 — Secret Filter Precision, Email Slice Fix, Whisper/Data Guards, V15 Tools & Regression Fix
+- **Objective**: Resolve every V15 issue cleanly, catch and fix any unintended `bool_m` routing interactions, verify **320 / 320**, and verify **42 / 42 OK**.
+- **Changes**:
+  - `subconscious.py` & `memory.py`: Added regex-based `_looks_like_secret()`, dynamic `snap["drive"]` insight labels, and purged forgotten facts/topics from `subconscious_feed` inside `forget_subconscious_topic()`.
+  - `email_skill.py`: Clamped `safe_limit = max(1, min(100, int(limit)))` eliminating Python `[-0:]` full-inbox fetches.
+  - `transformers_engine.py` & `data_processor.py`: Added 0-byte WAV validation & cache-first `local_files_only=True` loading, guarded empty/scalar JSON inputs, and enforced UTF-8 CSV exports.
+  - `brain.py`: Added `_multiply_matrices()`, `_calc_margin_markup()`, `_calc_popcount()`, Kelvin temperature conversions, `PermissionError`/`OverflowError` diagnostics, Base64url/SHA-512, boolean `implies`/`iff`/`xor` (plus negative lookahead in `bool_m` after `MR-19` collision was caught during Iteration 216 evaluation!), `_inspect_ipv6()`, string reverse/palindrome, and `_parse_url_query()`.
+  - `tests/test_ultron.py`, `tests/eval_datasets.py`, `tests/eval_intelligence.py`: Added `test_mission_iterations_201_to_216_subconscious_email_wav_v15`, expanded datasets to `32 / 32`, and reached **320 / 320 V15**.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **32 / 32** (`18/18` GSM8K, `14/14` HumanEval); `eval_intelligence.py`: **320 / 320 (100.0%)** Dev `155/155` + Val `165/165` (`179,112.1 ms`, **123.3s faster than V15 baseline**, RSS `586.9 MB`); `unittest`: **42 / 42 OK** (`201.708s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (221+)
+- **Iterations 221–240 (V16 — 340 Cases)**: Audit `skills/launcher.py`, `skills/system_updater.py`, `skills/mcp_client.py`, and `skills/win11_architect.py`; add MD5/HMAC checksum helper, Unix epoch <-> ISO-8601 timestamp converter, HTTP header/CORS explainer, standard deviation/percentile estimator, and Linux/Windows permission mode (`chmod 755`) decoder to `brain.py`; expand `eval_datasets.py` (`32 -> 36`) and `eval_intelligence.py` (`320 -> 340` V16 cases).
+

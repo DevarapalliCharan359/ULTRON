@@ -2753,6 +2753,207 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-13", "real_world_task_execution", "dev", "Autonomous goal runner executes health/task workflow and saves verifiable report artifact", rw_goal_health_report_dev),
     ])
 
+    # --- V15 HARDER BENCHMARK SUITE (Iteration 202 Expansion: +20 Cases = 320 Total) ---
+    def ct_subconscious_secret_prec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        ok_task = b.butler.subconscious.reflect_on_turn("I prefer task-oriented tools", "ok")
+        sec_ghp = b.butler.subconscious.reflect_on_turn("I use ghp_ABCDEF1234567890abcdef1234", "ok")
+        sec_bearer = b.butler.subconscious.reflect_on_turn("I prefer Authorization: Bearer mySecretJwtToken", "ok")
+        return bool(ok_task) and sec_ghp == [] and sec_bearer == [], f"task={ok_task}, ghp={sec_ghp}, bearer={sec_bearer}"
+
+    def ed_email_limit_zero_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import EmailConfig
+        from ultron.skills import email_skill
+
+        class _FakeIMAP:
+            def __init__(self, *_a: Any, **_kw: Any) -> None:
+                pass
+
+            def __enter__(self) -> "_FakeIMAP":
+                return self
+
+            def __exit__(self, *_a: Any) -> bool:
+                return False
+
+            def login(self, *_a: Any) -> tuple[str, list[bytes]]:
+                return ("OK", [b"Logged in"])
+
+            def select(self, *_a: Any, **_kw: Any) -> tuple[str, list[bytes]]:
+                return ("OK", [b"10"])
+
+            def search(self, *_a: Any) -> tuple[str, list[bytes]]:
+                return ("OK", [b"1 2 3 4 5 6 7 8 9 10"])
+
+            def fetch(self, msg_id: bytes, *_a: Any) -> tuple[str, list[tuple[bytes, bytes]]]:
+                raw = f"From: a@b.com\r\nSubject: Msg {msg_id.decode()}\r\nDate: Mon\r\n\r\n".encode()
+                return ("OK", [(b"1", raw)])
+
+        ecfg = EmailConfig(email_address="u@example.com", app_password="app-pw")
+        with patch("ultron.skills.email_skill.imaplib.IMAP4_SSL", _FakeIMAP):
+            res = email_skill.read_recent_emails(ecfg, limit=0)
+        return bool(res.get("ok")) and len(res.get("messages", [])) == 1, str(res)
+
+    def ci_csv_unicode_conv_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        src = tp / "uni.json"
+        src.write_text('[{"metric": "temp", "note": "25 °C → 77 °F"}]', encoding="utf-8")
+        res = data_processor.convert_dataset(str(src), "csv", str(tp / "out"))
+        out_txt = Path(res["output_file"]).read_text(encoding="utf-8") if res.get("ok") else ""
+        return bool(res.get("ok")) and ("25 °C → 77 °F" in out_txt), f"{res} | {out_txt}"
+
+    def er_wav_scalar_json_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.transformers_engine import TransformersEngine
+        from ultron.skills import data_processor
+
+        empty_wav = tp / "empty.wav"
+        empty_wav.write_bytes(b"")
+        te = TransformersEngine(b.config.ai)
+        wav_err = ""
+        with patch("ultron.core.transformers_engine.is_transformers_available", return_value=True):
+            try:
+                te.transcribe_wav(empty_wav)
+            except Exception as exc:
+                wav_err = str(exc)
+
+        scalar_json = tp / "scalar.json"
+        scalar_json.write_text("123", encoding="utf-8")
+        prof = data_processor.profile_dataset(str(scalar_json), str(tp / "out"))
+        return ("empty" in wav_err.lower()) and (not prof.get("ok")), f"wav_err={wav_err!r} | prof={prof}"
+
+    def mr_matmul_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("multiply matrix [[1, 2], [3, 4]] and [[5, 6], [7, 8]]")
+        return ("[WEB_SURF" not in r.reply) and ("19" in r.reply and "22" in r.reply and "43" in r.reply and "50" in r.reply), r.reply
+
+    def ps_profit_margin_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("profit margin cost 80 price 100")
+        return ("[WEB_SURF" not in r.reply) and ("20%" in r.reply and "25%" in r.reply), r.reply
+
+    def da_popcount_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("set bits in 29")
+        return ("[WEB_SURF" not in r.reply) and ("4" in r.reply and "11101" in r.reply), r.reply
+
+    def gk_kelvin_conv_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("convert 27 c to kelvin")
+            r2 = b.process("convert 300 k to celsius")
+        ok = (
+            ("[WEB_SURF" not in r1.reply and "300.15" in r1.reply)
+            and ("[WEB_SURF" not in r2.reply and "26.85" in r2.reply)
+        )
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def db_perm_overflow_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("PermissionError: [Errno 13] Permission denied: 'config.db'")
+        r2 = b.process("OverflowError: Python int too large to convert to C ssize_t")
+        ok = ("PermissionError" in r1.reply) and ("OverflowError" in r2.reply)
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def pr_b64url_sha512_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import hashlib
+
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("base64url encode hello+world/1")
+            r2 = b.process("sha512 hash ultron")
+        expected_sha = hashlib.sha512(b"ultron").hexdigest()
+        ok = (
+            ("[WEB_SURF" not in r1.reply and "aGVsbG8rd29ybGQvMQ" in r1.reply and "=" not in r1.reply.split("`")[-2])
+            and ("[WEB_SURF" not in r2.reply and expected_sha in r2.reply)
+        )
+        return ok, f"{r1.reply} | {r2.reply[:75]}"
+
+    def rr_ds_v15_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 32, str(ds)
+
+    def lr_implication_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("evaluate True implies False")
+            r2 = b.process("evaluate False implies True")
+        ok = ("[WEB_SURF" not in r1.reply and "False" in r1.reply) and ("[WEB_SURF" not in r2.reply and "True" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def dm_ipv6_scope_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("inspect ipv6 2001:0db8:0000:0000:0000:ff00:0042:8329")
+            r2 = b.process("inspect ipv6 ::1")
+        ok = (
+            ("[WEB_SURF" not in r1.reply and "2001:db8::ff00:42:8329" in r1.reply)
+            and ("[WEB_SURF" not in r2.reply and "loopback" in r2.reply.lower())
+        )
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def nlu_polite_matmul_temp_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please multiply matrix [[1, 2], [3, 4]] and [[2, 0], [1, 2]]")
+            r2 = b.process("can you convert 0 c to kelvin?")
+        ok = ("4" in r1.reply and "10" in r1.reply and "8" in r1.reply) and ("273.15" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def wa_pulse_drive_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        snap_f = {"cpu_percent": 10.0, "ram_percent": 30.0, "drive": "F:", "c_free_gb": 4.0}
+        with patch("ultron.skills.app_verifier.system_health_snapshot", return_value=snap_f):
+            p_res = b.butler.subconscious.pulse()
+        insights = " ".join(p_res.get("insights", []))
+        return ("Low F: disk space" in insights), str(p_res)
+
+    def cr_subconscious_topic_cycle_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.subconscious.learn_fact("editor preference is neovim", topic="editor")
+        before = b.process("what do you know about me?").reply
+        b.process("forget topic editor")
+        after = b.process("what do you know about me?").reply
+        return ("neovim" in before.lower()) and ("neovim" not in after.lower()), f"before={before[:60]} | after={after[:60]}"
+
+    def cth_reverse_pal_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("reverse string ULTRON")
+            r2 = b.process("is palindrome Race car?")
+        ok = ("[WEB_SURF" not in r1.reply and "NORTLU" in r1.reply) and ("[WEB_SURF" not in r2.reply and "palindrome" in r2.reply.lower() and "yes" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_margin_bits_rev_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("profit margin cost 50 price 100 and then set bits in 15 and then reverse string AI")
+        return ("50%" in r.reply) and ("4" in r.reply) and ("IA" in r.reply), r.reply
+
+    def pr_url_query_parse_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("parse query https://example.com/search?q=ultron&lang=en&mode=fast")
+        return ("[WEB_SURF" not in r.reply) and ("ultron" in r.reply and "mode" in r.reply and "3" in r.reply), r.reply
+
+    def rw_task_lifecycle_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r_add = b.process("add task Audit security headers")
+        r_done = b.process("complete task Audit security headers")
+        pending = b.butler.memory.list_tasks(status="pending")
+        return ("audit security headers" in r_add.reply.lower()) and ("completed" in r_done.reply.lower() or "done" in r_done.reply.lower()) and (len(pending) == 0), f"{r_add.reply} | {r_done.reply}"
+
+    cases.extend([
+        EvalCase("CT-16", "critical_thinking", "dev", "Subconscious preserves 'task-' words while redacting ghp_ and Bearer secrets", ct_subconscious_secret_prec_dev),
+        EvalCase("ED-16", "error_detection", "val", "read_recent_emails clamps limit>=1 avoiding Python [-0:] full-inbox dump", ed_email_limit_zero_val),
+        EvalCase("CI-15", "conversational_intelligence", "val", "convert_dataset exports CSV cleanly with UTF-8 Unicode preservation", ci_csv_unicode_conv_val),
+        EvalCase("ER-19", "error_recovery", "dev", "transcribe_wav rejects empty WAVs and profile_dataset handles scalar JSON safely", er_wav_scalar_json_dev),
+        EvalCase("MR-21", "mathematical_reasoning", "dev", "Multiply 2D matrices accurately offline", mr_matmul_dev),
+        EvalCase("PS-17", "problem_solving", "dev", "Compute profit margin and markup percentages offline", ps_profit_margin_dev),
+        EvalCase("DA-16", "data_analysis", "dev", "Compute binary population count (set bits) and parity offline", da_popcount_dev),
+        EvalCase("GK-14", "general_knowledge", "val", "Convert Celsius and Kelvin temperatures bidirectionally offline", gk_kelvin_conv_val),
+        EvalCase("DB-18", "debugging", "val", "Diagnose PermissionError and OverflowError tracebacks offline", db_perm_overflow_val),
+        EvalCase("PR-24", "programming", "dev", "Compute unpadded Base64url encoding and SHA-512 cryptographic digests", pr_b64url_sha512_dev),
+        EvalCase("RR-16", "research_retrieval", "val", "Expanded 32-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v15_val),
+        EvalCase("LR-18", "logical_reasoning", "dev", "Evaluate propositional boolean implication (implies / iff) offline", lr_implication_dev),
+        EvalCase("DM-15", "decision_making", "val", "Compress and classify IPv6 address scopes accurately offline", dm_ipv6_scope_val),
+        EvalCase("NLU-16", "natural_language_understanding", "val", "Handle polite wrappers on matrix multiplication and temperature conversions", nlu_polite_matmul_temp_val),
+        EvalCase("WA-17", "windows_automation", "dev", "Subconscious pulse uses dynamic snap['drive'] label for disk alerts", wa_pulse_drive_dev),
+        EvalCase("CR-16", "context_retention", "val", "Subconscious memory learn -> recall -> forget topic roundtrip cleanly clears facts", cr_subconscious_topic_cycle_val),
+        EvalCase("CTH-14", "creative_thinking", "val", "Reverse strings and detect punctuation-insensitive palindromes offline", cth_reverse_pal_val),
+        EvalCase("MS-10", "multi_step_instruction", "dev", "Chain profit margin, popcount, and string reversal cleanly", ms_three_margin_bits_rev_dev),
+        EvalCase("PR-25", "programming", "val", "Parse URL query strings into decoded parameter tables offline", pr_url_query_parse_val),
+        EvalCase("RW-14", "real_world_task_execution", "dev", "Create, complete, and verify pending task cleanup cleanly", rw_task_lifecycle_dev),
+    ])
+
     return cases
 
 
@@ -2810,7 +3011,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 300)
+        self.assertGreaterEqual(rep["total_cases"], 320)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

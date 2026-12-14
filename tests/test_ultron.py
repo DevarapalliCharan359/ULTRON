@@ -1352,6 +1352,104 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_201_to_216_subconscious_email_wav_v15(self) -> None:
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ultron.config import EmailConfig, UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.core.transformers_engine import TransformersEngine
+        from ultron.skills import data_processor, email_skill
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig()
+            cfg.output_dir = str(tp / "out")
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                # 1. Subconscious secret precision ('task-' allowed, tokens blocked) + dynamic pulse drive + feed wipe on forget
+                self.assertTrue(brain.butler.subconscious.reflect_on_turn("I prefer task-oriented workflows", "ok"))
+                self.assertEqual(brain.butler.subconscious.reflect_on_turn("I use ghp_ABCDEF1234567890abcdef12", "ok"), [])
+                self.assertEqual(brain.butler.subconscious.reflect_on_turn("I prefer Authorization: Bearer mySecretTokenValue", "ok"), [])
+
+                with patch("ultron.skills.app_verifier.system_health_snapshot", return_value={"cpu_percent": 10.0, "ram_percent": 20.0, "drive": "F:", "c_free_gb": 3.5}):
+                    p_res = brain.butler.subconscious.pulse()
+                self.assertTrue(any("Low F: disk space" in x for x in p_res["insights"]))
+
+                brain.butler.subconscious.learn_fact("editor choice is neovim", topic="editor")
+                self.assertIn("neovim", brain.process("what do you know about me?").reply.lower())
+                brain.process("forget topic editor")
+                self.assertNotIn("neovim", brain.process("what do you know about me?").reply.lower())
+
+                # 2. Email limit=0 slice clamping & empty WAV / scalar JSON / UTF-8 CSV checks
+                class _FakeIMAP:
+                    def __init__(self, *_a: object, **_k: object) -> None:
+                        pass
+
+                    def __enter__(self) -> "_FakeIMAP":
+                        return self
+
+                    def __exit__(self, *_a: object) -> bool:
+                        return False
+
+                    def login(self, *_a: object) -> tuple[str, list[bytes]]:
+                        return ("OK", [b"ok"])
+
+                    def select(self, *_a: object, **_k: object) -> tuple[str, list[bytes]]:
+                        return ("OK", [b"5"])
+
+                    def search(self, *_a: object) -> tuple[str, list[bytes]]:
+                        return ("OK", [b"1 2 3 4 5"])
+
+                    def fetch(self, msg_id: bytes, *_a: object) -> tuple[str, list[tuple[bytes, bytes]]]:
+                        return ("OK", [(b"1", f"From: a@b.com\r\nSubject: #{msg_id.decode()}\r\n\r\n".encode())])
+
+                with patch("ultron.skills.email_skill.imaplib.IMAP4_SSL", _FakeIMAP):
+                    em = email_skill.read_recent_emails(EmailConfig(email_address="a@b.com", app_password="pw"), limit=0)
+                self.assertEqual(len(em["messages"]), 1)
+
+                empty_wav = tp / "empty.wav"
+                empty_wav.write_bytes(b"")
+                te = TransformersEngine(cfg.ai)
+                with patch("ultron.core.transformers_engine.is_transformers_available", return_value=True):
+                    with self.assertRaises(ValueError):
+                        te.transcribe_wav(empty_wav)
+
+                uni_json = tp / "uni.json"
+                uni_json.write_text('[{"label": "temp", "val": "25 °C → 77 °F"}]', encoding="utf-8")
+                conv = data_processor.convert_dataset(str(uni_json), "csv", str(tp / "out"))
+                self.assertTrue(conv["ok"])
+                self.assertIn("25 °C → 77 °F", Path(conv["output_file"]).read_text(encoding="utf-8"))
+
+                # 3. V15 offline math, encoding, networking, diagnostics
+                self.assertIn("[[19, 22], [43, 50]]", brain.process("multiply matrix [[1, 2], [3, 4]] and [[5, 6], [7, 8]]").reply)
+                margin_r = brain.process("profit margin cost 80 price 100").reply
+                self.assertIn("20%", margin_r)
+                self.assertIn("25%", margin_r)
+                self.assertIn("4", brain.process("set bits in 29").reply)
+                self.assertIn("300.15", brain.process("convert 27 c to kelvin").reply)
+                self.assertIn("26.85", brain.process("convert 300 k to celsius").reply)
+                self.assertIn("PermissionError", brain.process("PermissionError: [Errno 13] denied").reply)
+                self.assertIn("OverflowError", brain.process("OverflowError: int too large").reply)
+                self.assertIn("aGVsbG8rd29ybGQvMQ", brain.process("base64url encode hello+world/1").reply)
+                self.assertIn(hashlib.sha512(b"ultron").hexdigest(), brain.process("sha512 hash ultron").reply)
+                self.assertIn("False", brain.process("evaluate True implies False").reply)
+                self.assertIn("True", brain.process("evaluate False implies True").reply)
+                self.assertIn("2001:db8::ff00:42:8329", brain.process("inspect ipv6 2001:0db8:0000:0000:0000:ff00:0042:8329").reply)
+                self.assertIn("NORTLU", brain.process("reverse string ULTRON").reply)
+                self.assertIn("Yes", brain.process("is palindrome Race car?").reply)
+                q_r = brain.process("parse query https://example.com/search?q=ultron&lang=en&mode=fast").reply
+                self.assertIn("ultron", q_r)
+                self.assertIn("3", q_r)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

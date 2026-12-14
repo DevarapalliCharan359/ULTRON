@@ -14,6 +14,22 @@ from ultron.core.rag import RAGEngine
 from ultron.skills import app_verifier, win11_settings
 
 
+def _looks_like_secret(text: str) -> bool:
+    """Return True if text appears to contain API keys, bearer/PAT tokens, passwords, or DPAPI blobs."""
+    patterns = (
+        r"\b(?:api_key|apikey|app_password|dpapi:)\b",
+        r"\b(?:password|secret|token)\s*[:=]\s*\S+",
+        r"\bbearer\s+[A-Za-z0-9._\-]{8,}",
+        r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{12,}",
+        r"\bgh[pousr]_[A-Za-z0-9_]{12,}",
+        r"\bgithub_pat_[A-Za-z0-9_]{12,}",
+        r"\bAIza[0-9A-Za-z_\-]{20,}",
+        r"\bAKIA[0-9A-Z]{16}\b",
+        r"-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----",
+    )
+    return any(re.search(p, text, re.IGNORECASE) for p in patterns)
+
+
 class SubconsciousEngine:
     """Background cognitive engine that learns habits, consolidates memory, and monitors system state."""
 
@@ -63,8 +79,8 @@ class SubconsciousEngine:
         learned: list[dict[str, Any]] = []
         low = text.lower()
 
-        # Skip credential/secret strings so secrets never enter cognitive logs
-        if any(tok in low for tok in ("api_key", "apikey", "app_password", "password=", "sk-", "aiza")):
+        # Skip credential/secret strings cleanly without false-blocking 'task-' phrases
+        if _looks_like_secret(text):
             return []
 
         # Heuristic preference & identity extraction (always works offline)
@@ -156,7 +172,7 @@ class SubconsciousEngine:
             if snap.get("c_free_gb", 99) <= 8.0:
                 import os
 
-                drv = os.environ.get("SystemDrive", "C:") if os.name == "nt" else "/"
+                drv = str(snap.get("drive") or (os.environ.get("SystemDrive", "C:") if os.name == "nt" else "/"))
                 insights.append(f"Low {drv} disk space ({snap['c_free_gb']} GB free)")
 
         if due:
@@ -201,6 +217,8 @@ class SubconsciousEngine:
 
     def learn_fact(self, fact: str, kind: str = "fact", topic: str = "user") -> dict[str, Any]:
         """Explicitly store a subconscious memory and index it in RAG."""
+        if _looks_like_secret(fact):
+            return {}
         rec = self.memory.upsert_subconscious_memory(kind, topic, fact, confidence=1.0)
         self.rag.add_text_document(
             f"subconscious_{rec.get('id', 'manual')}", fact, collection="subconscious"

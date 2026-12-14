@@ -28,13 +28,15 @@ def _load_dataframe(path: Path) -> pd.DataFrame:
     if ext in (".xlsx", ".xls"):
         return pd.read_excel(path)
     if ext == ".json":
-        try:
-            return pd.read_json(path)
-        except ValueError:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                return pd.json_normalize(raw)
+        raw_txt = path.read_text(encoding="utf-8", errors="replace").strip()
+        if not raw_txt:
+            raise ValueError("JSON dataset file is empty.")
+        raw = json.loads(raw_txt)
+        if isinstance(raw, dict):
+            return pd.json_normalize(raw)
+        if isinstance(raw, list):
             return pd.DataFrame(raw)
+        raise ValueError("JSON dataset must be an object or array of records.")
     if ext == ".jsonl":
         return pd.read_json(path, lines=True)
     raise ValueError(f"Unsupported structured dataset extension: '{ext}'")
@@ -145,7 +147,7 @@ def convert_dataset(source_path: str, target_format: str, output_dir: str) -> di
         out_dir.mkdir(parents=True, exist_ok=True)
         dest = out_dir / f"{src.stem}_converted.{fmt}"
         if fmt == "csv":
-            df.to_csv(dest, index=False)
+            df.to_csv(dest, index=False, encoding="utf-8")
         elif fmt == "json":
             df.to_json(dest, orient="records", indent=2)
         else:

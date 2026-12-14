@@ -415,9 +415,13 @@ class UltronBrain:
             }
 
         # Explicit boolean logic evaluator & transitive syllogism deduction
-        bool_m = re.match(r"^(?:evaluate|check|solve)\s+(?:logic|bool|boolean)\s*:\s*(.+)$", low)
+        bool_m = re.match(
+            r"^(?:evaluate|check|solve)\s+(?:(?:logic|bool|boolean)\s*:\s*(.+)|"
+            r"(?=(?:.*\b(?:true|false|implies|iff|xor)\b|.*(?:==|!=|<=|>=|[<>])))(?!\s*(?:system|equations?)\b)(.+))$",
+            low,
+        )
         if bool_m:
-            return {"action": "eval_boolean", "expr": bool_m.group(1).strip()}
+            return {"action": "eval_boolean", "expr": (bool_m.group(1) or bool_m.group(2)).strip()}
         syll_m = re.match(
             r"^(?:if\s+)?all\s+([a-z]+)\s+are\s+([a-z]+)\s+and\s+all\s+([a-z]+)\s+are\s+([a-z]+)\s*,\s*are\s+all\s+([a-z]+)\s+([a-z]+)\??$",
             low,
@@ -494,9 +498,43 @@ class UltronBrain:
             nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", stat_m.group(2))]
             if nums:
                 return {"action": "stat_eval", "op": stat_m.group(1), "nums": nums}
-        enc_m = re.match(r"^(base64\s+(?:encode|decode)|sha256\s+hash)\s+(.+)$", cmd_text, re.IGNORECASE)
+        enc_m = re.match(r"^(base64url\s+(?:encode|decode)|base64\s+(?:encode|decode)|sha(?:256|512)\s+hash)\s+(.+)$", cmd_text, re.IGNORECASE)
         if enc_m:
             return {"action": "encode_hash", "op": enc_m.group(1).lower(), "payload": enc_m.group(2)}
+        matmul_m = re.match(
+            r"^(?:what\s+is\s+)?(?:multiply\s+matrix|matrix\s+multiply|matmul)\s+(\[\[.+?\]\])\s+(?:by|and|with|\*)\s+(\[\[.+?\]\])\??$",
+            cmd_low,
+        )
+        if matmul_m:
+            return {"action": "matrix_mul", "a": matmul_m.group(1), "b": matmul_m.group(2)}
+        margin_m = re.match(
+            r"^(?:calculate\s+|compute\s+|what\s+is\s+(?:the\s+)?)?(?:profit\s+)?margin\s+(?:for\s+)?cost\s+(-?\d+(?:\.\d+)?)\s+(?:selling\s+|sale\s+)?price\s+(-?\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if margin_m:
+            return {"action": "profit_margin", "cost": float(margin_m.group(1)), "price": float(margin_m.group(2))}
+        pop_m = re.match(
+            r"^(?:how\s+many\s+|count\s+)?(?:set\s+bits\s+(?:in|of)|popcount(?:\s+of)?)\s+([+-]?(?:0x[0-9a-f]+|0b[01]+|\d+))\??$",
+            cmd_low,
+        )
+        if pop_m:
+            return {"action": "popcount", "raw": pop_m.group(1)}
+        ipv6_m = re.match(r"^(?:inspect|normalize|compress|check)\s+ipv6\s+([0-9a-fA-F:./%]+)\??$", cmd_low)
+        if ipv6_m:
+            return {"action": "inspect_ipv6", "addr": ipv6_m.group(1)}
+        rev_m = re.match(r"^reverse\s+(?:string|text)\s+(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if rev_m:
+            return {"action": "reverse_text", "text": rev_m.group(1)}
+        pal_m = re.match(
+            r"^is\s+(?:a\s+)?palindrome\s*[:?]?\s*(.+?)\??$|^is\s+(.+?)\s+(?:a\s+)?palindrome\??$",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if pal_m:
+            return {"action": "check_palindrome", "text": (pal_m.group(1) or pal_m.group(2)).strip()}
+        q_m = re.match(r"^(?:parse|decode|extract)\s+(?:url\s+)?query(?:\s+params?)?\s*[:\-]?\s*(\S+)$", cmd_text, re.IGNORECASE)
+        if q_m:
+            return {"action": "parse_query", "url": q_m.group(1)}
         url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE)
         if url_m:
             return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
@@ -886,7 +924,7 @@ class UltronBrain:
             return {"action": "math_eval", "expr": f"({pct_m.group(1)} / 100.0) * {pct_m.group(2)}"}
         unit_m = re.match(
             r"^(?:please\s+)?(?:convert\s+)?(-?\d+(?:\.\d+)?)\s*([a-zA-Z°]+)\s+(?:to|in)\s+([a-zA-Z°]+)\??$",
-            low,
+            cmd_low,
         )
         if unit_m:
             return {
@@ -1711,17 +1749,54 @@ class UltronBrain:
 
             op_e = str(intent.get("op", ""))
             payload = str(intent.get("payload", ""))
+            is_b64url = "base64url" in op_e
             if "decode" in op_e:
                 try:
-                    raw = base64.b64decode(payload.strip(), validate=True).decode("utf-8", errors="replace")
+                    raw_s = payload.strip()
+                    if is_b64url:
+                        pad = "=" * ((4 - len(raw_s) % 4) % 4)
+                        raw = base64.urlsafe_b64decode((raw_s + pad).encode("ascii")).decode("utf-8", errors="replace")
+                        return BrainResponse(reply=f"**Base64url Decoded:** `{raw}`")
+                    raw = base64.b64decode(raw_s, validate=True).decode("utf-8", errors="replace")
                     return BrainResponse(reply=f"**Base64 Decoded:** `{raw}`")
                 except Exception as exc:
                     return BrainResponse(reply=f"**Invalid Base64 Input:** {exc}")
             if "encode" in op_e:
+                if is_b64url:
+                    enc = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
+                    return BrainResponse(reply=f"**Base64url Encoded:** `{enc}`")
                 enc = base64.b64encode(payload.encode("utf-8")).decode("ascii")
                 return BrainResponse(reply=f"**Base64 Encoded:** `{enc}`")
+            if "sha512" in op_e:
+                digest = hashlib.sha512(payload.encode("utf-8")).hexdigest()
+                return BrainResponse(reply=f"**SHA-512 Digest:** `{digest}`")
             digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
             return BrainResponse(reply=f"**SHA-256 Digest:** `{digest}`")
+
+        if action == "matrix_mul":
+            return BrainResponse(reply=self._multiply_matrices(str(intent.get("a", "")), str(intent.get("b", ""))))
+
+        if action == "profit_margin":
+            return BrainResponse(reply=self._calc_margin_markup(float(intent.get("cost", 0.0)), float(intent.get("price", 0.0))))
+
+        if action == "popcount":
+            return BrainResponse(reply=self._calc_popcount(str(intent.get("raw", "0"))))
+
+        if action == "inspect_ipv6":
+            return BrainResponse(reply=self._inspect_ipv6(str(intent.get("addr", ""))))
+
+        if action == "reverse_text":
+            return BrainResponse(reply=f"**Reversed Text:** `{str(intent.get('text', ''))[::-1]}`")
+
+        if action == "check_palindrome":
+            raw_t = str(intent.get("text", ""))
+            clean_p = re.sub(r"[^a-z0-9]", "", raw_t.lower())
+            is_pal = bool(clean_p) and clean_p == clean_p[::-1]
+            verdict = "Yes — valid palindrome" if is_pal else "No — not a palindrome"
+            return BrainResponse(reply=f"**Palindrome Check:** `{raw_t}` -> **{verdict}**")
+
+        if action == "parse_query":
+            return BrainResponse(reply=self._parse_url_query(str(intent.get("url", ""))))
 
         if action == "simple_interest":
             p = float(intent.get("principal", 0.0))
@@ -3309,8 +3384,32 @@ class UltronBrain:
                 return True
             raise ValueError("Unsupported boolean expression")
 
+        def _eval_atom(sub: str) -> bool:
+            s_norm = re.sub(r"\btrue\b", "True", sub.strip(), flags=re.IGNORECASE)
+            s_norm = re.sub(r"\bfalse\b", "False", s_norm, flags=re.IGNORECASE)
+            return _ev_bool(ast.parse(s_norm, mode="eval"))
+
+        def _eval_connectives(sub: str) -> bool:
+            iff_parts = re.split(r"\s+\biff\b\s+", sub, flags=re.IGNORECASE)
+            if len(iff_parts) > 1:
+                vals = [_eval_connectives(p) for p in iff_parts]
+                return all(v == vals[0] for v in vals[1:])
+            imp_parts = re.split(r"\s+\bimplies\b\s+", sub, flags=re.IGNORECASE)
+            if len(imp_parts) > 1:
+                cur = _eval_connectives(imp_parts[-1])
+                for p in reversed(imp_parts[:-1]):
+                    cur = (not _eval_connectives(p)) or cur
+                return cur
+            xor_parts = re.split(r"\s+\bxor\b\s+", sub, flags=re.IGNORECASE)
+            if len(xor_parts) > 1:
+                acc = False
+                for p in xor_parts:
+                    acc = acc ^ _eval_atom(p)
+                return acc
+            return _eval_atom(sub)
+
         try:
-            res = _ev_bool(ast.parse(norm, mode="eval"))
+            res = _eval_connectives(norm)
             return f"**Boolean Result:** `{res}`"
         except Exception as exc:
             return f"Could not evaluate boolean expression `{expr}`: {exc}"
@@ -3441,6 +3540,21 @@ class UltronBrain:
         if f in {"f", "fahrenheit"} and t in {"c", "celsiu", "celsius"}:
             out = (value - 32.0) * 5.0 / 9.0
             return f"**Converted:** `{value:g} °F` = **`{round(out, 4):g} °C`**"
+        c_names = {"c", "celsiu", "celsius"}
+        f_names = {"f", "fahrenheit"}
+        k_names = {"k", "kelvin"}
+        if f in c_names and t in k_names:
+            out = value + 273.15
+            return f"**Converted:** `{value:g} °C` = **`{round(out, 4):g} K`**"
+        if f in k_names and t in c_names:
+            out = value - 273.15
+            return f"**Converted:** `{value:g} K` = **`{round(out, 4):g} °C`**"
+        if f in f_names and t in k_names:
+            out = (value - 32.0) * 5.0 / 9.0 + 273.15
+            return f"**Converted:** `{value:g} °F` = **`{round(out, 4):g} K`**"
+        if f in k_names and t in f_names:
+            out = (value - 273.15) * 9.0 / 5.0 + 32.0
+            return f"**Converted:** `{value:g} K` = **`{round(out, 4):g} °F`**"
         length_m = {"km": 1000.0, "m": 1.0, "meter": 1.0, "cm": 0.01, "mm": 0.001, "mi": 1609.344, "mile": 1609.344, "ft": 0.3048, "in": 0.0254}
         if f in length_m and t in length_m:
             out = value * length_m[f] / length_m[t]
@@ -3492,9 +3606,11 @@ class UltronBrain:
             ("indexerror", "IndexError", "Sequence index out of bounds — check `0 <= idx < len(seq)` or iterate safely before indexing."),
             ("valueerror", "ValueError", "Invalid argument value — validate/sanitize input format or wrap conversions in `try/except ValueError:`."),
             ("recursionerror", "RecursionError", "Recursion depth exceeded — verify your base case converges cleanly or switch to an explicit stack."),
+            ("overflowerror", "OverflowError", "Numeric result exceeds C/float representation limits — scale values, cap bounds, or keep integers in arbitrary-precision Python arithmetic."),
             ("memoryerror", "MemoryError", "Out of memory — stream/chunk data with generators instead of materializing large collections at once."),
             ("typeerror", "TypeError", "Check operand types / function argument counts or ensure an object isn't `None` before indexing/calling."),
             ("attributeerror", "AttributeError", "Verify the exact method/attribute name on that object type or check if the value is `None`."),
+            ("permissionerror", "PermissionError", "Insufficient file/OS privileges or file locked by another process — close open handles, check ACLs, or choose a user-writable path."),
             ("filenotfounderror", "FileNotFoundError", "Verify the file path exists, resolve relative paths with `Path(__file__).parent`, or quote spaces cleanly."),
             ("zerodivisionerror", "ZeroDivisionError", "Guard denominators with `if denom != 0` before dividing."),
             ("ts2339", "TypeScript TS2339", "Property does not exist on type — add the field to the `interface`/`type` declaration or narrow the type."),
@@ -4112,3 +4228,103 @@ class UltronBrain:
             keys = list(obj[0].keys())
             return f"**JSON First-Element Keys (`{len(keys)}`):** {', '.join(f'`{k}`' for k in keys)}"
         return f"JSON parsed as `{type(obj).__name__}` with no object keys."
+
+    @staticmethod
+    def _multiply_matrices(raw_a: str, raw_b: str) -> str:
+        """Multiply two rectangular numeric 2D matrices cleanly."""
+        try:
+            ma = json.loads(raw_a)
+            mb = json.loads(raw_b)
+        except ValueError as exc:
+            return f"Invalid matrix JSON: {exc}"
+        if (
+            not isinstance(ma, list)
+            or not isinstance(mb, list)
+            or not ma
+            or not mb
+            or not ma[0]
+            or not mb[0]
+            or len(ma) > 20
+            or len(mb) > 20
+            or not all(isinstance(r, list) and len(r) == len(ma[0]) for r in ma)
+            or not all(isinstance(r, list) and len(r) == len(mb[0]) for r in mb)
+        ):
+            return "Expected two non-empty rectangular 2D matrices (up to 20x20)."
+        if len(ma[0]) != len(mb):
+            return f"Incompatible dimensions: `{len(ma)}x{len(ma[0])}` cannot multiply `{len(mb)}x{len(mb[0])}`."
+        out: list[list[int | float]] = []
+        for i in range(len(ma)):
+            row: list[int | float] = []
+            for j in range(len(mb[0])):
+                val = sum(float(ma[i][k]) * float(mb[k][j]) for k in range(len(mb)))
+                row.append(int(round(val)) if abs(val - round(val)) < 1e-12 else round(val, 6))
+            out.append(row)
+        return f"**Matrix Product:** `{json.dumps(out)}`"
+
+    @staticmethod
+    def _calc_margin_markup(cost: float, price: float) -> str:
+        """Compute gross profit, profit margin %, and markup % cleanly."""
+        if cost <= 0 or price <= 0:
+            return "Both cost and selling price must be positive."
+        profit = price - cost
+        margin = (profit / price) * 100.0
+        markup = (profit / cost) * 100.0
+        fmt_n = lambda v: f"{int(round(v))}" if abs(v - round(v)) < 1e-12 else f"{round(v, 2):g}"
+        return (
+            f"**Profit Analysis:** Profit = **`{fmt_n(profit)}`** | "
+            f"**Margin = `{fmt_n(margin)}%`** | **Markup = `{fmt_n(markup)}%`**"
+        )
+
+    @staticmethod
+    def _calc_popcount(raw: str) -> str:
+        """Count set bits (Hamming weight / parity) in an integer."""
+        try:
+            val = int(raw.strip(), 0)
+        except ValueError:
+            return f"Could not parse integer `{raw}`."
+        cnt = abs(val).bit_count()
+        parity = "odd" if (cnt % 2 == 1) else "even"
+        return f"**Bit Count (`{raw}`):** **`{cnt}`** set bit(s) (`0b{abs(val):b}`, {parity} parity)"
+
+    @staticmethod
+    def _inspect_ipv6(addr: str) -> str:
+        """Normalize IPv6 notation (RFC 5952 compressed vs exploded) and classify scope."""
+        import ipaddress
+
+        try:
+            iface = ipaddress.IPv6Interface(addr.strip()) if "/" in addr else ipaddress.IPv6Address(addr.strip())
+            ip_obj = iface.ip if isinstance(iface, ipaddress.IPv6Interface) else iface
+        except ValueError as exc:
+            return f"**Invalid IPv6 Address:** `{exc}`."
+        doc_net = ipaddress.IPv6Network("2001:db8::/32")
+        if ip_obj.is_loopback:
+            scope = "Loopback (`::1`)"
+        elif ip_obj.is_link_local:
+            scope = "Link-Local (`fe80::/10`)"
+        elif ip_obj.is_multicast:
+            scope = "Multicast (`ff00::/8`)"
+        elif ip_obj in doc_net:
+            scope = "Documentation (RFC 3849 `2001:db8::/32`)"
+        elif ip_obj.is_private:
+            scope = "Unique Local / Private (`fc00::/7`)"
+        else:
+            scope = "Global Unicast"
+        return (
+            f"**IPv6 Address (`{ip_obj.compressed}`):**\n"
+            f"- **Compressed**: `{ip_obj.compressed}`\n"
+            f"- **Expanded**: `{ip_obj.exploded}`\n"
+            f"- **Scope**: {scope}"
+        )
+
+    @staticmethod
+    def _parse_url_query(raw: str) -> str:
+        """Parse URL or raw query string parameters safely."""
+        from urllib.parse import parse_qsl, urlparse
+
+        parsed = urlparse(raw)
+        q_str = parsed.query if (parsed.scheme or "?" in raw) else raw.lstrip("?")
+        pairs = parse_qsl(q_str, keep_blank_values=True)
+        if not pairs:
+            return "No URL query parameters found."
+        lines = [f"- `{k}` = `{v}`" for k, v in pairs[:30]]
+        return f"**URL Query Parameters (`{len(pairs)}`):**\n" + "\n".join(lines)

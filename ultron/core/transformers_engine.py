@@ -72,11 +72,19 @@ class TransformersEngine:
 
         target_model = model_name.strip() or self.config.transformers_model
         if self._gen_pipe is None or self._gen_model_name != target_model:
-            self._gen_pipe = pipeline(
-                "text-generation",
-                model=target_model,
-                device_map="auto" if self._has_accelerate() else None,
-            )
+            try:
+                self._gen_pipe = pipeline(
+                    "text-generation",
+                    model=target_model,
+                    device_map="auto" if self._has_accelerate() else None,
+                    model_kwargs={"local_files_only": True},
+                )
+            except OSError:
+                self._gen_pipe = pipeline(
+                    "text-generation",
+                    model=target_model,
+                    device_map="auto" if self._has_accelerate() else None,
+                )
             self._gen_model_name = target_model
 
         full_prompt = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
@@ -154,11 +162,16 @@ class TransformersEngine:
         p = Path(wav_path)
         if not p.is_file():
             raise FileNotFoundError(f"Audio WAV file not found: {p}")
+        if p.stat().st_size == 0:
+            raise ValueError(f"Audio WAV file is empty: {p}")
         from transformers import pipeline  # type: ignore
 
         target = model_name.strip() or "openai/whisper-tiny.en"
         if self._asr_pipe is None or self._asr_model_name != target:
-            self._asr_pipe = pipeline("automatic-speech-recognition", model=target)
+            try:
+                self._asr_pipe = pipeline("automatic-speech-recognition", model=target, model_kwargs={"local_files_only": True})
+            except OSError:
+                self._asr_pipe = pipeline("automatic-speech-recognition", model=target)
             self._asr_model_name = target
         res = self._asr_pipe(str(wav_path))
         if isinstance(res, dict):
