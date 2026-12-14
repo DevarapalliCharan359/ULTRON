@@ -407,3 +407,7 @@ class RAGEngine:
                 f"[{i}] Source: {h['source_path']} (score={h['score']})\n{h['content'][:900]}"
             )
         return "\n\n---\n\n".join(blocks)
+
+    def close(self) -> None:
+        """Clear in-memory corpus caches on shutdown."""
+        self._corpus_cache.clear()

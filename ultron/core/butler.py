@@ -140,7 +140,7 @@ class AIButler:
 
         msg = (
             f"**Good day, {self.config.user_name}. ULTRON Butler Briefing:**\n"
-            f"- **System**: CPU {snap['cpu_percent']}% | RAM {snap['ram_percent']}% ({snap['ram_used_gb']}/{snap['ram_total_gb']} GB) | C: {snap['c_free_gb']} GB free\n"
+            f"- **System**: CPU {snap['cpu_percent']}% | RAM {snap['ram_percent']}% ({snap['ram_used_gb']}/{snap['ram_total_gb']} GB) | {snap.get('drive', 'C:')} {snap['c_free_gb']} GB free\n"
             f"- **Active Project**: {proj['name'] + ' (`' + proj['path'] + '`)' if proj else 'None selected'}\n"
             f"- **Ready LLMs**: {', '.join(providers) if providers else 'Offline NLU only'}\n"
             f"- **RAG Knowledge Base**: {rag_stats['total_chunks']} chunk(s) across {len(rag_stats['collections'])} collection(s)\n"
@@ -209,3 +209,8 @@ class AIButler:
                 "message": res.text,
             }
         return {"ok": False, "error": res.error, "rag_context": rag_ctx}
+
+    def close(self) -> None:
+        """Release butler database caches and resources cleanly."""
+        self.memory.close()
+        self.rag.close()

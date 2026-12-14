@@ -25,6 +25,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-10", "question": "Simple interest on 1500 at 4% for 2 years", "answer": "#### 120"},
     {"id": "GSM-11", "question": "GCD of 84 and 36", "answer": "#### 12"},
     {"id": "GSM-12", "question": "Area of triangle base 12 height 5", "answer": "#### 30"},
+    {"id": "GSM-13", "question": "solve system 2x + 3y = 13 and x - y = -1", "answer": "#### 2"},
+    {"id": "GSM-14", "question": "roman MCMXCIV to decimal", "answer": "#### 1994"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -70,6 +72,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "id": "HE-8",
         "code": "import subprocess\ndef run_unsafe(cmd: str) -> None:\n    subprocess.run(cmd, shell=True)\n",
         "expect_clean": False,
+    },
+    {
+        "id": "HE-9",
+        "code": "def count_vowels(s: str) -> int:\n    return sum(1 for ch in s.lower() if ch in 'aeiou')\n",
+        "expect_clean": True,
+        "tests": ["assert count_vowels('Ultron AI') == 4", "assert count_vowels('xyz') == 0"],
+    },
+    {
+        "id": "HE-10",
+        "code": "def flatten_once(items: list[list[int]]) -> list[int]:\n    return [x for sub in items for x in sub]\n",
+        "expect_clean": True,
+        "tests": ["assert flatten_once([[1, 2], [], [3]]) == [1, 2, 3]", "assert flatten_once([]) == []"],
     },
 ]
 
@@ -120,6 +134,8 @@ def run_dataset_suite(tmp_dir: Path) -> dict[str, Any]:
     cfg = UltronConfig(output_dir=str(tmp_dir / "out"), require_confirmation=True)
     cfg.butler.db_path = str(tmp_dir / "ultron.db")
     cfg.butler.rag_db_path = str(tmp_dir / "rag.db")
+    cfg.ai.provider = "offline"
+    cfg.web.enabled = False
     brain = UltronBrain(cfg)
 
     gsm_res = evaluate_gsm8k_records(CURATED_GSM8K_ALIGNED, brain)

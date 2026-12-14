@@ -2027,7 +2027,7 @@ def _build_eval_cases() -> list[EvalCase]:
         from tests.eval_datasets import run_dataset_suite
 
         ds = run_dataset_suite(tp)
-        return ds["passed"] == ds["total"] and ds["humaneval_passed"] == 8, str(ds)
+        return ds["passed"] == ds["total"] and ds["humaneval_passed"] >= 8, str(ds)
 
     def ci_url_enc_edge_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
         captured_urls: list[str] = []
@@ -2270,6 +2270,282 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-11", "real_world_task_execution", "val", "Deterministic goal run persists completed status cleanly", rw_goal_history_val),
     ])
 
+    # --- V13 HARDER BENCHMARK SUITE (Iteration 162 Expansion: +20 Cases = 280 Total) ---
+    def ct_llm_gemini_vision_hdr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        img = tp / "tiny.png"
+        img.write_bytes(b"\x89PNG\r\n\x1a\n")
+        seen: dict[str, Any] = {}
+
+        class _Resp:
+            ok = True
+            status_code = 200
+
+            @staticmethod
+            def json() -> dict[str, Any]:
+                return {"candidates": [{"content": {"parts": [{"text": "vision_ok"}]}}]}
+
+        def fake_post(url: str, **kw: Any) -> _Resp:
+            seen["url"] = url
+            seen["headers"] = kw.get("headers") or {}
+            seen["params"] = kw.get("params") or {}
+            return _Resp()
+
+        router = LLMRouter(AIConfig(provider="gemini", gemini_api_key="gk-secret-123"))
+        with patch("ultron.core.llm_providers.requests.post", side_effect=fake_post):
+            res = router.generate_with_image("describe", img)
+        ok = (
+            res.ok
+            and res.text == "vision_ok"
+            and seen.get("headers", {}).get("x-goog-api-key") == "gk-secret-123"
+            and "key" not in (seen.get("params") or {})
+        )
+        return ok, str(seen)
+
+    def ed_openai_null_vision_stream_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        img = tp / "tiny.png"
+        img.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+        class _NullResp:
+            ok = True
+            status_code = 200
+
+            @staticmethod
+            def json() -> dict[str, Any]:
+                return {"choices": [{"message": {"content": None}}]}
+
+        router = LLMRouter(AIConfig(provider="openai", openai_api_key="sk-test", openai_base_url="https://api.example.com/v1"))
+        with patch("ultron.core.llm_providers.requests.post", return_value=_NullResp()):
+            v_res = router.generate_with_image("describe", img)
+
+        bad_router = LLMRouter(AIConfig(provider="openai", openai_api_key="sk-test", openai_base_url="ftp://bad.host"))
+        with patch("ultron.core.llm_providers.requests.post", side_effect=AssertionError("Invalid URL must not request network")):
+            chunks = list(bad_router.generate_stream("hi"))
+        return (not v_res.ok) and chunks == [], f"v_res={v_res}, chunks={chunks}"
+
+    def ci_stream_gemini_prio_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        called_urls: list[str] = []
+
+        class _GResp:
+            ok = True
+            status_code = 200
+
+            def __enter__(self) -> "_GResp":
+                return self
+
+            def __exit__(self, *_a: Any) -> bool:
+                return False
+
+            @staticmethod
+            def iter_lines(decode_unicode: bool = True) -> list[str]:
+                return ['data: {"candidates":[{"content":{"parts":[{"text":"GEMINI_STREAM_OK"}]}}]}']
+
+            @staticmethod
+            def json() -> dict[str, Any]:
+                return {"candidates": [{"content": {"parts": [{"text": "GEMINI_FALLBACK_OK"}]}}]}
+
+        def fake_post(url: str, **kw: Any) -> _GResp:
+            called_urls.append(url)
+            return _GResp()
+
+        router = LLMRouter(AIConfig(provider="auto", gemini_api_key="gk-test"))
+        with patch.object(router, "_is_ollama_up", return_value=True), patch(
+            "ultron.core.llm_providers.requests.post", side_effect=fake_post
+        ):
+            out = "".join(router.generate_stream("hello"))
+        ok = bool(called_urls) and ("googleapis.com" in called_urls[0]) and ("GEMINI_" in out)
+        return ok, f"urls={called_urls}, out={out}"
+
+    def er_edge_invalid_cdp_port_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import edge_browser
+
+        res = edge_browser.launch_edge_with_debugging(b.config.web, port=70000)
+        res_bad = edge_browser.launch_edge_with_debugging(b.config.web, port=0)
+        return (not res.get("ok")) and (not res_bad.get("ok")), f"{res} | {res_bad}"
+
+    def mr_linear_system_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_ok = b.process("solve system 2x + 3y = 13 and x - y = -1")
+            r_no = b.process("solve system x + y = 2 and x + y = 5")
+        ok = (
+            ("[WEB_SURF" not in r_ok.reply and "2" in r_ok.reply and "3" in r_ok.reply)
+            and ("[WEB_SURF" not in r_no.reply and "no solution" in r_no.reply.lower())
+        )
+        return ok, f"{r_ok.reply} | {r_no.reply}"
+
+    def ps_cidr_subnet_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("subnet 192.168.1.10/24")
+        ok = (
+            "[WEB_SURF" not in r.reply
+            and "192.168.1.0" in r.reply
+            and "192.168.1.255" in r.reply
+            and "255.255.255.0" in r.reply
+            and "254" in r.reply
+        )
+        return ok, r.reply
+
+    def da_roman_conv_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("convert 2024 to roman")
+            r2 = b.process("roman MCMXCIV to decimal")
+        ok = ("[WEB_SURF" not in r1.reply and "MMXXIV" in r1.reply) and ("[WEB_SURF" not in r2.reply and "1994" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def gk_cron_explain_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("explain cron 0 9 * * 1-5")
+        low = r.reply.lower()
+        ok = "[WEB_SURF" not in r.reply and ("9" in low) and ("mon" in low or "weekday" in low or "1-5" in low)
+        return ok, r.reply
+
+    def db_sql_conn_offline_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("sqlite3.OperationalError: no such table: users")
+        r2 = b.process("ConnectionRefusedError: [WinError 10061] No connection could be made")
+        ok = (
+            ("[WEB_SURF" not in r1.reply and ("table" in r1.reply.lower() or "migration" in r1.reply.lower()))
+            and ("[WEB_SURF" not in r2.reply and ("port" in r2.reply.lower() or "server" in r2.reply.lower() or "listening" in r2.reply.lower()))
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def pr_regex_tester_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_ok = b.process(r"test regex \d+ on order 42 and item 99")
+            r_bad = b.process(r"test regex [unclosed on sample text")
+        ok = (
+            ("[WEB_SURF" not in r_ok.reply and "42" in r_ok.reply and "99" in r_ok.reply and "2" in r_ok.reply)
+            and ("[WEB_SURF" not in r_bad.reply and ("invalid" in r_bad.reply.lower() or "error" in r_bad.reply.lower()))
+        )
+        return ok, f"{r_ok.reply} | {r_bad.reply}"
+
+    def rr_ds_v13_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 24, str(ds)
+
+    def lr_set_ops_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_diff = b.process("set {1, 2, 3, 4} difference {3, 4, 5}")
+            r_inter = b.process("set {1, 2, 3} intersection {2, 3, 4}")
+        ok = (
+            ("[WEB_SURF" not in r_diff.reply and "1" in r_diff.reply and "2" in r_diff.reply and "3" not in r_diff.reply)
+            and ("[WEB_SURF" not in r_inter.reply and "2" in r_inter.reply and "3" in r_inter.reply)
+        )
+        return ok, f"{r_diff.reply} | {r_inter.reply}"
+
+    def dm_chain_confirm_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.win11_settings.get_network_status", return_value={"ok": True, "message": "Connected"}):
+            r = b.process("check network status and then flush dns")
+        return r.pending_action is not None, f"pending={r.pending_action}, reply={r.reply[:60]}"
+
+    def nlu_polite_dev_tools_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_u = b.process("could you please generate a uuid")
+            r_rx = b.process("can you test regex [a-z]+ on abc 123 def")
+        ok = (
+            len(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", r_u.reply)) == 1
+            and "abc" in r_rx.reply
+            and "def" in r_rx.reply
+        )
+        return ok, f"{r_u.reply} | {r_rx.reply}"
+
+    def wa_butler_drive_close_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        snap_d = {"cpu_percent": 12.0, "ram_percent": 40.0, "ram_used_gb": 6.4, "ram_total_gb": 16.0, "drive": "D:", "c_free_gb": 120.5}
+        with patch("ultron.skills.app_verifier.system_health_snapshot", return_value=snap_d):
+            brief = b.butler.daily_briefing()
+        has_close = callable(getattr(b.butler, "close", None))
+        if has_close:
+            b.butler.close()
+        ok = ("D:" in brief.get("message", "")) and ("C:" not in brief.get("message", "").splitlines()[1]) and has_close
+        return ok, f"has_close={has_close} | {brief.get('message', '')[:120]}"
+
+    def cr_ui_close_cleanup_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.ui.app import UltronWindow
+
+        src = inspect.getsource(UltronWindow.closeEvent)
+        return ("butler.close" in src) and ("_workers" in src), src[:140]
+
+    def cth_slugify_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("slugify Hello World: ULTRON v2.0!")
+        return ("[WEB_SURF" not in r.reply) and ("hello-world-ultron-v2-0" in r.reply), r.reply
+
+    def ms_three_note_bit_fib_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("remember my build_target is win64 and then bitwise 6 xor 3 and then 7th fibonacci number")
+        notes = b.butler.memory.search_notes("build_target", limit=2)
+        ok = bool(notes) and ("win64" in notes[0]["content"].lower()) and ("5" in r.reply) and ("13" in r.reply)
+        return ok, r.reply
+
+    def pr_stream_empty_fallback_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        class _StreamEmpty:
+            ok = True
+            status_code = 200
+
+            def __enter__(self) -> "_StreamEmpty":
+                return self
+
+            def __exit__(self, *_a: Any) -> bool:
+                return False
+
+            @staticmethod
+            def iter_lines(decode_unicode: bool = True) -> list[str]:
+                return ["data: [DONE]"]
+
+            @staticmethod
+            def json() -> dict[str, Any]:
+                return {"choices": [{"message": {"content": "FALLBACK_OK"}}]}
+
+        def fake_post(url: str, **kw: Any) -> _StreamEmpty:
+            return _StreamEmpty()
+
+        router = LLMRouter(AIConfig(provider="openai", openai_api_key="sk-test", openai_base_url="https://api.example.com/v1"))
+        with patch("ultron.core.llm_providers.requests.post", side_effect=fake_post):
+            out = "".join(router.generate_stream("hello"))
+        return out == "FALLBACK_OK", f"out={out!r}"
+
+    def rw_hex_codec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("hex encode ULTRON")
+            r2 = b.process("hex decode 554c54524f4e")
+        ok = ("[WEB_SURF" not in r1.reply and "554c54524f4e" in r1.reply.lower()) and ("[WEB_SURF" not in r2.reply and "ULTRON" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    cases.extend([
+        EvalCase("CT-14", "critical_thinking", "dev", "LLMRouter vision passes Gemini key in x-goog-api-key header not URL params", ct_llm_gemini_vision_hdr_dev),
+        EvalCase("ED-14", "error_detection", "val", "LLMRouter guards null OpenAI vision content and invalid stream base URLs", ed_openai_null_vision_stream_val),
+        EvalCase("CI-13", "conversational_intelligence", "val", "LLMRouter generate_stream honors Gemini priority over Ollama in auto mode", ci_stream_gemini_prio_val),
+        EvalCase("ER-17", "error_recovery", "dev", "launch_edge_with_debugging validates CDP port bounds 1..65535", er_edge_invalid_cdp_port_dev),
+        EvalCase("MR-19", "mathematical_reasoning", "dev", "Solve general 2x2 systems of linear equations and detect inconsistent systems", mr_linear_system_dev),
+        EvalCase("PS-15", "problem_solving", "dev", "Compute IPv4 CIDR network, broadcast, netmask, and usable host counts offline", ps_cidr_subnet_dev),
+        EvalCase("DA-14", "data_analysis", "dev", "Convert decimal <-> Roman numerals bidirectionally offline", da_roman_conv_dev),
+        EvalCase("GK-12", "general_knowledge", "val", "Explain 5-field cron expressions accurately offline", gk_cron_explain_val),
+        EvalCase("DB-16", "debugging", "val", "Diagnose SQLite 'no such table' and ConnectionRefusedError offline", db_sql_conn_offline_val),
+        EvalCase("PR-20", "programming", "dev", "Execute bounded regex pattern match tests and catch malformed regex offline", pr_regex_tester_dev),
+        EvalCase("RR-14", "research_retrieval", "val", "Expanded 24-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v13_val),
+        EvalCase("LR-16", "logical_reasoning", "dev", "Compute finite set difference and intersection offline", lr_set_ops_dev),
+        EvalCase("DM-13", "decision_making", "val", "Preserve PendingAction confirmation gate when chaining safe + confirm commands", dm_chain_confirm_val),
+        EvalCase("NLU-14", "natural_language_understanding", "val", "Accept polite phrasing on UUID and regex developer utility requests", nlu_polite_dev_tools_val),
+        EvalCase("WA-15", "windows_automation", "dev", "AIButler daily_briefing uses dynamic drive label and exposes close()", wa_butler_drive_close_dev),
+        EvalCase("CR-14", "context_retention", "val", "UltronWindow.closeEvent cleans up butler stores and active workers", cr_ui_close_cleanup_val),
+        EvalCase("CTH-12", "creative_thinking", "val", "Generate URL-safe text slugs cleanly offline", cth_slugify_val),
+        EvalCase("MS-8", "multi_step_instruction", "dev", "Chain note persistence, bitwise XOR, and Fibonacci calculation cleanly", ms_three_note_bit_fib_dev),
+        EvalCase("PR-21", "programming", "val", "LLMRouter generate_stream falls back cleanly when streaming yields 0 chunks", pr_stream_empty_fallback_val),
+        EvalCase("RW-12", "real_world_task_execution", "dev", "Encode and decode UTF-8 hexadecimal strings cleanly offline", rw_hex_codec_dev),
+    ])
+
     return cases
 
 
@@ -2327,7 +2603,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 260)
+        self.assertGreaterEqual(rep["total_cases"], 280)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

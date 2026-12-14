@@ -719,3 +719,7 @@ class ButlerMemory:
                     (max(2, int(min_hits)), limit),
                 ).fetchall()
             ]
+
+    def close(self) -> None:
+        """Close any transient state held by the SQLite memory store."""
+        return None

@@ -1734,6 +1734,10 @@ class UltronWindow(QMainWindow):
                 pass
         if self._wake_worker is not None and self._wake_worker.isRunning():
             self._wake_worker.wait(1500)
+        for worker in list(self._workers):
+            if worker.isRunning():
+                worker.wait(500)
+        self.brain.butler.close()
         super().closeEvent(event)
 
 

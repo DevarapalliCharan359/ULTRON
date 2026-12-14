@@ -351,3 +351,22 @@
 ## Next Planned Iterations (161+)
 - **Iterations 161–180**: Audit `llm_providers.py` streaming/error paths, `ui/app.py` worker/tray/spotlight shutdown paths, `butler.py` lifecycle/resource cleanup, and `edge_browser.py` automation checks; add general 2x2 system-of-linear-equations solver, regex test/match explainer, CIDR/subnet calculator, and cron expression explainer to `brain.py`; expand `eval_intelligence.py` to **280 V13 cases**.
 
+## Iterations 161–162 — LLM/Edge/Butler/UI Audit, 24-Item Dataset Suite & 280-Case V13 Baseline
+- **Objective**: Audit `llm_providers.py`, `butler.py`, `edge_browser.py`, `ui/app.py`, `memory.py`/`rag.py`, and `eval_datasets.py`; expand `eval_datasets.py` (`20 -> 24` items with offline provider lock) and `eval_intelligence.py` (`260 -> 280` V13 cases).
+- **Pre-Fix V13 Baseline**: **259 / 280 (92.5%)** (Dev `126/135 = 93.3%`, Val `133/145 = 91.7%`, `134,595.4 ms`, RSS `595.4 MB`), surfacing 21 concrete failures/gaps (`CT-14`, `CI-13`, `ER-17`, `MR-19`, `PS-15`, `DA-14`, `GK-12`, `DB-16`, `PR-20`, `RR-11..14`, `LR-16`, `DM-13` stale mock, `NLU-14`, `WA-15`, `CR-14`, `CTH-12`, `PR-21`, `RW-12`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 163–180 — Streaming Priority, Edge/Butler Lifecycle, Symbolic/Network Tools & V13 Verification
+- **Objective**: Close all surfaced V13 bugs/gaps cleanly without duplicating logic and verify the expanded benchmark and regression suite.
+- **Changes**:
+  - `llm_providers.py`: Moved Gemini vision API key into `x-goog-api-key` headers, added `_validate_http_base` & safe `choices` extraction across vision/stream OpenAI & Ollama paths, implemented Gemini SSE `:streamGenerateContent` inside `generate_stream()` (honoring `claude > gemini > openai > ollama`), and prevented empty HTTP-200 streams from aborting fallbacks.
+  - `edge_browser.py`: Extracted shared `_validate_cdp_port()` used across `list_edge_tabs_cdp`, `launch_edge_with_debugging`, and `automate_edge_action`.
+  - `memory.py`, `rag.py`, `butler.py`, `ui/app.py`: Added `.close()` resource cleanup + cache clear across Butler stores, dynamic drive label in `daily_briefing()`, and clean worker/butler teardown in `UltronWindow.closeEvent()`.
+  - `brain.py`: Added polite prefix stripping (`cmd_text`/`cmd_low`), `_solve_linear_system()`, `_calc_cidr_subnet()`, `_convert_roman()`, `_explain_cron()`, `_run_regex_test()`, `_eval_set_operation()`, `_slugify_text()`, `_hex_codec()`, and SQLite `no such table` traceback diagnostics.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Enforced offline determinism in `eval_datasets.py` (`24/24`), updated `RR-12` lower bound (`>= 8`), fixed `DM-13` `set_theme_mode` mock, and added `test_mission_iterations_161_to_176_llm_edge_butler_dev_tools`.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **24 / 24** (`14/14` GSM8K, `10/10` HumanEval); `eval_intelligence.py`: **280 / 280 (100.0%)** Dev `135/135` + Val `145/145` (`133,202.6 ms`, RSS `594.1 MB`, **40.9s faster than V12**); `unittest`: **40 / 40 OK** (`160.665s`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (181+)
+- **Iterations 181–200 (200 Milestone / V14)**: Audit `web_agent.py` (IPv6 SSRF/mapped loopback & Bing/DDG redirect/parsing), `agent_builder.py` (patch rollback & AST edge cases), `secrets.py`, and `cli.py`; add prime factorization, 2x2 matrix multiplication/transpose, TCP/UDP well-known port lookup, offline JWT/Base64url header-payload inspector, and Python multi-frame traceback locator to `brain.py`; expand `eval_datasets.py` and `eval_intelligence.py` to the **300-Case V14 Milestone**.
+

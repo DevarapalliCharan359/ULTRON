@@ -344,6 +344,13 @@ class UltronBrain:
 
     def _route_offline_intent(self, text: str) -> dict[str, Any] | None:
         low = text.lower().strip()
+        cmd_text = re.sub(
+            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:just\s+)?|please\s+)",
+            "",
+            text.strip(),
+            flags=re.IGNORECASE,
+        ).strip()
+        cmd_low = cmd_text.lower()
         is_question_like = bool(
             re.match(
                 r"^(?:how\s+(?:do\s+i|to|can\s+i|does)|what\s+(?:is|are)|why\s+(?:is|are|does|did|won't|can't)|"
@@ -487,14 +494,65 @@ class UltronBrain:
             nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", stat_m.group(2))]
             if nums:
                 return {"action": "stat_eval", "op": stat_m.group(1), "nums": nums}
-        enc_m = re.match(r"^(base64\s+(?:encode|decode)|sha256\s+hash)\s+(.+)$", text.strip(), re.IGNORECASE)
+        enc_m = re.match(r"^(base64\s+(?:encode|decode)|sha256\s+hash)\s+(.+)$", cmd_text, re.IGNORECASE)
         if enc_m:
             return {"action": "encode_hash", "op": enc_m.group(1).lower(), "payload": enc_m.group(2)}
-        url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", text.strip(), re.IGNORECASE)
+        url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE)
         if url_m:
             return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
-        if re.match(r"^(?:generate|create|make|new)\s+(?:a\s+|an\s+|random\s+)?uuid(?:\s*v?4)?$|^uuid4?$", low):
+        hex_m = re.match(r"^(hex\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if hex_m:
+            return {"action": "hex_codec", "op": hex_m.group(1).lower().replace(" ", "_"), "payload": hex_m.group(2).strip()}
+        if re.match(r"^(?:generate|create|make|new)\s+(?:a\s+|an\s+|random\s+)?uuid(?:\s*v?4)?$|^uuid4?$", cmd_low):
             return {"action": "uuid_gen"}
+        slug_m = re.match(r"^slugify\s+(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if slug_m:
+            return {"action": "slugify", "text": slug_m.group(1).strip()}
+        regex_m = re.match(r"^test\s+regex\s+(.+?)\s+on\s+(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if regex_m:
+            return {"action": "regex_test", "pattern": regex_m.group(1).strip(), "sample": regex_m.group(2)}
+        cron_m = re.match(
+            r"^(?:explain|decode|parse)?\s*cron(?:\s+expression)?\s+([0-9*/,\-a-z@]+\s+[0-9*/,\-a-z]+\s+[0-9*/,\-a-z\?]+\s+[0-9*/,\-a-z]+\s+[0-9*/,\-a-z\?]+)\??$",
+            cmd_low,
+        )
+        if cron_m:
+            return {"action": "cron_explain", "expr": cron_m.group(1).strip()}
+        subnet_m = re.match(
+            r"^(?:what\s+(?:is|are)\s+(?:the\s+)?)?(?:subnet|cidr|ip\s+range)(?:\s+(?:for|of|info))?\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})\??$",
+            cmd_low,
+        )
+        if subnet_m:
+            return {"action": "subnet_cidr", "cidr": subnet_m.group(1)}
+        dec2rom_m = re.match(
+            r"^(?:convert\s+)?(\d{1,4})\s+(?:to|in)\s+roman(?:\s+numerals?)?\??$|^roman\s+(\d{1,4})\??$",
+            cmd_low,
+        )
+        if dec2rom_m:
+            return {"action": "roman_conv", "mode": "to_roman", "val": dec2rom_m.group(1) or dec2rom_m.group(2)}
+        rom2dec_m = re.match(
+            r"^(?:convert\s+)?roman\s+([ivxlcdm]+)(?:\s+(?:to|in)\s+(?:decimal|int|integer|number))?\??$|^([ivxlcdm]+)\s+(?:to|in)\s+(?:decimal|number)\??$",
+            cmd_low,
+        )
+        if rom2dec_m:
+            return {"action": "roman_conv", "mode": "to_dec", "val": rom2dec_m.group(1) or rom2dec_m.group(2)}
+        sys_m = re.match(
+            r"^(?:solve\s+(?:the\s+)?(?:linear\s+)?(?:system(?:\s+of\s+equations)?|equations?)\s+)(.+?)\s*(?:,|;|\band\b)\s*(.+?)\??$",
+            cmd_low,
+        )
+        if sys_m:
+            return {"action": "linear_system", "eq1": sys_m.group(1).strip(), "eq2": sys_m.group(2).strip()}
+        set_ops_m = re.match(
+            r"^set\s+\{([^}]*)\}\s+(union|intersection|intersect|difference|symmetric\s+difference|-|\||&|\^)\s+\{([^}]*)\}\??$",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if set_ops_m:
+            return {
+                "action": "set_ops",
+                "left": set_ops_m.group(1),
+                "op": set_ops_m.group(2).lower(),
+                "right": set_ops_m.group(3),
+            }
         fib_m = re.match(
             r"^(?:what\s+is\s+(?:the\s+)?)?(?:(\d+)(?:st|nd|rd|th)?\s+fibonacci(?:\s+number)?|fibonacci(?:\s+of)?\s*\(?\s*(\d+)\s*\)?)\??$",
             low,
@@ -2062,6 +2120,36 @@ class UltronBrain:
                 return BrainResponse(reply=f"**URL Encoded:** `{quote(payload, safe='')}`")
             return BrainResponse(reply=f"**URL Decoded:** `{unquote(payload)}`")
 
+        if action == "hex_codec":
+            return BrainResponse(reply=self._hex_codec(str(intent.get("op", "")), str(intent.get("payload", ""))))
+
+        if action == "slugify":
+            return BrainResponse(reply=f"**Slug:** `{self._slugify_text(str(intent.get('text', '')))}`")
+
+        if action == "regex_test":
+            return BrainResponse(reply=self._run_regex_test(str(intent.get("pattern", "")), str(intent.get("sample", ""))))
+
+        if action == "cron_explain":
+            return BrainResponse(reply=self._explain_cron(str(intent.get("expr", ""))))
+
+        if action == "subnet_cidr":
+            return BrainResponse(reply=self._calc_cidr_subnet(str(intent.get("cidr", ""))))
+
+        if action == "roman_conv":
+            return BrainResponse(reply=self._convert_roman(str(intent.get("mode", "")), str(intent.get("val", ""))))
+
+        if action == "linear_system":
+            return BrainResponse(reply=self._solve_linear_system(str(intent.get("eq1", "")), str(intent.get("eq2", ""))))
+
+        if action == "set_ops":
+            return BrainResponse(
+                reply=self._eval_set_operation(
+                    str(intent.get("left", "")),
+                    str(intent.get("op", "")),
+                    str(intent.get("right", "")),
+                )
+            )
+
         if action == "set_volume":
             self._last_domain = "volume"
             pct = int(intent.get("percent", 50))
@@ -3316,6 +3404,7 @@ class UltronBrain:
             ("ts2322", "TypeScript TS2322", "Type mismatch assignment — ensure the assigned value matches the declared interface/union type."),
             ("enoent", "ENOENT File Error", "Target path does not exist — verify working directory and path existence before filesystem I/O."),
             ("database is locked", "SQLite OperationalError (Locked)", "Concurrent writer holds the SQLite lock — configure connection `timeout=15`, use short transactions, or enable WAL mode (`PRAGMA journal_mode=WAL;`)."),
+            ("no such table", "SQLite OperationalError (Missing Table)", "Target table does not exist in this database file — run schema migrations (`CREATE TABLE IF NOT EXISTS ...`), check the SQLite DB file path, and verify table spelling."),
             ("too many requests", "HTTP 429 Rate Limit", "Respect `Retry-After` headers and retry requests using bounded exponential backoff with jitter."),
             ("http 429", "HTTP 429 Rate Limit", "Rate limit exceeded — slow down polling or implement exponential backoff using the `Retry-After` response header."),
             ("not a git repository", "Git Repository Error", "Initialize a Git repository with `git init` or `cd` into the repository root containing `.git/`."),
@@ -3444,6 +3533,221 @@ class UltronBrain:
             name, desc = statuses[code]
             return f"**HTTP {code} {name}:** {desc}"
         return f"**HTTP {code}:** Unknown or uncommon status code outside standard HTTP core definitions."
+
+    @staticmethod
+    def _solve_linear_system(eq1: str, eq2: str) -> str:
+        """Solve a general 2x2 system of linear equations using determinants (Cramer's rule)."""
+        def _parse_lin(raw: str) -> tuple[dict[str, float], float] | None:
+            if "=" not in raw:
+                return None
+            lhs, rhs = raw.split("=", 1)
+            coeffs: dict[str, float] = {}
+            const_rhs = 0.0
+            for side_sign, expr in ((1.0, lhs), (-1.0, rhs)):
+                compact = re.sub(r"\s+", "", expr.lower())
+                if not compact:
+                    return None
+                tokens = re.findall(r"[+-]?[^+-]+", compact)
+                if not tokens or "".join(tokens) != compact:
+                    return None
+                for tok in tokens:
+                    mv = re.match(r"^([+-]?\d*(?:\.\d+)?)\*?([a-z])$", tok)
+                    if mv:
+                        c_raw, var = mv.group(1), mv.group(2)
+                        val = 1.0 if c_raw in {"", "+"} else (-1.0 if c_raw == "-" else float(c_raw))
+                        coeffs[var] = coeffs.get(var, 0.0) + side_sign * val
+                    elif re.match(r"^[+-]?\d+(?:\.\d+)?$", tok):
+                        # Move constants to RHS of a*v1 + b*v2 = const_rhs
+                        const_rhs -= side_sign * float(tok)
+                    else:
+                        return None
+            return coeffs, const_rhs
+
+        p1 = _parse_lin(eq1)
+        p2 = _parse_lin(eq2)
+        if not p1 or not p2:
+            return f"Could not parse 2x2 linear equations `{eq1}` and `{eq2}`."
+        c_map1, k1 = p1
+        c_map2, k2 = p2
+        vars_found = sorted(set(c_map1.keys()) | set(c_map2.keys()))
+        if len(vars_found) != 2:
+            return f"Linear system solver requires exactly 2 variables (found {vars_found})."
+        v1, v2 = vars_found[0], vars_found[1]
+        a1, b1 = c_map1.get(v1, 0.0), c_map1.get(v2, 0.0)
+        a2, b2 = c_map2.get(v1, 0.0), c_map2.get(v2, 0.0)
+        det = a1 * b2 - a2 * b1
+        dx = k1 * b2 - k2 * b1
+        dy = a1 * k2 - a2 * k1
+        if abs(det) < 1e-12:
+            if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+                return "**Infinite solutions** (the two equations are linearly dependent)."
+            return "**No solution** (parallel inconsistent linear equations)."
+        x_val = dx / det
+        y_val = dy / det
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 6))
+        return f"**Linear System Solution:** `{v1} = {fmt_n(x_val)}`, `{v2} = {fmt_n(y_val)}`"
+
+    @staticmethod
+    def _calc_cidr_subnet(cidr: str) -> str:
+        """Calculate IPv4 network, broadcast, netmask, and usable host counts from CIDR notation."""
+        import ipaddress
+
+        try:
+            iface = ipaddress.ip_interface(cidr.strip())
+        except ValueError as exc:
+            return f"**Invalid CIDR / Subnet:** `{exc}`."
+        net = iface.network
+        if net.prefixlen >= 31:
+            usable = net.num_addresses
+            host_range = f"`{net.network_address}` – `{net.broadcast_address}`"
+        else:
+            usable = max(0, net.num_addresses - 2)
+            host_range = f"`{net.network_address + 1}` – `{net.broadcast_address - 1}`"
+        return (
+            f"**IPv4 Subnet (`{net.with_prefixlen}`):**\n"
+            f"- **Network**: `{net.network_address}`\n"
+            f"- **Broadcast**: `{net.broadcast_address}`\n"
+            f"- **Netmask**: `{net.netmask}`\n"
+            f"- **Usable Hosts**: **`{usable}`** ({host_range})"
+        )
+
+    @staticmethod
+    def _convert_roman(mode: str, raw: str) -> str:
+        """Convert bidirectionally between integers (1..3999) and canonical Roman numerals."""
+        table = [
+            (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+            (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+            (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+        ]
+
+        def _int_to_rom(num: int) -> str:
+            out: list[str] = []
+            rem = num
+            for v, sym in table:
+                while rem >= v:
+                    out.append(sym)
+                    rem -= v
+            return "".join(out)
+
+        if mode == "to_roman":
+            try:
+                val = int(raw.strip())
+            except ValueError:
+                return f"Could not parse integer `{raw}`."
+            if not (1 <= val <= 3999):
+                return "Standard Roman numerals support integers between `1` and `3999`."
+            return f"**Roman Numeral:** `{val}` = **`{_int_to_rom(val)}`**"
+
+        rom = raw.strip().upper()
+        idx = 0
+        total = 0
+        for v, sym in table:
+            while rom.startswith(sym, idx):
+                total += v
+                idx += len(sym)
+        if idx != len(rom) or total < 1 or _int_to_rom(total) != rom:
+            return f"`{raw}` is not a valid canonical Roman numeral."
+        return f"**Decimal Conversion:** `{rom}` = **`{total}`**"
+
+    @staticmethod
+    def _explain_cron(expr: str) -> str:
+        """Explain standard 5-field cron schedules cleanly."""
+        parts = expr.split()
+        if len(parts) != 5:
+            return f"Expected 5 cron fields (`minute hour day-of-month month day-of-week`), got `{expr}`."
+        minute, hour, dom, month, dow = parts
+        dow_names = {"0": "Sun", "1": "Mon", "2": "Tue", "3": "Wed", "4": "Thu", "5": "Fri", "6": "Sat", "7": "Sun"}
+
+        def _fmt_field(val: str, unit: str, names: dict[str, str] | None = None) -> str:
+            if val in {"*", "?"}:
+                return f"every {unit}"
+            if val.startswith("*/"):
+                return f"every {val[2:]} {unit}(s)"
+            if "-" in val and "/" not in val and "," not in val:
+                lo, hi = val.split("-", 1)
+                lo_n = names.get(lo, lo) if names else lo
+                hi_n = names.get(hi, hi) if names else hi
+                suffix = " (weekdays)" if names is dow_names and lo == "1" and hi == "5" else ""
+                return f"{lo_n} through {hi_n}{suffix}"
+            if names:
+                mapped = [names.get(tok.strip(), tok.strip()) for tok in val.split(",")]
+                return ", ".join(mapped)
+            return f"at {unit} {val}"
+
+        desc_parts = [
+            f"Minute: {_fmt_field(minute, 'minute')}",
+            f"Hour: {_fmt_field(hour, 'hour')}",
+            f"Day-of-month: {_fmt_field(dom, 'day')}",
+            f"Month: {_fmt_field(month, 'month')}",
+            f"Day-of-week: {_fmt_field(dow, 'day', names=dow_names)}",
+        ]
+        return f"**Cron Schedule (`{expr}`):**\n- " + "\n- ".join(desc_parts)
+
+    @staticmethod
+    def _run_regex_test(pattern: str, sample: str) -> str:
+        """Test a bounded regex pattern safely against sample text."""
+        pat = pattern.strip()
+        if len(pat) >= 2 and pat[0] == pat[-1] and pat[0] in {"'", '"', "`"}:
+            pat = pat[1:-1]
+        if not pat or len(pat) > 250 or len(sample) > 4000:
+            return "Provide a regex pattern (<=250 chars) and sample text (<=4000 chars)."
+        try:
+            compiled = re.compile(pat)
+        except re.error as exc:
+            return f"**Invalid Regex Error:** `{exc}`."
+        matches = [m.group(0) for m in compiled.finditer(sample)][:50]
+        if not matches:
+            return f"**Regex Test (`{pat}`):** `0` matches found."
+        return f"**Regex Test (`{pat}`):** **`{len(matches)} match(es)`** -> {matches}"
+
+    @staticmethod
+    def _eval_set_operation(left_raw: str, op: str, right_raw: str) -> str:
+        """Evaluate union, intersection, difference, or symmetric difference on finite sets."""
+        a_set = {x.strip() for x in left_raw.split(",") if x.strip()}
+        b_set = {x.strip() for x in right_raw.split(",") if x.strip()}
+        if op in {"union", "|"}:
+            res = a_set | b_set
+            label = "Union"
+        elif op in {"intersection", "intersect", "&"}:
+            res = a_set & b_set
+            label = "Intersection"
+        elif op in {"difference", "-"}:
+            res = a_set - b_set
+            label = "Difference"
+        else:
+            res = a_set ^ b_set
+            label = "Symmetric Difference"
+
+        def _sort_key(item: str) -> tuple[int, float, str]:
+            try:
+                return (0, float(item), item)
+            except ValueError:
+                return (1, 0.0, item)
+
+        ordered = sorted(res, key=_sort_key)
+        return f"**Set {label} (`|{len(ordered)}|`):** `{{" + ", ".join(ordered) + "}}`"
+
+    @staticmethod
+    def _slugify_text(raw: str) -> str:
+        """Convert arbitrary text into a URL-friendly ASCII hyphenated slug."""
+        import unicodedata
+
+        normalized = unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode("ascii").lower()
+        return re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")
+
+    @staticmethod
+    def _hex_codec(op: str, payload: str) -> str:
+        """Encode UTF-8 text to lowercase hex or decode hex back to UTF-8."""
+        if op == "hex_encode":
+            return f"**Hex Encoded:** `{payload.encode('utf-8').hex()}`"
+        cleaned = re.sub(r"\s+", "", payload)
+        if not cleaned or len(cleaned) % 2 != 0:
+            return "**Hex Decode Error:** Invalid even-length hexadecimal input."
+        try:
+            decoded = bytes.fromhex(cleaned).decode("utf-8", errors="replace")
+            return f"**Hex Decoded:** `{decoded}`"
+        except ValueError as exc:
+            return f"**Hex Decode Error:** `{exc}`."
 
     @staticmethod
     def _convert_number_base(raw: str, src_base: str, dst_base: str) -> str:

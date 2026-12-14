@@ -203,16 +203,23 @@ def read_edge_history(web_cfg: WebConfig, limit: int = 12) -> dict[str, Any]:
         tmp_path.unlink(missing_ok=True)
 
 
+def _validate_cdp_port(port: Any) -> tuple[bool, int, str]:
+    try:
+        port_i = int(port)
+    except (TypeError, ValueError):
+        return False, 0, f"Invalid CDP port '{port}'."
+    if not (1 <= port_i <= 65535):
+        return False, port_i, f"Invalid CDP port {port_i}; must be between 1 and 65535."
+    return True, port_i, ""
+
+
 def list_edge_tabs_cdp(port: int = 9222) -> dict[str, Any]:
     """Query live open Microsoft Edge tabs when Edge is running with remote debugging."""
     import requests
 
-    try:
-        port_i = int(port)
-    except (TypeError, ValueError):
-        return {"ok": False, "tabs": [], "message": f"Invalid CDP port '{port}'."}
-    if not (1 <= port_i <= 65535):
-        return {"ok": False, "tabs": [], "message": f"Invalid CDP port {port_i}; must be between 1 and 65535."}
+    ok_p, port_i, p_err = _validate_cdp_port(port)
+    if not ok_p:
+        return {"ok": False, "tabs": [], "message": p_err}
 
     try:
         r = requests.get(f"http://127.0.0.1:{port_i}/json/list", timeout=1.5)
@@ -245,6 +252,9 @@ def launch_edge_with_debugging(
     """Launch Microsoft Edge with the user's profile and CDP debugging enabled."""
     from ultron.skills.web_agent import validate_url
 
+    ok_p, port_i, p_err = _validate_cdp_port(port)
+    if not ok_p:
+        return {"ok": False, "message": p_err}
     ok, safe_url, err = validate_url(url, web_cfg)
     if not ok:
         return {"ok": False, "message": err}
@@ -252,7 +262,7 @@ def launch_edge_with_debugging(
     if not edge_exe:
         return {"ok": False, "message": "Microsoft Edge executable not found."}
     u_dir, p_dir = split_edge_profile(web_cfg.edge_profile_path)
-    cmd = [edge_exe, f"--remote-debugging-port={int(port)}"]
+    cmd = [edge_exe, f"--remote-debugging-port={port_i}"]
     if u_dir:
         cmd.append(f"--user-data-dir={u_dir}")
     if p_dir:
@@ -262,9 +272,9 @@ def launch_edge_with_debugging(
         subprocess.Popen(cmd)
         return {
             "ok": True,
-            "port": port,
+            "port": port_i,
             "url": safe_url,
-            "message": f"Launched Microsoft Edge with CDP debugging (port {port}): {safe_url}",
+            "message": f"Launched Microsoft Edge with CDP debugging (port {port_i}): {safe_url}",
         }
     except OSError as exc:
         return {"ok": False, "message": f"Failed to launch Edge: {exc}"}
@@ -279,12 +289,9 @@ def automate_edge_action(
     ok, safe_url, err = validate_url(target_url, web_cfg)
     if not ok:
         return {"ok": False, "message": err}
-    try:
-        port_i = int(cdp_port)
-    except (TypeError, ValueError):
-        return {"ok": False, "url": safe_url, "message": f"Invalid CDP port '{cdp_port}'."}
-    if not (1 <= port_i <= 65535):
-        return {"ok": False, "url": safe_url, "message": f"Invalid CDP port {port_i}; must be between 1 and 65535."}
+    ok_p, port_i, p_err = _validate_cdp_port(cdp_port)
+    if not ok_p:
+        return {"ok": False, "url": safe_url, "message": p_err}
 
     try:
         from playwright.sync_api import sync_playwright  # type: ignore

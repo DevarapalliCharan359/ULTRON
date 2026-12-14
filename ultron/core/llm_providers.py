@@ -540,12 +540,13 @@ class LLMRouter:
 
             if prov == "gemini" and self.config.gemini_api_key.strip():
                 g_model = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
+                g_key = self.config.gemini_api_key.strip()
                 for candidate_model in ([g_model] if g_model == "gemini-3.5-flash-lite" else [g_model, "gemini-3.5-flash-lite"]):
                     try:
                         url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
                         resp = requests.post(
                             url,
-                            params={"key": self.config.gemini_api_key.strip()},
+                            headers={"x-goog-api-key": g_key, "Content-Type": "application/json"},
                             json={
                                 "contents": [
                                     {
@@ -561,61 +562,69 @@ class LLMRouter:
                         if resp.status_code == 404:
                             continue
                         if resp.ok:
-                            cands = resp.json().get("candidates", [])
-                            if cands:
-                                parts = cands[0].get("content", {}).get("parts", [])
-                                txt = "\n".join(pt.get("text", "") for pt in parts).strip()
+                            cands = resp.json().get("candidates") or []
+                            if cands and isinstance(cands[0], dict):
+                                parts = (cands[0].get("content") or {}).get("parts") or []
+                                txt = "\n".join(str(pt.get("text") or "") for pt in parts if isinstance(pt, dict)).strip()
                                 if txt:
                                     return LLMResult(ok=True, provider="gemini", model=candidate_model, text=txt)
                     except Exception:
                         pass
 
             if prov == "openai" and self.config.openai_api_key.strip():
-                try:
-                    resp = requests.post(
-                        f"{self.config.openai_base_url.rstrip('/')}/chat/completions",
-                        headers={
-                            "Authorization": f"Bearer {self.config.openai_api_key.strip()}",
-                            "Content-Type": "application/json",
-                        },
-                        json={
-                            "model": self.config.openai_model,
-                            "max_tokens": max_tokens,
-                            "messages": [
-                                {
-                                    "role": "user",
-                                    "content": [
-                                        {"type": "text", "text": f"{system_prompt}\n\n{prompt}".strip()},
-                                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
-                                    ],
-                                }
-                            ],
-                        },
-                        timeout=35,
-                    )
-                    if resp.ok:
-                        txt = resp.json()["choices"][0]["message"]["content"].strip()
-                        if txt:
-                            return LLMResult(ok=True, provider="openai", model=self.config.openai_model, text=txt)
-                except Exception:
-                    pass
+                base = self._validate_http_base(self.config.openai_base_url)
+                if base:
+                    try:
+                        resp = requests.post(
+                            f"{base}/chat/completions",
+                            headers={
+                                "Authorization": f"Bearer {self.config.openai_api_key.strip()}",
+                                "Content-Type": "application/json",
+                            },
+                            json={
+                                "model": self.config.openai_model,
+                                "max_tokens": max_tokens,
+                                "messages": [
+                                    {
+                                        "role": "user",
+                                        "content": [
+                                            {"type": "text", "text": f"{system_prompt}\n\n{prompt}".strip()},
+                                            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                                        ],
+                                    }
+                                ],
+                            },
+                            timeout=35,
+                        )
+                        if resp.ok:
+                            choices = resp.json().get("choices") or []
+                            msg_obj = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
+                            txt = str(msg_obj.get("content") or "").strip()
+                            if txt:
+                                return LLMResult(ok=True, provider="openai", model=self.config.openai_model, text=txt)
+                    except Exception:
+                        pass
 
             if prov == "ollama" and self._is_ollama_up():
-                try:
-                    resp = requests.post(
-                        f"{self.config.ollama_url.rstrip('/')}/api/generate",
-                        json={
-                            "model": self.config.ollama_model,
-                            "prompt": f"{system_prompt}\n\n{prompt}".strip(),
-                            "images": [b64],
-                            "stream": False,
-                        },
-                        timeout=25,
-                    )
-                    if resp.ok and resp.json().get("response"):
-                        return LLMResult(ok=True, provider="ollama", model=self.config.ollama_model, text=resp.json()["response"].strip())
-                except Exception:
-                    pass
+                o_base = self._validate_http_base(self.config.ollama_url)
+                if o_base:
+                    try:
+                        resp = requests.post(
+                            f"{o_base}/api/generate",
+                            json={
+                                "model": self.config.ollama_model,
+                                "prompt": f"{system_prompt}\n\n{prompt}".strip(),
+                                "images": [b64],
+                                "stream": False,
+                            },
+                            timeout=25,
+                        )
+                        if resp.ok:
+                            txt = str(resp.json().get("response") or "").strip()
+                            if txt:
+                                return LLMResult(ok=True, provider="ollama", model=self.config.ollama_model, text=txt)
+                    except Exception:
+                        pass
 
         return LLMResult(ok=False, provider=selected, model="", error="No multimodal vision backend available.")
 
@@ -634,6 +643,7 @@ class LLMRouter:
         for prov in order:
             if prov == "claude" and self.config.anthropic_api_key.strip():
                 try:
+                    yielded = False
                     with requests.post(
                         "https://api.anthropic.com/v1/messages",
                         headers={
@@ -658,64 +668,118 @@ class LLMRouter:
                                     try:
                                         ev = json.loads(raw[6:])
                                         if ev.get("type") == "content_block_delta":
-                                            txt = ev.get("delta", {}).get("text", "")
+                                            txt = str((ev.get("delta") or {}).get("text") or "")
                                             if txt:
+                                                yielded = True
                                                 yield txt
                                     except ValueError:
                                         continue
-                            return
+                            if yielded:
+                                return
                 except Exception:
                     pass
+
+            if prov == "gemini" and self.config.gemini_api_key.strip():
+                g_model = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
+                g_key = self.config.gemini_api_key.strip()
+                combined = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
+                models_to_try = [g_model] if g_model == "gemini-3.5-flash-lite" else [g_model, "gemini-3.5-flash-lite"]
+                for idx, candidate_model in enumerate(models_to_try):
+                    try:
+                        yielded = False
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:streamGenerateContent?alt=sse"
+                        with requests.post(
+                            url,
+                            headers={"x-goog-api-key": g_key, "Content-Type": "application/json"},
+                            json={
+                                "contents": [{"parts": [{"text": combined}]}],
+                                "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+                            },
+                            stream=True,
+                            timeout=30,
+                        ) as r:
+                            if r.status_code == 404 and idx + 1 < len(models_to_try):
+                                continue
+                            if r.ok:
+                                for raw in r.iter_lines(decode_unicode=True):
+                                    if raw and raw.startswith("data: "):
+                                        try:
+                                            ev = json.loads(raw[6:])
+                                            cands = ev.get("candidates") or []
+                                            if cands and isinstance(cands[0], dict):
+                                                parts = (cands[0].get("content") or {}).get("parts") or []
+                                                txt = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
+                                                if txt:
+                                                    yielded = True
+                                                    yield txt
+                                        except ValueError:
+                                            continue
+                                if yielded:
+                                    return
+                    except Exception:
+                        pass
 
             if prov == "openai" and self.config.openai_api_key.strip():
-                try:
-                    msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + [{"role": "user", "content": prompt}]
-                    with requests.post(
-                        f"{self.config.openai_base_url.rstrip('/')}/chat/completions",
-                        headers={"Authorization": f"Bearer {self.config.openai_api_key.strip()}", "Content-Type": "application/json"},
-                        json={"model": self.config.openai_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
-                        stream=True,
-                        timeout=30,
-                    ) as r:
-                        if r.ok:
-                            for raw in r.iter_lines(decode_unicode=True):
-                                if raw and raw.startswith("data: ") and raw != "data: [DONE]":
-                                    try:
-                                        ev = json.loads(raw[6:])
-                                        txt = ev["choices"][0].get("delta", {}).get("content", "")
-                                        if txt:
-                                            yield txt
-                                    except (ValueError, KeyError, IndexError):
-                                        continue
-                            return
-                except Exception:
-                    pass
+                base = self._validate_http_base(self.config.openai_base_url)
+                if base:
+                    try:
+                        yielded = False
+                        msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + [{"role": "user", "content": prompt}]
+                        with requests.post(
+                            f"{base}/chat/completions",
+                            headers={"Authorization": f"Bearer {self.config.openai_api_key.strip()}", "Content-Type": "application/json"},
+                            json={"model": self.config.openai_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
+                            stream=True,
+                            timeout=30,
+                        ) as r:
+                            if r.ok:
+                                for raw in r.iter_lines(decode_unicode=True):
+                                    if raw and raw.startswith("data: ") and raw != "data: [DONE]":
+                                        try:
+                                            ev = json.loads(raw[6:])
+                                            choices = ev.get("choices") or []
+                                            if choices and isinstance(choices[0], dict):
+                                                txt = str((choices[0].get("delta") or {}).get("content") or "")
+                                                if txt:
+                                                    yielded = True
+                                                    yield txt
+                                        except (ValueError, KeyError, IndexError):
+                                            continue
+                                if yielded:
+                                    return
+                    except Exception:
+                        pass
 
             if prov == "ollama" and self._is_ollama_up():
-                try:
-                    with requests.post(
-                        f"{self.config.ollama_url.rstrip('/')}/api/generate",
-                        json={
-                            "model": self.config.ollama_model,
-                            "prompt": f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt,
-                            "stream": True,
-                            "options": {"temperature": temperature},
-                        },
-                        stream=True,
-                        timeout=25,
-                    ) as r:
-                        if r.ok:
-                            for raw in r.iter_lines(decode_unicode=True):
-                                if raw:
-                                    try:
-                                        txt = json.loads(raw).get("response", "")
-                                        if txt:
-                                            yield txt
-                                    except ValueError:
-                                        continue
-                            return
-                except Exception:
-                    pass
+                o_base = self._validate_http_base(self.config.ollama_url)
+                if o_base:
+                    try:
+                        yielded = False
+                        with requests.post(
+                            f"{o_base}/api/generate",
+                            json={
+                                "model": self.config.ollama_model,
+                                "prompt": f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt,
+                                "stream": True,
+                                "options": {"temperature": temperature},
+                            },
+                            stream=True,
+                            timeout=25,
+                        ) as r:
+                            if r.ok:
+                                for raw in r.iter_lines(decode_unicode=True):
+                                    if raw:
+                                        try:
+                                            txt = str(json.loads(raw).get("response") or "")
+                                            if txt:
+                                                yielded = True
+                                                yield txt
+                                        except ValueError:
+                                            continue
+                                if yielded:
+                                    return
+                    except Exception:
+                        pass
 
         res = self.generate(prompt, system_prompt=system_prompt, provider_override=provider_override, temperature=temperature, max_tokens=max_tokens)
         if res.ok and res.text:

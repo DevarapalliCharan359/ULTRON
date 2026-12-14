@@ -1152,6 +1152,130 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                     if callable(close_fn):
                         close_fn()
 
+    def test_mission_iterations_161_to_176_llm_edge_butler_dev_tools(self) -> None:
+        import inspect
+        import re
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ultron.config import AIConfig, UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.core.llm_providers import LLMRouter
+        from ultron.skills import edge_browser
+        from ultron.ui import app as ui_app
+
+        close_src = inspect.getsource(ui_app.UltronWindow.closeEvent)
+        self.assertIn("butler.close", close_src)
+        self.assertIn("_workers", close_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig()
+            cfg.output_dir = str(tp / "out")
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                # 1. LLMRouter vision header auth & streaming guards
+                img = tp / "tiny.png"
+                img.write_bytes(b"\x89PNG\r\n\x1a\n")
+                seen_hdr: dict[str, object] = {}
+
+                class _GemResp:
+                    ok = True
+                    status_code = 200
+
+                    @staticmethod
+                    def json() -> dict[str, object]:
+                        return {"candidates": [{"content": {"parts": [{"text": "vision_ok"}]}}]}
+
+                def fake_gem(url: str, **kw: object) -> _GemResp:
+                    seen_hdr["headers"] = kw.get("headers") or {}
+                    seen_hdr["params"] = kw.get("params") or {}
+                    return _GemResp()
+
+                gem_router = LLMRouter(AIConfig(provider="gemini", gemini_api_key="gk-hdr-999"))
+                with patch("ultron.core.llm_providers.requests.post", side_effect=fake_gem):
+                    vr = gem_router.generate_with_image("cap", img)
+                self.assertTrue(vr.ok)
+                self.assertEqual(seen_hdr["headers"].get("x-goog-api-key"), "gk-hdr-999")  # type: ignore[union-attr]
+                self.assertNotIn("key", seen_hdr["params"])  # type: ignore[arg-type]
+
+                # 2. Stream priority Gemini > Ollama & OpenAI empty-stream fallback
+                called: list[str] = []
+
+                class _StreamGem:
+                    ok = True
+                    status_code = 200
+
+                    def __enter__(self) -> "_StreamGem":
+                        return self
+
+                    def __exit__(self, *_a: object) -> bool:
+                        return False
+
+                    @staticmethod
+                    def iter_lines(decode_unicode: bool = True) -> list[str]:
+                        return ['data: {"candidates":[{"content":{"parts":[{"text":"GEM_OK"}]}}]}']
+
+                    @staticmethod
+                    def json() -> dict[str, object]:
+                        return {"choices": [{"message": {"content": "FALLBACK"}}]}
+
+                with patch.object(gem_router, "_is_ollama_up", return_value=True), patch(
+                    "ultron.core.llm_providers.requests.post",
+                    side_effect=lambda u, **_k: (called.append(u), _StreamGem())[1],
+                ):
+                    gem_router.config.provider = "auto"
+                    self.assertEqual("".join(gem_router.generate_stream("hi")), "GEM_OK")
+                self.assertIn("googleapis.com", called[0])
+
+                bad_oai = LLMRouter(AIConfig(provider="openai", openai_api_key="sk", openai_base_url="ftp://bad.host"))
+                self.assertEqual(list(bad_oai.generate_stream("hi")), [])
+
+                # 3. Edge CDP port validation & Butler dynamic briefing/close
+                self.assertFalse(edge_browser.launch_edge_with_debugging(cfg.web, port=0)["ok"])
+                self.assertFalse(edge_browser.launch_edge_with_debugging(cfg.web, port=65536)["ok"])
+
+                snap_e = {"cpu_percent": 5.0, "ram_percent": 30.0, "ram_used_gb": 4.8, "ram_total_gb": 16.0, "drive": "E:", "c_free_gb": 200.0}
+                with patch("ultron.skills.app_verifier.system_health_snapshot", return_value=snap_e):
+                    self.assertIn("E: 200.0 GB", brain.butler.daily_briefing()["message"])
+
+                # 4. General symbolic, networking, and developer utilities offline
+                sys_res = brain.process("solve system 3a - b = 5 and a + b = 7").reply
+                self.assertIn("a = 3", sys_res)
+                self.assertIn("b = 4", sys_res)
+                self.assertIn("No solution", brain.process("solve system x + y = 2 and x + y = 5").reply)
+
+                net_res = brain.process("subnet 192.168.1.10/24").reply
+                self.assertIn("192.168.1.0", net_res)
+                self.assertIn("192.168.1.255", net_res)
+                self.assertIn("254", net_res)
+
+                self.assertIn("MMXXIV", brain.process("convert 2024 to roman").reply)
+                self.assertIn("1994", brain.process("roman MCMXCIV to decimal").reply)
+                self.assertIn("not a valid", brain.process("roman IIII to decimal").reply.lower())
+
+                self.assertIn("Mon through Fri", brain.process("explain cron 0 9 * * 1-5").reply)
+                self.assertIn("2 match(es)", brain.process(r"test regex \d+ on order 42 and item 99").reply)
+                self.assertIn("Invalid Regex", brain.process("test regex [unclosed on sample").reply)
+                self.assertIn("{1, 2}", brain.process("set {1, 2, 3, 4} difference {3, 4, 5}").reply)
+                self.assertIn("{2, 3}", brain.process("set {1, 2, 3} intersection {2, 3, 4}").reply)
+                self.assertIn("hello-world-ultron-v2-0", brain.process("slugify Hello World: ULTRON v2.0!").reply)
+                self.assertIn("554c54524f4e", brain.process("hex encode ULTRON").reply.lower())
+                self.assertIn("ULTRON", brain.process("hex decode 554c54524f4e").reply)
+
+                polite_u = brain.process("could you please generate a uuid").reply
+                self.assertIsNotNone(re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", polite_u))
+
+                sql_diag = brain.process("sqlite3.OperationalError: no such table: users").reply
+                self.assertIn("table", sql_diag.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
