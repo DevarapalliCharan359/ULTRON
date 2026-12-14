@@ -553,6 +553,67 @@ class UltronBrain:
                 "op": set_ops_m.group(2).lower(),
                 "right": set_ops_m.group(3),
             }
+        prime_m = re.match(
+            r"^(?:tell\s+me\s+(?:the\s+)?|what\s+(?:is|are)\s+(?:the\s+)?|find\s+(?:the\s+)?)?prime\s+factors?\s+(?:of\s+)?(\d+)\??$",
+            cmd_low,
+        )
+        if prime_m:
+            return {"action": "prime_factors", "n": int(prime_m.group(1))}
+        rsum_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?sum\s+(?:of\s+)?(?:integers?\s+|numbers?\s+)?from\s+(-?\d+)\s+to\s+(-?\d+)\??$",
+            cmd_low,
+        )
+        if rsum_m:
+            return {"action": "range_sum", "lo": int(rsum_m.group(1)), "hi": int(rsum_m.group(2))}
+        dot_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?dot\s+product\s+of\s+\[\s*([^\]]+)\s*\]\s+and\s+\[\s*([^\]]+)\s*\]\??$",
+            cmd_low,
+        )
+        if dot_m:
+            return {"action": "dot_product", "a": dot_m.group(1), "b": dot_m.group(2)}
+        tr_m = re.match(
+            r"^(?:what\s+is\s+(?:the\s+)?)?(?:matrix\s+)?transpose\s+of\s+(\[\[.+?\]\])\??$",
+            cmd_low,
+        )
+        if tr_m:
+            return {"action": "matrix_transpose", "raw": tr_m.group(1)}
+        wc_m = re.match(r"^word\s+count\s*[:\-]?\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if wc_m:
+            return {"action": "word_stats", "text": wc_m.group(1).strip()}
+        port_m = re.match(
+            r"^(?:what\s+(?:is|uses)\s+|explain\s+|lookup\s+)?(?:tcp\s+|udp\s+|network\s+)?port\s+(\d{1,5})\??$",
+            cmd_low,
+        )
+        if port_m:
+            return {"action": "port_lookup", "port": int(port_m.group(1))}
+        caesar_m = re.match(
+            r"^(?:(rot13)|caesar\s+(?:shift|cipher)\s+(-?\d+))\s+(.+)$",
+            cmd_text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if caesar_m:
+            return {
+                "action": "caesar_cipher",
+                "shift": 13 if caesar_m.group(1) else int(caesar_m.group(2)),
+                "text": caesar_m.group(3),
+            }
+        jwt_m = re.match(
+            r"^(?:inspect|decode|parse)\s+jwt\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)\??$",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if jwt_m:
+            return {"action": "inspect_jwt", "token": jwt_m.group(1)}
+        case_m = re.match(
+            r"^(?:convert\s+)?to\s+(snake_case|camelcase|pascalcase|upper_case|kebab-case)\s+([A-Za-z0-9_\-\s]+)\??$",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if case_m:
+            return {"action": "case_convert", "target": case_m.group(1).lower(), "text": case_m.group(2).strip()}
+        json_keys_m = re.match(r"^(?:extract|list|get)\s+json\s+keys\s*[:\-]?\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if json_keys_m:
+            return {"action": "extract_json_keys", "raw": json_keys_m.group(1).strip()}
         fib_m = re.match(
             r"^(?:what\s+is\s+(?:the\s+)?)?(?:(\d+)(?:st|nd|rd|th)?\s+fibonacci(?:\s+number)?|fibonacci(?:\s+of)?\s*\(?\s*(\d+)\s*\)?)\??$",
             low,
@@ -2108,6 +2169,36 @@ class UltronBrain:
         if action == "http_status":
             return BrainResponse(reply=self._lookup_http_status(int(intent.get("code", 0))))
 
+        if action == "prime_factors":
+            return BrainResponse(reply=self._prime_factorize(int(intent.get("n", 0))))
+
+        if action == "range_sum":
+            return BrainResponse(reply=self._integer_range_sum(int(intent.get("lo", 0)), int(intent.get("hi", 0))))
+
+        if action == "dot_product":
+            return BrainResponse(reply=self._vector_dot_product(str(intent.get("a", "")), str(intent.get("b", ""))))
+
+        if action == "matrix_transpose":
+            return BrainResponse(reply=self._transpose_matrix(str(intent.get("raw", ""))))
+
+        if action == "word_stats":
+            return BrainResponse(reply=self._word_stats(str(intent.get("text", ""))))
+
+        if action == "port_lookup":
+            return BrainResponse(reply=self._lookup_network_port(int(intent.get("port", 0))))
+
+        if action == "caesar_cipher":
+            return BrainResponse(reply=self._caesar_cipher(int(intent.get("shift", 0)), str(intent.get("text", ""))))
+
+        if action == "inspect_jwt":
+            return BrainResponse(reply=self._inspect_jwt(str(intent.get("token", ""))))
+
+        if action == "case_convert":
+            return BrainResponse(reply=self._convert_case(str(intent.get("target", "")), str(intent.get("text", ""))))
+
+        if action == "extract_json_keys":
+            return BrainResponse(reply=self._extract_json_keys(str(intent.get("raw", ""))))
+
         if action == "uuid_gen":
             return BrainResponse(reply=f"**Generated UUID v4:** `{uuid.uuid4()}`")
 
@@ -3375,12 +3466,18 @@ class UltronBrain:
             past_note = "\n\n**Previously Verified Fix (Episodic Memory):**\n" + "\n".join(
                 f"- `{p['signature'][:80]}` → {p['resolution']}" for p in past
             )
+        frames = re.findall(r'File\s+"([^"]+)",\s+line\s+(\d+),\s+in\s+([^\r\n]+)', err_text)
+        loc_note = (
+            f"\n- **Innermost Frame**: `{frames[-1][0]}` line `{frames[-1][1]}` in `{frames[-1][2].strip()}`"
+            if frames
+            else ""
+        )
         m_mod = re.search(r"No module named ['\"]([^'\"]+)['\"]", err_text)
         if m_mod:
             pkg = m_mod.group(1)
             fix = f"Install the missing dependency in ULTRON's venv (`pip install {pkg}`) or verify `PYTHONPATH` points to your project root."
             self.butler.memory.record_episode("ModuleNotFoundError", f"No module named {pkg}", fix, ok=True)
-            return f"**Traceback Diagnosis (`ModuleNotFoundError`):**\n- **Cause**: Python cannot import module `{pkg}`.\n- **Fix**: Run `pip install {pkg}` (or activate `.venv` first) and retry.{past_note}"
+            return f"**Traceback Diagnosis (`ModuleNotFoundError`):**{loc_note}\n- **Cause**: Python cannot import module `{pkg}`.\n- **Fix**: Run `pip install {pkg}` (or activate `.venv` first) and retry.{past_note}"
         low = err_text.lower()
         rules = [
             ("referenceerror", "ReferenceError (JS/Node)", "The variable/identifier isn't declared in this scope — check spelling, imports/requires, or block scoping (`let`/`const`)."),
@@ -3423,8 +3520,8 @@ class UltronBrain:
         for token, title, advice in rules:
             if token in low:
                 self.butler.memory.record_episode(title, err_text.splitlines()[-1][:160], advice, ok=True)
-                return f"**Traceback Diagnosis (`{title}`):**\n- **Fix**: {advice}{past_note}"
-        return f"**Error Analysis:** Check the innermost stack frame and inputs.{past_note or ' Add an LLM key in Settings for deep line-by-line debugging.'}"
+                return f"**Traceback Diagnosis (`{title}`):**{loc_note}\n- **Fix**: {advice}{past_note}"
+        return f"**Error Analysis:**{loc_note} Check the innermost stack frame and inputs.{past_note or ' Add an LLM key in Settings for deep line-by-line debugging.'}"
 
     @staticmethod
     def _compute_discriminant(expr: str) -> str:
@@ -3820,3 +3917,198 @@ class UltronBrain:
             "ok": proc.returncode == 0,
             "message": out or ("AutoHotkey Ctrl+Alt+U shortcut installed." if proc.returncode == 0 else "Installer failed."),
         }
+
+    @staticmethod
+    def _prime_factorize(n: int) -> str:
+        """Compute canonical prime factorization for integers in [2, 10^12]."""
+        if n < 2 or n > 10**12:
+            return "Prime factorization supports integers between `2` and `10^12`."
+        rem = n
+        factors: list[tuple[int, int]] = []
+        d = 2
+        while d * d <= rem:
+            cnt = 0
+            while rem % d == 0:
+                rem //= d
+                cnt += 1
+            if cnt:
+                factors.append((d, cnt))
+            d = 3 if d == 2 else d + 2
+        if rem > 1:
+            factors.append((rem, 1))
+        expr = " * ".join(f"{p}^{e}" if e > 1 else str(p) for p, e in factors)
+        uniq = ", ".join(str(p) for p, _ in factors)
+        return f"**Prime Factorization (`{n}`):** **`{expr}`** (unique primes: `{uniq}`)"
+
+    @staticmethod
+    def _integer_range_sum(lo: int, hi: int) -> str:
+        """Compute exact sum of consecutive integers [lo, hi] in O(1)."""
+        if lo > hi:
+            lo, hi = hi, lo
+        count = hi - lo + 1
+        total = count * (lo + hi) // 2
+        return f"**Arithmetic Range Sum (`{lo}..{hi}`, {count} terms):** **`{total}`**"
+
+    @staticmethod
+    def _vector_dot_product(a_raw: str, b_raw: str) -> str:
+        """Compute the Euclidean dot product of two equal-length numeric vectors."""
+        try:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", a_raw)]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", b_raw)]
+        except ValueError:
+            return "Could not parse numeric vectors."
+        if not va or len(va) != len(vb):
+            return f"Dot product requires two equal-length non-empty vectors (got lengths {len(va)} and {len(vb)})."
+        dp = sum(x * y for x, y in zip(va, vb))
+        fmt = int(round(dp)) if abs(dp - round(dp)) < 1e-12 else round(dp, 6)
+        return f"**Dot Product:** **`{fmt}`**"
+
+    @staticmethod
+    def _transpose_matrix(raw: str) -> str:
+        """Transpose a 2D rectangular JSON matrix."""
+        try:
+            mat = json.loads(raw)
+        except ValueError as exc:
+            return f"Invalid matrix JSON: {exc}"
+        if (
+            not isinstance(mat, list)
+            or not mat
+            or len(mat) > 25
+            or not all(isinstance(r, list) and len(r) == len(mat[0]) for r in mat)
+            or not mat[0]
+        ):
+            return "Expected a non-empty rectangular 2D matrix (up to 25 rows)."
+        transposed = [[mat[r][c] for r in range(len(mat))] for c in range(len(mat[0]))]
+        return f"**Matrix Transpose:** `{json.dumps(transposed)}`"
+
+    @staticmethod
+    def _word_stats(text: str) -> str:
+        """Count words, unique words, characters, lines, and top word frequencies."""
+        from collections import Counter
+
+        tokens = re.findall(r"[A-Za-z0-9']+", text.lower())
+        counts = Counter(tokens)
+        top_str = ", ".join(f"`{w}` ({c})" for w, c in counts.most_common(3)) or "none"
+        lines = len(text.splitlines()) or 1
+        return (
+            f"**Text Statistics:** **{len(tokens)} words** | **{len(counts)} unique** | "
+            f"{len(text)} chars | {lines} line(s) | Top: {top_str}"
+        )
+
+    @staticmethod
+    def _lookup_network_port(port: int) -> str:
+        """Look up standard TCP/UDP well-known service ports offline."""
+        ports = {
+            20: ("FTP-Data", "TCP File Transfer Protocol data channel."),
+            21: ("FTP", "TCP File Transfer Protocol control channel (prefer SFTP/FTPS)."),
+            22: ("SSH / SFTP", "Encrypted remote shell, tunneling, and file transfer (TCP)."),
+            23: ("Telnet", "Unencrypted legacy remote terminal protocol (avoid in production)."),
+            25: ("SMTP", "Mail server message relay protocol (TCP)."),
+            53: ("DNS", "Domain Name System resolution (UDP queries / TCP zone & large responses)."),
+            67: ("DHCP Server", "Dynamic IP assignment server port (UDP)."),
+            68: ("DHCP Client", "Dynamic IP assignment client port (UDP)."),
+            80: ("HTTP", "Unencrypted web traffic (typically redirected to HTTPS 443)."),
+            110: ("POP3", "Legacy email retrieval protocol (TCP)."),
+            123: ("NTP", "Network Time Protocol clock synchronization (UDP)."),
+            143: ("IMAP", "Internet Message Access Protocol for mailbox sync (TCP)."),
+            161: ("SNMP", "Simple Network Management Protocol monitoring (UDP)."),
+            389: ("LDAP", "Lightweight Directory Access Protocol directory queries."),
+            443: ("HTTPS / TLS", "Encrypted web traffic and REST/gRPC APIs over TLS."),
+            445: ("SMB / CIFS", "Windows file and printer sharing over TCP."),
+            465: ("SMTPS", "Implicit TLS SMTP email submission."),
+            587: ("SMTP Submission", "Authenticated STARTTLS outgoing mail submission."),
+            636: ("LDAPS", "LDAP over TLS encrypted directory queries."),
+            993: ("IMAPS", "Encrypted IMAP mailbox access over TLS."),
+            995: ("POP3S", "Encrypted POP3 over TLS."),
+            1433: ("MSSQL", "Microsoft SQL Server database engine."),
+            1521: ("Oracle DB", "Oracle Database listener port."),
+            3306: ("MySQL / MariaDB", "MySQL and MariaDB relational database protocol."),
+            3389: ("RDP", "Windows Remote Desktop Protocol."),
+            5432: ("PostgreSQL", "PostgreSQL relational database server."),
+            6379: ("Redis", "Redis in-memory key-value data store."),
+            8080: ("HTTP Alternate", "Common HTTP proxy or local development server port."),
+            8443: ("HTTPS Alternate", "Alternate TLS/HTTPS web application port."),
+            9200: ("Elasticsearch", "Elasticsearch HTTP REST API port."),
+            9222: ("Chrome / Edge DevTools (CDP)", "Chromium/Edge remote debugging protocol port."),
+            27017: ("MongoDB", "MongoDB NoSQL database server port."),
+        }
+        if not (1 <= port <= 65535):
+            return f"Invalid port `{port}`; TCP/UDP ports must be `1..65535`."
+        if port in ports:
+            svc, desc = ports[port]
+            return f"**Port {port} ({svc}):** {desc}"
+        band = "Registered (1024..49151)" if port < 49152 else "Dynamic/Ephemeral (49152..65535)"
+        return f"**Port {port}:** {band} port (no built-in well-known service mapping)."
+
+    @staticmethod
+    def _caesar_cipher(shift: int, text: str) -> str:
+        """Apply modular Caesar cipher rotation cleanly over ASCII letters."""
+        k = shift % 26
+        out: list[str] = []
+        for ch in text:
+            if "a" <= ch <= "z":
+                out.append(chr((ord(ch) - 97 + k) % 26 + 97))
+            elif "A" <= ch <= "Z":
+                out.append(chr((ord(ch) - 65 + k) % 26 + 65))
+            else:
+                out.append(ch)
+        return f"**Caesar Shift (`+{shift}`):** `{''.join(out)}`"
+
+    @staticmethod
+    def _inspect_jwt(token: str) -> str:
+        """Decode unverified JWT header & payload offline while warning on signature state."""
+        import base64 as _b64
+
+        parts = token.strip().split(".")
+        if len(parts) != 3:
+            return "Invalid JWT structure (expected 3 dot-separated Base64url parts)."
+        decoded_parts: list[str] = []
+        for seg in parts[:2]:
+            pad = "=" * ((4 - len(seg) % 4) % 4)
+            try:
+                raw_json = _b64.urlsafe_b64decode((seg + pad).encode("ascii")).decode("utf-8", errors="replace")
+                parsed = json.loads(raw_json)
+                decoded_parts.append(json.dumps(parsed, ensure_ascii=False))
+            except Exception as exc:
+                return f"Could not decode JWT segment: `{exc}`."
+        return (
+            f"**JWT Inspection (Offline):**\n"
+            f"- **Header**: `{decoded_parts[0]}`\n"
+            f"- **Payload**: `{decoded_parts[1]}`\n"
+            f"- **Security Notice**: Signature is **NOT verified** offline; verify cryptographically on your auth server."
+        )
+
+    @staticmethod
+    def _convert_case(target: str, text: str) -> str:
+        """Convert developer identifiers across snake_case, camelCase, PascalCase, UPPER_CASE, and kebab-case."""
+        spaced = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", text.strip())
+        spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", spaced)
+        words = [w for w in re.split(r"[^A-Za-z0-9]+", spaced) if w]
+        if not words:
+            return f"No identifier words found in `{text}`."
+        if target == "snake_case":
+            res = "_".join(w.lower() for w in words)
+        elif target == "upper_case":
+            res = "_".join(w.upper() for w in words)
+        elif target == "kebab-case":
+            res = "-".join(w.lower() for w in words)
+        elif target == "pascalcase":
+            res = "".join(w.capitalize() for w in words)
+        else:  # camelcase
+            res = words[0].lower() + "".join(w.capitalize() for w in words[1:])
+        return f"**Case Converted (`{target}`):** `{res}`"
+
+    @staticmethod
+    def _extract_json_keys(raw: str) -> str:
+        """Parse JSON object/array and list top-level keys cleanly."""
+        try:
+            obj = json.loads(raw)
+        except ValueError as exc:
+            return f"**JSON Parse Error:** `{exc}`."
+        if isinstance(obj, dict):
+            keys = list(obj.keys())
+            return f"**JSON Top-Level Keys (`{len(keys)}`):** {', '.join(f'`{k}`' for k in keys)}"
+        if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+            keys = list(obj[0].keys())
+            return f"**JSON First-Element Keys (`{len(keys)}`):** {', '.join(f'`{k}`' for k in keys)}"
+        return f"JSON parsed as `{type(obj).__name__}` with no object keys."

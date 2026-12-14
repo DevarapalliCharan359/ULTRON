@@ -78,22 +78,26 @@ def validate_url(url: str, cfg: WebConfig) -> tuple[bool, str, str]:
         return False, "", f"Domain '{host}' is not in WebConfig.allowed_domains."
 
     if not cfg.allow_private_network:
-        if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
+        if host in {"localhost", "127.0.0.1", "::1", "0.0.0.0", "::"} or host.endswith(".local"):
             return False, "", f"Blocked local/internal host '{host}' (SSRF protection)."
         try:
             infos = socket.getaddrinfo(host, None)
             for info in infos:
                 ip_str = info[4][0].split("%")[0]
                 ip_obj = ipaddress.ip_address(ip_str)
-                if (
-                    ip_obj.is_private
-                    or ip_obj.is_loopback
-                    or ip_obj.is_link_local
-                    or ip_obj.is_multicast
-                    or ip_obj.is_reserved
-                    or ip_obj.is_unspecified
-                ):
-                    return False, "", f"Blocked non-public IP address ({ip_str}) for '{host}'."
+                candidates = [ip_obj]
+                if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+                    candidates.append(ip_obj.ipv4_mapped)
+                for cand in candidates:
+                    if (
+                        cand.is_private
+                        or cand.is_loopback
+                        or cand.is_link_local
+                        or cand.is_multicast
+                        or cand.is_reserved
+                        or cand.is_unspecified
+                    ):
+                        return False, "", f"Blocked non-public IP address ({ip_str}) for '{host}'."
         except OSError as exc:
             return False, "", f"DNS resolution failed for '{host}': {exc}"
 
@@ -562,11 +566,16 @@ def download_file(
     if not ok:
         return {"ok": False, "message": err}
 
-    dl_dir = Path(output_dir) / "downloads"
+    dl_dir = Path(output_dir).resolve() / "downloads"
     dl_dir.mkdir(parents=True, exist_ok=True)
-    raw_name = filename.strip() or Path(urllib.parse.urlparse(safe_url).path).name or "download.bin"
+    req_leaf = Path(filename.strip().replace("\\", "/")).name if filename.strip() else ""
+    raw_name = req_leaf or Path(urllib.parse.urlparse(safe_url).path).name or "download.bin"
     safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name).strip("._") or "download.bin"
-    dest = dl_dir / safe_name
+    dest = (dl_dir / safe_name).resolve()
+    try:
+        dest.relative_to(dl_dir)
+    except ValueError:
+        return {"ok": False, "message": "Invalid download destination path."}
 
     try:
         sha = hashlib.sha256()

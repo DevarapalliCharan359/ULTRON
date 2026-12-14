@@ -84,7 +84,7 @@ def unprotect_secret(stored: str) -> str:
     if os.name != "nt":
         return ""
     try:
-        cipher = base64.b64decode(stored[len(_DPAPI_PREFIX) :])
+        cipher = base64.b64decode(stored[len(_DPAPI_PREFIX) :], validate=True)
     except Exception:
         return ""
     if not cipher:

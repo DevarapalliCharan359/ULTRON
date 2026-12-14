@@ -112,10 +112,11 @@ class AgentBuilder:
             except ValueError:
                 continue
             old_text = dest.read_text(encoding="utf-8", errors="replace") if dest.is_file() else ""
-            if "search" in entry and "replace" in entry and dest.is_file():
-                search = str(entry["search"])
-                replace = str(entry["replace"])
-                new_text = old_text.replace(search, replace, 1) if search in old_text else old_text
+            if "search" in entry or "replace" in entry:
+                search = str(entry.get("search", ""))
+                if not dest.is_file() or not search or search not in old_text:
+                    continue
+                new_text = old_text.replace(search, str(entry.get("replace", "")), 1)
             else:
                 new_text = str(entry.get("content", ""))
             diff = "".join(
@@ -150,11 +151,14 @@ class AgentBuilder:
                 dest.relative_to(root)
             except ValueError:
                 continue
-            if "search" in entry and "replace" in entry and dest.is_file():
-                prev = dest.read_text(encoding="utf-8", errors="replace")
-                if str(entry["search"]) not in prev:
+            if "search" in entry or "replace" in entry:
+                if not dest.is_file():
                     continue
-                content = prev.replace(str(entry["search"]), str(entry["replace"]), 1)
+                prev = dest.read_text(encoding="utf-8", errors="replace")
+                search = str(entry.get("search", ""))
+                if not search or search not in prev:
+                    continue
+                content = prev.replace(search, str(entry.get("replace", "")), 1)
             else:
                 content = str(entry.get("content", ""))
             ext = dest.suffix.lower()
@@ -203,12 +207,18 @@ class AgentBuilder:
                 continue
             existed = dest.is_file()
             previous = dest.read_text(encoding="utf-8", errors="replace") if existed else ""
-            if "search" in entry and "replace" in entry and existed:
-                search = str(entry["search"])
+            if "search" in entry or "replace" in entry:
+                search = str(entry.get("search", ""))
+                if not existed:
+                    warnings.append(f"Target file `{rel}` does not exist for patch — skipped.")
+                    continue
+                if not search:
+                    warnings.append(f"Empty search block in `{rel}` — patch skipped.")
+                    continue
                 if search not in previous:
                     warnings.append(f"Search block not found in `{rel}` — patch skipped.")
                     continue
-                content = previous.replace(search, str(entry["replace"]), 1)
+                content = previous.replace(search, str(entry.get("replace", "")), 1)
             else:
                 content = str(entry.get("content", ""))
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -287,6 +297,10 @@ class AgentBuilder:
             elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
                     issues.append(f"Security risk: dynamic `{node.func.id}()` call at line {node.lineno}; avoid arbitrary code execution.")
+                elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                    mod_fn = f"{node.func.value.id}.{node.func.attr}"
+                    if mod_fn in {"pickle.load", "pickle.loads"}:
+                        issues.append(f"Security risk: unsafe `{mod_fn}()` deserialization at line {node.lineno}; prefer JSON or signed payloads.")
                 for kw in node.keywords:
                     if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
                         issues.append(f"Security risk: `shell=True` subprocess call at line {node.lineno}; pass an argument list instead.")

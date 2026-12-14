@@ -21,74 +21,78 @@ def run_cli(voice_mode: bool = False, wake_mode: bool = False) -> int:
     elif voice_mode:
         print("Voice capture mode active.")
 
-    while True:
-        try:
-            if wake_mode:
-                heard = voice.listen_once(timeout_sec=4)
-                if not heard.ok:
-                    continue
-                matched, cmd = strip_wake_word(heard.text, cfg.voice.wake_word)
-                if not matched:
-                    continue
-                if not cmd:
-                    voice.speak("Yes, listening.")
-                    follow = voice.listen_once()
-                    if not follow.ok:
+    try:
+        while True:
+            try:
+                if wake_mode:
+                    heard = voice.listen_once(timeout_sec=4)
+                    if not heard.ok:
                         continue
-                    user_text = follow.text
+                    matched, cmd = strip_wake_word(heard.text, cfg.voice.wake_word)
+                    if not matched:
+                        continue
+                    if not cmd:
+                        voice.speak("Yes, listening.")
+                        follow = voice.listen_once()
+                        if not follow.ok:
+                            continue
+                        user_text = follow.text
+                    else:
+                        user_text = cmd
+                    print(f"\nYou (wake voice): {user_text}")
+                elif voice_mode:
+                    print("\n[Listening...]")
+                    heard = voice.listen_once()
+                    if not heard.ok:
+                        print(f"[Voice] {heard.error}")
+                        user_text = input("You (type or 'exit'): ").strip()
+                    else:
+                        user_text = heard.text
+                        print(f"You (voice): {user_text}")
                 else:
-                    user_text = cmd
-                print(f"\nYou (wake voice): {user_text}")
-            elif voice_mode:
-                print("\n[Listening...]")
+                    user_text = input("\nYou: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nULTRON offline.")
+                return 0
+
+            if not user_text:
+                continue
+            if user_text.lower() in {"exit", "quit", "bye"}:
+                print("ULTRON offline.")
+                return 0
+            if user_text.lower() == "mic":
+                print("[Listening...]")
                 heard = voice.listen_once()
                 if not heard.ok:
                     print(f"[Voice] {heard.error}")
-                    user_text = input("You (type or 'exit'): ").strip()
-                else:
-                    user_text = heard.text
-                    print(f"You (voice): {user_text}")
-            else:
-                user_text = input("\nYou: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\nULTRON offline.")
-            return 0
+                    continue
+                user_text = heard.text
+                print(f"You (voice): {user_text}")
 
-        if not user_text:
-            continue
-        if user_text.lower() in {"exit", "quit", "bye"}:
-            print("ULTRON offline.")
-            return 0
-        if user_text.lower() == "mic":
-            print("[Listening...]")
-            heard = voice.listen_once()
-            if not heard.ok:
-                print(f"[Voice] {heard.error}")
-                continue
-            user_text = heard.text
-            print(f"You (voice): {user_text}")
-
-        try:
-            resp = brain.process(user_text)
-        except Exception as exc:
-            print(f"\nULTRON [Error]: {exc}")
-            continue
-        print(f"\nULTRON:\n{resp.reply}")
-        if resp.speak_text and cfg.voice.tts_enabled:
-            voice.speak(resp.speak_text)
-
-        if resp.pending_action is not None:
             try:
-                ans = input("\nConfirm action? [y/N]: ").strip().lower()
-            except (EOFError, KeyboardInterrupt):
-                print("\nULTRON: Action cancelled.")
-                return 0
-            if ans in {"y", "yes"}:
+                resp = brain.process(user_text)
+            except Exception as exc:
+                print(f"\nULTRON [Error]: {exc}")
+                continue
+            print(f"\nULTRON:\n{resp.reply}")
+            if resp.speak_text and cfg.voice.tts_enabled:
+                voice.speak(resp.speak_text)
+
+            if resp.pending_action is not None:
                 try:
-                    result = resp.pending_action.executor()
-                    out = result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
-                    print(f"\nULTRON:\n{out}")
-                except Exception as exc:
-                    print(f"\nULTRON [Action Error]: {exc}")
-            else:
-                print("\nULTRON: Action cancelled.")
+                    ans = input("\nConfirm action? [y/N]: ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    print("\nULTRON: Action cancelled.")
+                    return 0
+                if ans in {"y", "yes"}:
+                    try:
+                        result = resp.pending_action.executor()
+                        out = result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
+                        print(f"\nULTRON:\n{out}")
+                    except Exception as exc:
+                        print(f"\nULTRON [Action Error]: {exc}")
+                else:
+                    print("\nULTRON: Action cancelled.")
+    finally:
+        voice.shutdown()
+        brain.butler.close()

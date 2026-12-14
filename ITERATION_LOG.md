@@ -370,3 +370,23 @@
 ## Next Planned Iterations (181+)
 - **Iterations 181–200 (200 Milestone / V14)**: Audit `web_agent.py` (IPv6 SSRF/mapped loopback & Bing/DDG redirect/parsing), `agent_builder.py` (patch rollback & AST edge cases), `secrets.py`, and `cli.py`; add prime factorization, 2x2 matrix multiplication/transpose, TCP/UDP well-known port lookup, offline JWT/Base64url header-payload inspector, and Python multi-frame traceback locator to `brain.py`; expand `eval_datasets.py` and `eval_intelligence.py` to the **300-Case V14 Milestone**.
 
+## Iterations 181–182 — Web/Patch/CLI/Secrets Audit, 28-Item Dataset Suite & 300-Case V14 Baseline
+- **Objective**: Audit `web_agent.py`, `agent_builder.py`, `secrets.py`, and `cli.py`; expand `eval_datasets.py` (`24 -> 28`) and `eval_intelligence.py` (`280 -> 300` Milestone V14 cases).
+- **Pre-Fix V14 Baseline**: **281 / 300 (93.7%)** (Dev `138/145 = 95.2%`, Val `143/155 = 92.3%`, `143,494.9 ms`, RSS `595.4 MB`), surfacing 19 real issues (`CI-14`, `ER-18`, `PR-22`, `DB-17`, `MR-20`, `PS-16`, `DA-15`, `GK-13`, `RR-11..15`, `LR-17`, `DM-14`, `NLU-15`, `CTH-13`, `MS-9`, `PR-23`) plus SSRF IPv4-mapped IPv6, download filename leaf extraction, and DPAPI strict base64 checks.
+- **Outcome**: **COMPLETE**.
+
+## Iterations 183–200 — SSRF/Patch/CLI/AST Hardening, Offline Math/Net/Crypto Suite & 300/300 Milestone
+- **Objective**: Resolve every V14 failure cleanly, hit **200 iterations** and **300 / 300 benchmark pass**, verify full regression suite, and save local checkpoint.
+- **Changes**:
+  - `web_agent.py`: Unwrapped `IPv6Address.ipv4_mapped` & added `0.0.0.0`/`::` SSRF checks in `validate_url()`; enforced safe leaf basename and containment inside `download_file()`.
+  - `secrets.py`: Enabled `validate=True` base64 decoding inside `unprotect_secret()`.
+  - `cli.py`: Added `try/finally` calling `voice.shutdown()` and `brain.butler.close()` on every CLI exit path.
+  - `agent_builder.py`: Prevented missing-file creation & empty-`search` prepends across `preview_proposed_changes()`, `validate_proposed_files()`, and `apply_proposed_files()`; added unsafe `pickle.load(s)` AST security warnings.
+  - `brain.py`: Added innermost traceback frame extraction in `_diagnose_traceback()`, `_prime_factorize()`, `_integer_range_sum()`, `_vector_dot_product()`, `_transpose_matrix()`, `_word_stats()`, `_lookup_network_port()`, `_caesar_cipher()`, `_inspect_jwt()`, `_convert_case()`, and `_extract_json_keys()`.
+  - `tests/test_ultron.py`, `tests/eval_datasets.py`, `tests/eval_intelligence.py`: Added `test_mission_iterations_181_to_196_ssrf_patch_cli_math_dev_tools`, expanded datasets to `28 / 28`, and reached **300 / 300 V14 Milestone**.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **28 / 28** (`16/16` GSM8K, `12/12` HumanEval); `eval_intelligence.py`: **300 / 300 (100.0%)** Dev `145/145` + Val `155/155` (`122,232.9 ms`, RSS `593.9 MB`, **21.3s faster than V14 baseline**); `unittest`: **41 / 41 OK** (`task-2036`).
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (201+)
+- **Iterations 201–220 (V15 — 320 Cases)**: Audit `transformers_engine.py`, `subconscious.py`, `data_processor.py`, and `skills/email_skill.py` + `skills/launcher.py`; add 2x2 matrix multiplication, profit margin vs markup calculator, Base64url encode/decode + SHA-512 hash, IPv6 subnet/compression normalizer, and Python `PermissionError`/`OverflowError`/HTTP `502`/`504` diagnostics to `brain.py`; expand `eval_datasets.py` (`28 -> 32`) & `eval_intelligence.py` (`300 -> 320` V15 cases).
+

@@ -27,6 +27,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-12", "question": "Area of triangle base 12 height 5", "answer": "#### 30"},
     {"id": "GSM-13", "question": "solve system 2x + 3y = 13 and x - y = -1", "answer": "#### 2"},
     {"id": "GSM-14", "question": "roman MCMXCIV to decimal", "answer": "#### 1994"},
+    {"id": "GSM-15", "question": "dot product of [2, 3, 4] and [5, 6, 7]", "answer": "#### 56"},
+    {"id": "GSM-16", "question": "sum of integers from 1 to 100", "answer": "#### 5050"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -84,6 +86,17 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def flatten_once(items: list[list[int]]) -> list[int]:\n    return [x for sub in items for x in sub]\n",
         "expect_clean": True,
         "tests": ["assert flatten_once([[1, 2], [], [3]]) == [1, 2, 3]", "assert flatten_once([]) == []"],
+    },
+    {
+        "id": "HE-11",
+        "code": "def binary_search(arr: list[int], target: int) -> int:\n    lo, hi = 0, len(arr) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if arr[mid] == target:\n            return mid\n        if arr[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n",
+        "expect_clean": True,
+        "tests": ["assert binary_search([1, 3, 5, 7, 9], 7) == 3", "assert binary_search([1, 3, 5], 2) == -1"],
+    },
+    {
+        "id": "HE-12",
+        "code": "import pickle\ndef load_blob(raw: bytes):\n    return pickle.loads(raw)\n",
+        "expect_clean": False,
     },
 ]
 

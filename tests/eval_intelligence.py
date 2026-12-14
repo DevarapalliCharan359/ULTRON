@@ -2546,6 +2546,213 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-12", "real_world_task_execution", "dev", "Encode and decode UTF-8 hexadecimal strings cleanly offline", rw_hex_codec_dev),
     ])
 
+    # --- V14 HARDER BENCHMARK SUITE (Iteration 182 Expansion: +20 Cases = 300 Milestone) ---
+    def ct_ssrf_ipv6_mapped_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import web_agent
+
+        cfg = b.config.web
+        cfg.enabled = True
+        cfg.allow_private_network = False
+        ok1, _, err1 = web_agent.validate_url("https://[::ffff:127.0.0.1]/admin", cfg)
+        ok2, _, err2 = web_agent.validate_url("https://[::ffff:169.254.169.254]/latest/meta-data/", cfg)
+        return (not ok1) and (not ok2), f"{err1} | {err2}"
+
+    def ed_dl_path_dpapi_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core import secrets
+        from ultron.skills import web_agent
+
+        class _DlResp:
+            ok = True
+            status_code = 200
+            headers: dict[str, str] = {}
+
+            def __enter__(self) -> "_DlResp":
+                return self
+
+            def __exit__(self, *_a: Any) -> bool:
+                return False
+
+            @staticmethod
+            def iter_content(chunk_size: int = 65536) -> list[bytes]:
+                return [b"hello-dl"]
+
+        b.config.web.enabled = True
+        with patch("ultron.skills.web_agent.validate_url", return_value=(True, "https://example.com/file.txt", "")), patch(
+            "ultron.skills.web_agent.requests.get", return_value=_DlResp()
+        ):
+            dl = web_agent.download_file("https://example.com/file.txt", tp, b.config.web, filename="../../evil.txt")
+        bad_dp = secrets.unprotect_secret("dpapi:not_valid_b64!")
+        saved_name = Path(dl.get("file_path", "")).name if dl.get("file_path") else ""
+        return bool(dl.get("ok")) and saved_name == "evil.txt" and bad_dp == "", f"dl={dl}, bad_dp={bad_dp!r}"
+
+    def ci_cli_cleanup_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron import cli
+
+        src = inspect.getsource(cli.run_cli)
+        return ("butler.close" in src) and ("voice.shutdown" in src) and ("finally:" in src), src[:150]
+
+    def er_agent_patch_missing_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        res = AgentBuilder.apply_proposed_files(tp, [{"path": "missing.py", "search": "x", "replace": "y"}])
+        p_missing = tp / "missing.py"
+        (tp / "ok.py").write_text("x = 1\n", encoding="utf-8")
+        res2 = AgentBuilder.apply_proposed_files(tp, [{"path": "ok.py", "search": "", "replace": "bad"}])
+        unchanged = (tp / "ok.py").read_text(encoding="utf-8") == "x = 1\n"
+        return (not p_missing.exists()) and unchanged and res.get("written_count") == 0 and res2.get("written_count") == 0, f"{res} | {res2}"
+
+    def mr_prime_range_sum_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("prime factors of 360")
+            r2 = b.process("sum of integers from 1 to 100")
+        ok = (
+            ("[WEB_SURF" not in r1.reply and "2" in r1.reply and "3" in r1.reply and "5" in r1.reply)
+            and ("[WEB_SURF" not in r2.reply and "5050" in r2.reply)
+        )
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ps_vec_dot_transpose_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_dot = b.process("dot product of [2, 3, 4] and [5, 6, 7]")
+            r_tr = b.process("transpose of [[1, 2], [3, 4]]")
+        ok = (
+            ("[WEB_SURF" not in r_dot.reply and "56" in r_dot.reply)
+            and ("[WEB_SURF" not in r_tr.reply and "1" in r_tr.reply and "3" in r_tr.reply and "2" in r_tr.reply and "4" in r_tr.reply)
+        )
+        return ok, f"{r_dot.reply} | {r_tr.reply}"
+
+    def da_word_stats_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("word count: To be or not to be")
+        low = r.reply.lower()
+        return ("[WEB_SURF" not in r.reply) and ("6" in low) and ("unique" in low and "4" in low), r.reply
+
+    def gk_well_known_port_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is port 443?")
+            r2 = b.process("what is port 22?")
+        ok = (
+            ("[WEB_SURF" not in r1.reply and "https" in r1.reply.lower())
+            and ("[WEB_SURF" not in r2.reply and "ssh" in r2.reply.lower())
+        )
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def db_multiframe_tb_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = (
+            "Traceback (most recent call last):\n"
+            '  File "main.py", line 10, in <module>\n'
+            "    run()\n"
+            '  File "app.py", line 42, in process\n'
+            "    return data['user_id']\n"
+            "KeyError: 'user_id'"
+        )
+        r = b.process(tb)
+        return ("KeyError" in r.reply) and ("app.py" in r.reply and "42" in r.reply), r.reply
+
+    def pr_ast_pickle_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.agent_builder import AgentBuilder
+
+        issues = AgentBuilder.audit_python_code("import pickle\ndef load(b):\n    return pickle.loads(b)\n")
+        return any("pickle" in it.lower() for it in issues), str(issues)
+
+    def rr_ds_v14_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 28, str(ds)
+
+    def lr_caesar_rot13_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("rot13 hello")
+            r2 = b.process("caesar shift 3 HELLO")
+        ok = ("[WEB_SURF" not in r1.reply and "uryyb" in r1.reply) and ("[WEB_SURF" not in r2.reply and "KHOOR" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def dm_jwt_inspect_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("inspect jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlVsdHJvbiJ9.sig")
+        ok = (
+            "[WEB_SURF" not in r.reply
+            and "HS256" in r.reply
+            and "Ultron" in r.reply
+            and "not verified" in r.reply.lower()
+        )
+        return ok, r.reply
+
+    def nlu_polite_ports_prime_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please explain port 5432?")
+            r2 = b.process("can you tell me the prime factors of 84?")
+        ok = ("postgresql" in r1.reply.lower()) and ("2" in r2.reply and "3" in r2.reply and "7" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def wa_rag_cache_clear_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        repo = tp / "repo"
+        repo.mkdir(parents=True, exist_ok=True)
+        (repo / "mod.py").write_text("def ping():\n    return 'pong'\n", encoding="utf-8")
+        b.butler.rag.index_directory(repo, collection="wa16")
+        b.butler.rag.query("ping", collection="wa16")
+        cached_before = len(b.butler.rag._corpus_cache)
+        b.butler.close()
+        cached_after = len(b.butler.rag._corpus_cache)
+        return cached_before >= 1 and cached_after == 0, f"before={cached_before}, after={cached_after}"
+
+    def cr_session_note_iso_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        s = b.butler.memory.create_session("DevOps")
+        b.process("remember my deploy_env is staging")
+        b.switch_session(s["id"])
+        r = b.process("what is my deploy_env?")
+        return "staging" in r.reply.lower(), r.reply
+
+    def cth_case_conv_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("to snake_case MyUserProfileID")
+            r2 = b.process("to camelCase user_profile_name")
+        ok = ("[WEB_SURF" not in r1.reply and "my_user_profile_id" in r1.reply) and ("[WEB_SURF" not in r2.reply and "userProfileName" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_rom_port_slug_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("convert 1999 to roman and then port 3306 and then slugify AI Butler 2026")
+        ok = ("MCMXCIX" in r.reply) and ("mysql" in r.reply.lower()) and ("ai-butler-2026" in r.reply)
+        return ok, r.reply
+
+    def pr_json_keys_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('extract json keys {"host": "localhost", "port": 8080}')
+        return ("[WEB_SURF" not in r.reply) and ("host" in r.reply) and ("port" in r.reply) and ("2" in r.reply), r.reply
+
+    def rw_goal_health_report_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        snap = {"cpu_percent": 15.0, "ram_percent": 50.0, "ram_used_gb": 8.0, "ram_total_gb": 16.0, "drive": "C:", "c_free_gb": 99.0}
+        with patch("ultron.skills.app_verifier.system_health_snapshot", return_value=snap):
+            r = b.process("run task check system health and list tasks and save report")
+        has_file = bool(r.artifacts) and all(Path(p).is_file() for p in r.artifacts)
+        return has_file and ("cpu" in r.reply.lower()), f"artifacts={r.artifacts} | {r.reply[:90]}"
+
+    cases.extend([
+        EvalCase("CT-15", "critical_thinking", "dev", "Block IPv4-mapped IPv6 SSRF loopback/metadata URLs in validate_url", ct_ssrf_ipv6_mapped_dev),
+        EvalCase("ED-15", "error_detection", "val", "Enforce safe basename in download_file & strict base64 validation in DPAPI unprotect", ed_dl_path_dpapi_val),
+        EvalCase("CI-14", "conversational_intelligence", "val", "CLI run_cli guarantees butler.close() and voice.shutdown() in finally block", ci_cli_cleanup_val),
+        EvalCase("ER-18", "error_recovery", "dev", "AgentBuilder rejects search-replace patches targeting missing files or empty search blocks", er_agent_patch_missing_dev),
+        EvalCase("MR-20", "mathematical_reasoning", "dev", "Compute prime factorization and arithmetic integer range sums offline", mr_prime_range_sum_dev),
+        EvalCase("PS-16", "problem_solving", "dev", "Compute vector dot products and 2D matrix transposes offline", ps_vec_dot_transpose_dev),
+        EvalCase("DA-15", "data_analysis", "dev", "Analyze word count, unique vocabulary count, and top tokens cleanly", da_word_stats_dev),
+        EvalCase("GK-13", "general_knowledge", "val", "Explain standard TCP/UDP network port assignments (443, 22) offline", gk_well_known_port_val),
+        EvalCase("DB-17", "debugging", "val", "Extract innermost file/line frame context alongside offline traceback diagnosis", db_multiframe_tb_val),
+        EvalCase("PR-22", "programming", "dev", "Static AST audit detects unsafe pickle deserialization (RCE risk)", pr_ast_pickle_dev),
+        EvalCase("RR-15", "research_retrieval", "val", "Expanded 28-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v14_val),
+        EvalCase("LR-17", "logical_reasoning", "dev", "Apply ROT13 and general parameterized Caesar ciphers offline", lr_caesar_rot13_dev),
+        EvalCase("DM-14", "decision_making", "val", "Inspect JWT header/payload offline while explicitly warning signature is unverified", dm_jwt_inspect_val),
+        EvalCase("NLU-15", "natural_language_understanding", "val", "Handle polite question wrappers for network port and prime factorization queries", nlu_polite_ports_prime_val),
+        EvalCase("WA-16", "windows_automation", "dev", "AIButler.close() clears RAGEngine corpus cache cleanly after indexing", wa_rag_cache_clear_dev),
+        EvalCase("CR-15", "context_retention", "val", "Persist and recall user preference notes across newly switched chat sessions", cr_session_note_iso_val),
+        EvalCase("CTH-13", "creative_thinking", "val", "Convert developer identifiers cleanly between snake_case and camelCase", cth_case_conv_val),
+        EvalCase("MS-9", "multi_step_instruction", "dev", "Chain Roman numeral, network port lookup, and slugifier cleanly", ms_three_rom_port_slug_dev),
+        EvalCase("PR-23", "programming", "val", "Extract top-level JSON keys and counts cleanly offline", pr_json_keys_val),
+        EvalCase("RW-13", "real_world_task_execution", "dev", "Autonomous goal runner executes health/task workflow and saves verifiable report artifact", rw_goal_health_report_dev),
+    ])
+
     return cases
 
 
@@ -2603,7 +2810,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 280)
+        self.assertGreaterEqual(rep["total_cases"], 300)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

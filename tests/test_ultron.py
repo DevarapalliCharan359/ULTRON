@@ -1276,6 +1276,82 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_181_to_196_ssrf_patch_cli_math_dev_tools(self) -> None:
+        import inspect
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ultron import cli
+        from ultron.config import UltronConfig
+        from ultron.core import secrets
+        from ultron.core.agent_builder import AgentBuilder
+        from ultron.core.brain import UltronBrain
+        from ultron.skills import web_agent
+
+        cli_src = inspect.getsource(cli.run_cli)
+        self.assertIn("finally:", cli_src)
+        self.assertIn("butler.close", cli_src)
+        self.assertIn("voice.shutdown", cli_src)
+
+        self.assertEqual(secrets.unprotect_secret("dpapi:not_valid_b64!"), "")
+        self.assertTrue(
+            any("pickle" in x.lower() for x in AgentBuilder.audit_python_code("import pickle\npickle.loads(b)\n"))
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig()
+            cfg.output_dir = str(tp / "out")
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = True
+            cfg.web.allow_private_network = False
+
+            ok1, _, _ = web_agent.validate_url("https://[::ffff:127.0.0.1]/admin", cfg.web)
+            ok2, _, _ = web_agent.validate_url("https://[::ffff:169.254.169.254]/latest/", cfg.web)
+            self.assertFalse(ok1)
+            self.assertFalse(ok2)
+
+            p_res = AgentBuilder.apply_proposed_files(tp, [{"path": "missing.py", "search": "x", "replace": "y"}])
+            self.assertEqual(p_res["written_count"], 0)
+            self.assertFalse((tp / "missing.py").exists())
+            (tp / "keep.py").write_text("x = 1\n", encoding="utf-8")
+            p_empty = AgentBuilder.apply_proposed_files(tp, [{"path": "keep.py", "search": "", "replace": "bad"}])
+            self.assertEqual(p_empty["written_count"], 0)
+            self.assertEqual((tp / "keep.py").read_text(encoding="utf-8"), "x = 1\n")
+
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertIn("2^3 * 3^2 * 5", brain.process("prime factors of 360").reply)
+                self.assertIn("5050", brain.process("sum of integers from 1 to 100").reply)
+                self.assertIn("56", brain.process("dot product of [2, 3, 4] and [5, 6, 7]").reply)
+                self.assertIn("[[1, 3], [2, 4]]", brain.process("transpose of [[1, 2], [3, 4]]").reply)
+                self.assertIn("6 words", brain.process("word count: To be or not to be").reply)
+                self.assertIn("HTTPS", brain.process("what is port 443?").reply)
+                self.assertIn("PostgreSQL", brain.process("could you please explain port 5432?").reply)
+                self.assertIn("uryyb", brain.process("rot13 hello").reply)
+                self.assertIn("KHOOR", brain.process("caesar shift 3 HELLO").reply)
+                jwt_rep = brain.process(
+                    "inspect jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlVsdHJvbiJ9.sig"
+                ).reply
+                self.assertIn("HS256", jwt_rep)
+                self.assertIn("Ultron", jwt_rep)
+                self.assertIn("not verified", jwt_rep.lower())
+                self.assertIn("my_user_profile_id", brain.process("to snake_case MyUserProfileID").reply)
+                self.assertIn("userProfileName", brain.process("to camelCase user_profile_name").reply)
+                self.assertIn("`host`", brain.process('extract json keys {"host": "localhost", "port": 8080}').reply)
+
+                tb = 'Traceback (most recent call last):\n  File "app.py", line 42, in process\n    return d["k"]\nKeyError: \'k\''
+                tb_rep = brain.process(tb).reply
+                self.assertIn("app.py", tb_rep)
+                self.assertIn("42", tb_rep)
+                self.assertIn("KeyError", tb_rep)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
