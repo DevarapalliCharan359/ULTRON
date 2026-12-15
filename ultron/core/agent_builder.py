@@ -261,6 +261,8 @@ class AgentBuilder:
         """Run static AST analysis to detect syntax errors, mutable defaults, bare excepts, and unreachable code."""
         import ast
 
+        if not isinstance(code, str) or not code.strip():
+            return []
         issues: list[str] = []
         try:
             tree = ast.parse(code)

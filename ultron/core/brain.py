@@ -1351,6 +1351,29 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        sig_m = re.search(
+            r"\bsigmoid\b.*?\s*(-?\d+(?:\.\d+)?)\b",
+            cmd_low,
+        )
+        if sig_m:
+            return {"action": "sigmoid_act", "x": float(sig_m.group(1))}
+
+        relu_m = re.search(
+            r"\brelu\b.*?\s*(-?\d+(?:\.\d+)?)\b",
+            cmd_low,
+        )
+        if relu_m:
+            return {"action": "relu_act", "x": float(relu_m.group(1))}
+
+        euc_m = re.search(
+            r"\beuclidean\s+distance\b.*?\s*\[([^\]]*)\].*?\[([^\]]*)\]",
+            cmd_low,
+        )
+        if euc_m:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", euc_m.group(1))]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", euc_m.group(2))]
+            return {"action": "euclidean_dist", "a": va, "b": vb}
+
         soft_m = re.search(
             r"\bsoftmax\b.*?\s*\[([^\]]*)\]",
             cmd_low,
@@ -3434,6 +3457,15 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "sigmoid_act":
+            return BrainResponse(reply=self._eval_sigmoid(float(intent.get("x", 0.0))))
+
+        if action == "relu_act":
+            return BrainResponse(reply=self._eval_relu(float(intent.get("x", 0.0))))
+
+        if action == "euclidean_dist":
+            return BrainResponse(reply=self._eval_euclidean_dist(list(intent.get("a") or []), list(intent.get("b") or [])))
 
         if action == "softmax_vec":
             return BrainResponse(reply=self._eval_softmax(list(intent.get("vec") or [])))
@@ -5896,6 +5928,37 @@ class UltronBrain:
         val = sum(x * y for x, y in zip(a, b))
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**Dot Product (`a · b`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_sigmoid(x: float) -> str:
+        """Compute overflow-safe logistic sigmoid activation sigma(x) = 1 / (1 + e^-x)."""
+        import math
+
+        if x >= 0:
+            val = 1.0 / (1.0 + math.exp(-min(x, 709.0)))
+        else:
+            ex = math.exp(max(x, -709.0))
+            val = ex / (1.0 + ex)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Sigmoid (`σ({x:g})`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_relu(x: float) -> str:
+        """Compute Rectified Linear Unit ReLU(x) = max(0, x)."""
+        val = max(0.0, float(x))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**ReLU (`max(0, {x:g})`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_euclidean_dist(a: list[float], b: list[float]) -> str:
+        """Compute ND Euclidean distance sqrt(sum((a_i - b_i)^2))."""
+        import math
+
+        if not a or len(a) != len(b):
+            return f"Euclidean distance requires non-empty equal-dimension vectors (`dim(a)={len(a)}`, `dim(b)={len(b)}`)."
+        val = math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Euclidean Distance (`L2`):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

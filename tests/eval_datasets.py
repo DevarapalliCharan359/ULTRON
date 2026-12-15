@@ -77,6 +77,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-62", "question": "fibonacci sum 5", "answer": "#### 12"},
     {"id": "GSM-63", "question": "lcm of 4, 6, 8", "answer": "#### 24"},
     {"id": "GSM-64", "question": "dot product [1, 2, 3] and [4, 5, 6]", "answer": "#### 32"},
+    {"id": "GSM-65", "question": "sigmoid 0", "answer": "#### 0.5"},
+    {"id": "GSM-66", "question": "euclidean distance [1, 2, 3] and [4, 6, 3]", "answer": "#### 5"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -433,6 +435,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def lcm_list(nums: list[int]) -> int:\n    import math\n    return math.lcm(*nums)\n",
         "expect_clean": True,
         "tests": ["assert lcm_list([4, 6, 8]) == 24", "assert lcm_list([5, 7]) == 35"],
+    },
+    {
+        "id": "HE-61",
+        "code": "def sigmoid(x: float) -> float:\n    import math\n    if x >= 0:\n        return 1.0 / (1.0 + math.exp(-x))\n    ex = math.exp(x)\n    return ex / (1.0 + ex)\n",
+        "expect_clean": True,
+        "tests": ["assert sigmoid(0.0) == 0.5", "assert abs(sigmoid(2.0) - 0.8807970779778823) < 1e-9"],
+    },
+    {
+        "id": "HE-62",
+        "code": "def euclidean_dist(a: list[float], b: list[float]) -> float:\n    import math\n    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))\n",
+        "expect_clean": True,
+        "tests": ["assert euclidean_dist([1, 2, 3], [4, 6, 3]) == 5.0", "assert euclidean_dist([0, 0], [0, 0]) == 0.0"],
     },
 ]
 

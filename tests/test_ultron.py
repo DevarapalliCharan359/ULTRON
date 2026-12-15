@@ -2588,6 +2588,33 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_681_to_700_milestone_builder_chaos_actor_window_sigmoid_euclid_relu_v39(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertEqual(brain.butler.builder.audit_python_code(None), [])  # type: ignore[arg-type]
+
+                ch = brain.process("Explain Chaos Engineering, steady state hypothesis, and blast radius").reply.lower()
+                self.assertIn("blast radius", ch)
+                act = brain.process("Compare Actor Model vs shared-memory threads").reply.lower()
+                self.assertIn("actor model", act)
+                sw = brain.process("Explain Sliding Window and Two-Pointer algorithm patterns").reply.lower()
+                self.assertIn("sliding window", sw)
+
+                self.assertIn("0.5", brain.process("sigmoid 0").reply)
+                self.assertIn("0", brain.process("sigmoid -1000").reply)
+                self.assertIn("5", brain.process("euclidean distance [1, 2, 3] and [4, 6, 3]").reply)
+                self.assertIn("0", brain.process("relu -3.5").reply)
+                self.assertIn("7.5", brain.process("relu 7.5").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

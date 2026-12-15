@@ -6651,6 +6651,138 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-37", "real_world_task_execution", "dev", "Sanitize leading-digit scaffold names into valid Python identifiers", rw_win11_architect_slug_dev),
     ])
 
+    # --- V39 Expansion (+20 harder cases for Iterations 681-700 / 700 Milestone; Total: 800) ---
+    def ed_builder_audit_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        issues = b.butler.builder.audit_python_code(None)  # type: ignore[arg-type]
+        return issues == [], str(issues)
+
+    def gk_chaos_engineering_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Chaos Engineering, steady state hypothesis, and blast radius")
+        low = r.reply.lower()
+        return ("chaos engineering" in low) and ("blast radius" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_actor_model_vs_threads_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Actor Model vs shared-memory threads")
+        low = r.reply.lower()
+        return ("actor model" in low) and ("mailbox" in low or "message" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_sliding_window_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Sliding Window and Two-Pointer algorithm patterns")
+        low = r.reply.lower()
+        return ("sliding window" in low) and ("two-pointer" in low or "two pointer" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_sigmoid_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("sigmoid 0")
+        return ("0.5" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_euclid_and_relu_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("euclidean distance [1, 2, 3] and [4, 6, 3]")
+            r2 = b.process("relu -3.5")
+        return ("5" in r1.reply) and ("0" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_euclid_dim_guard_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("euclidean distance [1, 2] and [3, 4, 5]")
+        return ("equal" in r.reply.lower() or "dimension" in r.reply.lower()), r.reply
+
+    def ms_three_v39_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("sigmoid 0 and then relu 4.2 and then euclidean distance [0, 0] and [3, 4]")
+        return ("0.5" in r.reply) and ("4.2" in r.reply) and ("5" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v39_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 66 and rep["humaneval_total"] >= 62, str(rep)
+
+    def cr_followup_chaos_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Chaos Engineering, steady state hypothesis, and blast radius")
+            r = b.process("give me bullet points")
+        return ("-" in r.reply) and ("chaos" in r.reply.lower() or "blast" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_actor_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare Actor Model vs shared-memory threads")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("actor" in r.reply.lower() or "mailbox" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_sigmoid_large_neg_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("sigmoid -1000")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_relu_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute relu 7.5")
+        return ("7.5" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_euclid_empty_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("euclidean distance [] and []")
+        return ("non-empty" in r.reply.lower()), r.reply
+
+    def nlu_informal_sigmoid_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute sigmoid 0")
+        return ("0.5" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def wa_app_verifier_health_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.app_verifier import system_health_snapshot
+
+        snap = system_health_snapshot()
+        return "drive" in snap and "cpu_percent" in snap, str(snap)
+
+    def db_traceback_nameerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "main.py", line 5, in run\n    print(undefined_var)\nNameError: name \'undefined_var\' is not defined')
+        low = r.reply.lower()
+        return ("nameerror" in low) and ("main.py" in low) and ("5" in r.reply), r.reply[:110]
+
+    def pr_euclid_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def euclidean_dist(a: list[float], b: list[float]) -> float:\n    import math\n    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_builder_bare_except_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def f():\n    try:\n        return 1\n    except:\n        return 0\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) >= 1, str(findings)
+
+    def rw_safety_safe_math_bool_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import eval_safe_math
+
+        return eval_safe_math("True + 1") is None, "ok"
+
+    cases.extend([
+        EvalCase("ED-54", "error_detection", "dev", "Return empty list cleanly on None code inside AgentBuilder.audit_python_code", ed_builder_audit_none_dev),
+        EvalCase("GK-38", "general_knowledge", "val", "Explain Chaos Engineering, steady state hypothesis, and blast radius offline", gk_chaos_engineering_val),
+        EvalCase("DM-39", "decision_making", "val", "Compare Actor Model vs shared-memory threads offline", dm_actor_model_vs_threads_val),
+        EvalCase("PR-62", "programming", "dev", "Explain Sliding Window and Two-Pointer algorithm patterns offline", pr_sliding_window_dev),
+        EvalCase("DA-40", "data_analysis", "dev", "Compute overflow-safe Sigmoid activation offline", da_sigmoid_dev),
+        EvalCase("PS-41", "problem_solving", "dev", "Compute ND Euclidean distance and ReLU activation offline", ps_euclid_and_relu_dev),
+        EvalCase("LR-42", "logical_reasoning", "val", "Reject mismatched dimensions in ND Euclidean distance cleanly", lr_euclid_dim_guard_val),
+        EvalCase("MS-34", "multi_step_instruction", "dev", "Chain Sigmoid, ReLU, and ND Euclidean distance steps", ms_three_v39_chain_dev),
+        EvalCase("RR-40", "research_retrieval", "val", "128-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v39_val),
+        EvalCase("CR-41", "context_retention", "val", "Follow-up bullet points preserve Chaos Engineering concepts", cr_followup_chaos_bullets_val),
+        EvalCase("CI-39", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Actor Model concepts", ci_followup_actor_checklist_val),
+        EvalCase("MR-45", "mathematical_reasoning", "dev", "Compute overflow-safe Sigmoid(-1000) = 0 cleanly", mr_sigmoid_large_neg_dev),
+        EvalCase("CTH-38", "creative_thinking", "val", "Compute ReLU under polite natural-language phrasing", cth_relu_polite_val),
+        EvalCase("CT-40", "critical_thinking", "dev", "Reject empty vectors inside ND Euclidean distance cleanly", ct_euclid_empty_guard_dev),
+        EvalCase("NLU-40", "natural_language_understanding", "val", "Normalize informal polite wrapper on Sigmoid", nlu_informal_sigmoid_val),
+        EvalCase("WA-41", "windows_automation", "dev", "Verify system_health_snapshot includes drive and cpu_percent", wa_app_verifier_health_dev),
+        EvalCase("DB-42", "debugging", "val", "Pinpoint innermost NameError frame file and line in traceback", db_traceback_nameerror_val),
+        EvalCase("PR-63", "programming", "dev", "Clean Python euclidean_dist helper passes AST static auditor with 0 findings", pr_euclid_audit_dev),
+        EvalCase("ED-55", "error_detection", "val", "Detect bare except clause cleanly in AgentBuilder.audit_python_code", ed_builder_bare_except_val),
+        EvalCase("RW-38", "real_world_task_execution", "dev", "Reject boolean constants inside safety.eval_safe_math", rw_safety_safe_math_bool_dev),
+    ])
+
     return cases
 
 
@@ -6713,7 +6845,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 780)
+        self.assertGreaterEqual(rep["total_cases"], 800)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

@@ -241,6 +241,35 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Chaos Engineering & Game Days
+    if re.search(r"\bchaos\s+engineering\b", low) or (
+        re.search(r"\bsteady\s+state\b", low) and re.search(r"\bblast\s+radius\b|\bgame\s+day\b", low)
+    ):
+        return (
+            "**Chaos Engineering & Game Days:**\n"
+            "- **Steady State Hypothesis**: Define measurable baseline SLOs (latency, error rate, throughput) before injecting faults.\n"
+            "- **Blast Radius Control**: Start experiments in staging or small canary cohorts with automated kill-switch rollbacks.\n"
+            "- **Fault Injection**: Simulate latency spikes, packet loss, DNS/AZ outages, and dependency failures to harden resilience."
+        )
+
+    # Actor Model vs Shared-Memory Threads
+    if re.search(r"\bactor\s+model\b", low) and re.search(r"\bthreads?\b|\bshared[- ]memory\b|\bconcurrency\b", low):
+        return (
+            "**Actor Model vs. Shared-Memory Threads:**\n"
+            "- **Actor Model**: Isolated actors own private state and communicate asynchronously via immutable messages in per-actor **mailboxes**, avoiding locks.\n"
+            "- **Fault Supervision**: Supervision trees (`let it crash` + restart policies) isolate failures cleanly.\n"
+            "- **Shared-Memory Threads**: Offer lower single-node overhead for CPU-bound sharing, at the cost of mutexes, deadlocks, and data races."
+        )
+
+    # Sliding Window & Two-Pointer Algorithm Patterns
+    if re.search(r"\bsliding\s+window\b", low) and re.search(r"\btwo[- ]?pointer\b|\balgorithm\b|\bpattern\b", low):
+        return (
+            "**Sliding Window & Two-Pointer Algorithm Patterns:**\n"
+            "- **Fixed / Variable Sliding Window (`O(N)`)**: Expand right pointer to include elements and shrink left pointer when constraints violate, avoiding `O(N^2)` rescans.\n"
+            "- **Two-Pointer Technique**: Converging (`left`/`right` on sorted arrays) or fast/slow pointers (cycle detection, middle node) in `O(1)` extra space.\n"
+            "- **Use Cases**: Subarray sums, longest substring without repeats, and sorted pair/triplet search."
+        )
+
     # Feature Flags & Progressive Delivery
     if re.search(r"\bfeature\s+flags?\b", low) or re.search(r"\bdark\s+launch(?:es)?\b|\bprogressive\s+delivery\b", low):
         return (
