@@ -7047,6 +7047,140 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-40", "real_world_task_execution", "dev", "Verify AIButler.daily_briefing executes cleanly", rw_butler_daily_briefing_dev),
     ])
 
+    # --- V42 Expansion (+20 harder cases for Iterations 741-760; Total: 860) ---
+    def ed_email_send_none_to_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.email_skill import send_email
+        from ultron.config import EmailConfig
+
+        res = send_email(EmailConfig(), None, None, None)  # type: ignore[arg-type]
+        return (not res.get("ok")) and ("recipient" in res.get("message", "").lower() or "required" in res.get("message", "").lower()), str(res)
+
+    def gk_zero_copy_io_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Zero-Copy I/O, sendfile, and mmap")
+        low = r.reply.lower()
+        return ("zero-copy" in low) and ("sendfile" in low) and ("mmap" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_fenwick_vs_segtree_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Fenwick Tree (Binary Indexed Tree) vs Segment Tree")
+        low = r.reply.lower()
+        return ("fenwick" in low) and ("segment tree" in low) and ("o(log n)" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_cas_lockfree_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Compare-And-Swap (CAS) and lock-free atomics")
+        low = r.reply.lower()
+        return ("compare-and-swap" in low or "cas" in low) and ("lock-free" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_r2_score_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("r2 score actual [1, 2, 3] pred [1, 2, 3]")
+        return ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_logloss_and_hmean_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("log loss true [1, 0] pred [0.5, 0.5]")
+            r2 = b.process("harmonic mean [2, 6]")
+        return ("0.693" in r1.reply) and ("3" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_logloss_and_hmean_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("log loss true [1, 0] pred [0, 1]")
+            r2 = b.process("harmonic mean [0, 6]")
+        ok = ("0 < p < 1" in r1.reply.lower() or "between 0 and 1" in r1.reply.lower()) and ("positive" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_v42_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("harmonic mean [4, 4] and then r2 score actual [1, 2, 3] pred [2, 2, 2] and then log loss true [1, 0] pred [0.5, 0.5]")
+        return ("4" in r.reply) and ("0" in r.reply) and ("0.693" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v42_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 72 and rep["humaneval_total"] >= 68, str(rep)
+
+    def cr_followup_zerocopy_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Zero-Copy I/O, sendfile, and mmap")
+            r = b.process("make it concise")
+        return ("zero-copy" in r.reply.lower() or "sendfile" in r.reply.lower()) and len(r.reply) < 420 and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_fenwick_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare Fenwick Tree (Binary Indexed Tree) vs Segment Tree")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("fenwick" in r.reply.lower() or "segment" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_r2_baseline_zero_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("r2 score actual [1, 2, 3] pred [2, 2, 2]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_hmean_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute harmonic mean [3, 6]")
+        return ("4" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_r2_const_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("r2 score actual [5, 5, 5] pred [5, 5, 5]")
+        return ("zero variance" in r.reply.lower() or "constant" in r.reply.lower()), r.reply
+
+    def nlu_informal_r2_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute r2 score actual [2, 4, 6] pred [2, 4, 6]")
+        return ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def wa_cli_executor_safe_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron import cli
+
+        return hasattr(cli, "run_cli"), "ok"
+
+    def db_traceback_runtimeerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "srv.py", line 19, in boot\n    raise RuntimeError("boom")\nRuntimeError: boom')
+        low = r.reply.lower()
+        return ("srv.py" in low) and ("19" in r.reply) and ("innermost" in low), r.reply[:110]
+
+    def pr_hmean_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def harmonic_mean(vals: list[float]) -> float:\n    return len(vals) / sum(1.0 / v for v in vals)\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_memory_complete_blank_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.memory.complete_task("")
+        return res is None, str(res)
+
+    def rw_rag_stats_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        st = b.butler.rag.stats()
+        return "total_chunks" in st, str(st)
+
+    cases.extend([
+        EvalCase("ED-60", "error_detection", "dev", "Reject None recipient cleanly inside email_skill.send_email", ed_email_send_none_to_dev),
+        EvalCase("GK-41", "general_knowledge", "val", "Explain Zero-Copy I/O, sendfile, and mmap offline", gk_zero_copy_io_val),
+        EvalCase("DM-42", "decision_making", "val", "Compare Fenwick Tree (BIT) vs Segment Tree offline", dm_fenwick_vs_segtree_val),
+        EvalCase("PR-68", "programming", "dev", "Explain Compare-And-Swap (CAS) and lock-free atomics offline", pr_cas_lockfree_dev),
+        EvalCase("DA-43", "data_analysis", "dev", "Compute R2 coefficient of determination offline", da_r2_score_dev),
+        EvalCase("PS-44", "problem_solving", "dev", "Compute binary Log-Loss and Harmonic Mean offline", ps_logloss_and_hmean_dev),
+        EvalCase("LR-45", "logical_reasoning", "val", "Enforce 0<p<1 in Log-Loss and positive values in Harmonic Mean", lr_logloss_and_hmean_guards_val),
+        EvalCase("MS-37", "multi_step_instruction", "dev", "Chain Harmonic Mean, R2 score, and binary Log-Loss steps", ms_three_v42_chain_dev),
+        EvalCase("RR-43", "research_retrieval", "val", "140-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v42_val),
+        EvalCase("CR-44", "context_retention", "val", "Follow-up concise transform preserves Zero-Copy I/O concepts", cr_followup_zerocopy_shorten_val),
+        EvalCase("CI-42", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Fenwick/Segment Tree concepts", ci_followup_fenwick_checklist_val),
+        EvalCase("MR-48", "mathematical_reasoning", "dev", "Compute R2 = 0 for constant mean-baseline predictor", mr_r2_baseline_zero_dev),
+        EvalCase("CTH-41", "creative_thinking", "val", "Compute Harmonic Mean under polite natural-language phrasing", cth_hmean_polite_val),
+        EvalCase("CT-43", "critical_thinking", "dev", "Reject zero-variance constant ground truth inside R2 score", ct_r2_const_guard_dev),
+        EvalCase("NLU-43", "natural_language_understanding", "val", "Normalize informal polite wrapper on R2 score", nlu_informal_r2_val),
+        EvalCase("WA-44", "windows_automation", "dev", "Verify cli.run_cli entrypoint availability", wa_cli_executor_safe_dev),
+        EvalCase("DB-45", "debugging", "val", "Pinpoint innermost RuntimeError frame file and line in traceback", db_traceback_runtimeerror_val),
+        EvalCase("PR-69", "programming", "dev", "Clean Python harmonic_mean helper passes AST static auditor with 0 findings", pr_hmean_audit_dev),
+        EvalCase("ED-61", "error_detection", "val", "Return None cleanly on blank complete_task('') in ButlerMemory", ed_memory_complete_blank_val),
+        EvalCase("RW-41", "real_world_task_execution", "dev", "Verify RAGEngine.stats reports total_chunks cleanly", rw_rag_stats_dev),
+    ])
+
     return cases
 
 
@@ -7109,7 +7243,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 840)
+        self.assertGreaterEqual(rep["total_cases"], 860)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

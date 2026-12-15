@@ -1351,6 +1351,32 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        r2_m = re.search(
+            r"\br2\s+score\b.*?\bactual\s*\[([^\]]*)\].*?\bpred\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if r2_m:
+            yt = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", r2_m.group(1))]
+            yp = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", r2_m.group(2))]
+            return {"action": "r2_score", "y_true": yt, "y_pred": yp}
+
+        ll_m = re.search(
+            r"\blog\s+loss\b.*?\btrue\s*\[([^\]]*)\].*?\bpred\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if ll_m:
+            yt = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", ll_m.group(1))]
+            yp = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", ll_m.group(2))]
+            return {"action": "log_loss", "y_true": yt, "y_pred": yp}
+
+        hm_m = re.search(
+            r"\bharmonic\s+mean\b.*?\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if hm_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", hm_m.group(1))]
+            return {"action": "harm_mean_v42", "vals": vals}
+
         f1_m = re.search(
             r"\bf1\s+score\b.*?\bprecision\s*=?\s*(-?\d+(?:\.\d+)?).*?\brecall\s*=?\s*(-?\d+(?:\.\d+)?)",
             cmd_low,
@@ -3506,6 +3532,19 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "r2_score":
+            return BrainResponse(
+                reply=self._eval_r2_score(list(intent.get("y_true") or []), list(intent.get("y_pred") or []))
+            )
+
+        if action == "log_loss":
+            return BrainResponse(
+                reply=self._eval_log_loss(list(intent.get("y_true") or []), list(intent.get("y_pred") or []))
+            )
+
+        if action == "harm_mean_v42":
+            return BrainResponse(reply=self._eval_harm_mean(list(intent.get("vals") or [])))
 
         if action == "f1_score":
             return BrainResponse(reply=self._eval_f1_score(float(intent.get("p", 0.0)), float(intent.get("r", 0.0))))
@@ -6094,6 +6133,42 @@ class UltronBrain:
         val = math.exp(sum(math.log(v) for v in vals) / len(vals))
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**Geometric Mean:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_r2_score(y_true: list[float], y_pred: list[float]) -> str:
+        """Compute R^2 coefficient of determination 1 - SS_res / SS_tot."""
+        if not y_true or len(y_true) != len(y_pred):
+            return f"R2 score requires non-empty equal-length vectors (`len(actual)={len(y_true)}`, `len(pred)={len(y_pred)}`)."
+        mean_y = sum(y_true) / len(y_true)
+        ss_tot = sum((a - mean_y) ** 2 for a in y_true)
+        if ss_tot == 0.0:
+            return "Zero variance constant ground truth; R2 score is undefined."
+        ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))
+        val = 1.0 - (ss_res / ss_tot)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**R² Score:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_log_loss(y_true: list[float], y_pred: list[float]) -> str:
+        """Compute binary log-loss (cross-entropy) in nats."""
+        import math
+
+        if not y_true or len(y_true) != len(y_pred):
+            return f"Log-loss requires non-empty equal-length vectors (`len(true)={len(y_true)}`, `len(pred)={len(y_pred)}`)."
+        if any(p <= 0.0 or p >= 1.0 for p in y_pred):
+            return "Log-loss requires predicted probabilities strictly between 0 and 1 (`0 < p < 1`)."
+        val = -sum(y * math.log(p) + (1.0 - y) * math.log(1.0 - p) for y, p in zip(y_true, y_pred)) / len(y_true)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Binary Log-Loss:** **`{fmt_v}`** nats"
+
+    @staticmethod
+    def _eval_harm_mean(vals: list[float]) -> str:
+        """Compute harmonic mean n / sum(1 / x_i) for positive numbers."""
+        if not vals or any(v <= 0.0 for v in vals):
+            return "Harmonic mean requires a non-empty list of strictly positive numbers (`x > 0`)."
+        val = len(vals) / sum(1.0 / v for v in vals)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Harmonic Mean:** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

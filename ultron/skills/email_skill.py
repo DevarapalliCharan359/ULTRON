@@ -41,7 +41,12 @@ def send_email(
     """Send an email over SMTP with TLS, or open a mailto: draft if unconfigured."""
     import re
 
+    if not isinstance(to_addr, str) or not to_addr.strip():
+        return {"ok": False, "message": "Recipient email address is required."}
     to_clean = to_addr.strip()
+    to_addr = to_clean
+    subject = "" if subject is None else str(subject)
+    body = "" if body is None else str(body)
     if any(ch in to_addr or ch in subject for ch in ("\r", "\n")):
         return {"ok": False, "message": "Invalid header newline characters detected; email aborted."}
     if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", to_clean):

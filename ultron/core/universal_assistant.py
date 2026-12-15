@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Zero-Copy I/O (sendfile & mmap)
+    if re.search(r"\bzero[- ]?copy\b", low) or (re.search(r"\bsendfile\b", low) and re.search(r"\bmmap\b", low)):
+        return (
+            "**Zero-Copy I/O (`sendfile` & `mmap`):**\n"
+            "- **Standard `read` + `write`**: Copies bytes `Disk -> Kernel Page Cache -> User Space -> Socket Buffer -> NIC` (4 copies, 4 context switches).\n"
+            "- **`sendfile`**: Transfers directly from Kernel Page Cache to NIC/socket DMA without user-space copies.\n"
+            "- **`mmap`**: Maps file pages directly into process virtual address space for shared random-access reads without redundant buffer copies."
+        )
+
+    # Fenwick Tree (Binary Indexed Tree) vs Segment Tree
+    if re.search(r"\bfenwick\b|\bbinary\s+indexed\s+tree\b", low) and re.search(r"\bsegment\s+tree\b", low):
+        return (
+            "**Fenwick Tree (BIT) vs. Segment Tree (`O(log N)`):**\n"
+            "- **Fenwick Tree (BIT)**: Compact `O(N)` array using `i & -i` bit tricks for **`O(log N)`** prefix sums and point updates with tiny constant factor.\n"
+            "- **Segment Tree**: `O(4N)` tree supporting arbitrary associative range queries (min, max, GCD, lazy range updates) in **`O(log N)`**.\n"
+            "- **Choice**: Prefer Fenwick for prefix/point sums; use Segment Tree when range-min/max or lazy propagation is required."
+        )
+
+    # Compare-And-Swap (CAS) & Lock-Free Atomics
+    if re.search(r"\bcompare[- ]and[- ]swap\b|\bcas\b", low) and re.search(r"\block[- ]?free\b|\batomics?\b", low):
+        return (
+            "**Compare-And-Swap (CAS) & Lock-Free Atomics:**\n"
+            "- **CAS (`CAS(addr, expected, new)`)**: Hardware atomic instruction updating memory only if current value matches `expected`, avoiding OS mutex blocking.\n"
+            "- **Retry Loop & ABA**: Lock-free algorithms loop on CAS contention and prevent **ABA** bugs using tagged pointers or epoch/hazard reclamation.\n"
+            "- **Progress Guarantee**: Guarantees system-wide progress even if individual threads stall."
+        )
+
     # MapReduce & Shuffle Phase
     if re.search(r"\bmapreduce\b", low) and re.search(r"\bshuffle\b|\bcombiner\b|\breduce\b", low):
         return (

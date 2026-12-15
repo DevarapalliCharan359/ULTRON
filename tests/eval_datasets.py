@@ -83,6 +83,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-68", "question": "tanh 0", "answer": "#### 0"},
     {"id": "GSM-69", "question": "f1 score precision 0.8 recall 0.8", "answer": "#### 0.8"},
     {"id": "GSM-70", "question": "mape actual [100, 200] pred [90, 220]", "answer": "#### 10"},
+    {"id": "GSM-71", "question": "harmonic mean [2, 6]", "answer": "#### 3"},
+    {"id": "GSM-72", "question": "r2 score actual [1, 2, 3] pred [1, 2, 3]", "answer": "#### 1"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -475,6 +477,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def mape(y_true: list[float], y_pred: list[float]) -> float:\n    return 100.0 * sum(abs((a - b) / a) for a, b in zip(y_true, y_pred)) / len(y_true)\n",
         "expect_clean": True,
         "tests": ["assert abs(mape([100.0, 200.0], [90.0, 220.0]) - 10.0) < 1e-9", "assert mape([50.0], [50.0]) == 0.0"],
+    },
+    {
+        "id": "HE-67",
+        "code": "def harmonic_mean(vals: list[float]) -> float:\n    return len(vals) / sum(1.0 / v for v in vals)\n",
+        "expect_clean": True,
+        "tests": ["assert harmonic_mean([2.0, 6.0]) == 3.0", "assert harmonic_mean([4.0, 4.0]) == 4.0"],
+    },
+    {
+        "id": "HE-68",
+        "code": "def r2_score(y_true: list[float], y_pred: list[float]) -> float:\n    mean_y = sum(y_true) / len(y_true)\n    ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))\n    ss_tot = sum((a - mean_y) ** 2 for a in y_true)\n    return 1.0 - (ss_res / ss_tot) if ss_tot else 0.0\n",
+        "expect_clean": True,
+        "tests": ["assert r2_score([1.0, 2.0, 3.0], [1.0, 2.0, 3.0]) == 1.0", "assert r2_score([1.0, 2.0, 3.0], [2.0, 2.0, 2.0]) == 0.0"],
     },
 ]
 

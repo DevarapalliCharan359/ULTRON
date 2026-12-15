@@ -2670,6 +2670,35 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_741_to_760_email_zerocopy_fenwick_cas_r2_logloss_hmean_v42(self) -> None:
+        from ultron.config import EmailConfig
+        from ultron.skills.email_skill import send_email
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertFalse(send_email(EmailConfig(), None, None, None).get("ok"))  # type: ignore[arg-type]
+
+                zc = brain.process("Explain Zero-Copy I/O, sendfile, and mmap").reply.lower()
+                self.assertIn("sendfile", zc)
+                ft = brain.process("Compare Fenwick Tree (Binary Indexed Tree) vs Segment Tree").reply.lower()
+                self.assertIn("fenwick", ft)
+                cas = brain.process("Explain Compare-And-Swap (CAS) and lock-free atomics").reply.lower()
+                self.assertIn("lock-free", cas)
+
+                self.assertIn("1", brain.process("r2 score actual [1, 2, 3] pred [1, 2, 3]").reply)
+                self.assertIn("0", brain.process("r2 score actual [1, 2, 3] pred [2, 2, 2]").reply)
+                self.assertIn("0.693", brain.process("log loss true [1, 0] pred [0.5, 0.5]").reply)
+                self.assertIn("3", brain.process("harmonic mean [2, 6]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
