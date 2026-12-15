@@ -91,3 +91,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 581–600 (**600 / 1,000 Milestone** — V34, 700 Cases)
 - Guarded `None`/empty `set_clipboard()` and `None` `find_local_files()` (`win11_settings.py`); added Bloom Filters & HyperLogLog, Rate Limiting (`Token Bucket`/`Leaky Bucket`/`Sliding Window`), and Real-Time Streaming (`WebSockets`/`SSE`/`gRPC`) guides (`universal_assistant.py`) plus Categorical Cross-Entropy, L1/Manhattan Norm, and Vector Angle (`degrees`) calculators (`brain.py`); expanded `eval_datasets.py` (`108 / 108`) and reached **700 / 700 V34 Pass** (`375,537.5 ms`, **242.1 MB RSS**) + **60 / 60 OK (`76.494s`)**.
+
+### Iterations 601–620 (V35 — 720 Cases)
+- Guarded `None` inputs in `ButlerMemory.add_task()` and `add_note()` (`memory.py`); added Database Sharding & Partitioning, Backpressure & Dead-Letter Queues (DLQ), and Graph DAG & Topological Sort (`Kahn's Algorithm`) guides (`universal_assistant.py`) plus Matrix Trace, Harmonic Number `H_n`, and L2 Euclidean Norm calculators (`brain.py`); expanded `eval_datasets.py` (`112 / 112`) and verified **720 / 720 V35 Pass** (`428,637.5 ms`, **221.8 MB RSS**) + **61 / 61 OK (`80.954s`)**.

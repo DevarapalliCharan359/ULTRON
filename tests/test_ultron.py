@@ -2471,6 +2471,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_601_to_620_memory_sharding_dlq_dag_trace_harmonic_l2_v35(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertEqual(brain.butler.memory.add_task(None), {})  # type: ignore[arg-type]
+                self.assertEqual(brain.butler.memory.add_note(None), {})  # type: ignore[arg-type]
+
+                sh = brain.process("Explain database sharding and range vs hash partitioning").reply.lower()
+                self.assertIn("sharding", sh)
+                dlq = brain.process("Explain backpressure and Dead-Letter Queues (DLQ) in distributed pipelines").reply.lower()
+                self.assertIn("backpressure", dlq)
+                dag = brain.process("Explain DAG topological sort and Kahn's algorithm").reply.lower()
+                self.assertIn("kahn", dag)
+
+                self.assertIn("15", brain.process("matrix trace [[1, 2, 3], [4, 5, 6], [7, 8, 9]]").reply)
+                self.assertIn("square", brain.process("matrix trace [[1, 2], [3]]").reply.lower())
+                self.assertIn("25/12", brain.process("harmonic number 4").reply)
+                self.assertIn("n >= 1", brain.process("harmonic number 0").reply.lower())
+                self.assertIn("5", brain.process("l2 norm [3, 4]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

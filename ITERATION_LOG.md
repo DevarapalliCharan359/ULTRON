@@ -707,6 +707,20 @@
 - **Verification (`task-3622`)**: `compileall` clean; `eval_datasets.py`: **108 / 108** (`56/56` GSM8K, `52/52` HumanEval); `eval_intelligence.py`: **700 / 700 (100.0%)** Dev `338/338` + Val `362/362` (`375,537.5 ms`, **RSS `242.1 MB`**); `unittest`: **60 / 60 OK (`76.494s`)**.
 - **Outcome**: **COMPLETE (600 / 1,000 Milestone Reached)**.
 
-## Next Planned Iterations (601+)
-- **Iterations 601–620 (V35 — 720 Cases; Memory/Subconscious/TaskRunner Audit & MapReduce/Sharding/Backpressure/Harmonic-Std/Matrix-Trace/R2)**: Audit `memory.py`, `subconscious.py`, and `task_runner.py` edge cases; expand Universal Assistant Sharding & Partitioning (Range vs Hash vs Directory), Backpressure & Dead-Letter Queues, and Graph DAG/Topological Sort guides plus 2x2/3x3 Matrix Trace, Harmonic Number `H_n`, and Euclidean Norm `L2` calculators; expand `eval_datasets.py` (`108 -> 112`) and `eval_intelligence.py` (`700 -> 720`).
+## Iterations 601–602 — Memory None-Input Audit & V35 Pre-Fix Baseline
+- **Objective**: Audit `memory.py` `add_task(None)` / `add_note(None)` handling, expand Universal Assistant sharding/DLQ/DAG & linear-algebra/harmonic tools (`108 -> 112` Datasets, `700 -> 720` Benchmark), and capture Pre-Fix V35 Baseline.
+- **Pre-Fix Baseline (`task-3647`)**: `110 / 112` Datasets (`56/58` GSM8K, `54/54` HumanEval); `679 / 720 (94.3%)` Benchmark (`339/348` Dev, `340/372` Val, `390,825.5 ms`, RSS `186.5 MB`).
+
+## Iterations 603–620 — Memory Guards, Sharding/DLQ/DAG Guides & Trace/Harmonic/L2 Solvers (720 / 720 Verified)
+- **Objective**: Guard `None` inputs in `ButlerMemory.add_task()`/`add_note()`, deepen Universal Assistant distributed pipelines & graph/matrix math, and verify `720 / 720` + `61 / 61 OK`.
+- **Changes**:
+  - `ultron/core/memory.py`: Guarded `None` / non-`str` inputs cleanly in `add_task()` and `add_note()`.
+  - `ultron/core/universal_assistant.py`: Added Database Sharding & Partitioning, Backpressure & Dead-Letter Queues (DLQ), and Graph DAG & Topological Sort (`Kahn's Algorithm`) guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_matrix_trace()`, `_eval_harmonic_number()`, and `_eval_l2_norm()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`112 / 112`), benchmark (`720 / 720`), added `test_mission_iterations_601_to_620_memory_sharding_dlq_dag_trace_harmonic_l2_v35`, and verified **720 / 720 OK** (`task-3666`).
+- **Verification (`task-3666`)**: `compileall` clean; `eval_datasets.py`: **112 / 112** (`58/58` GSM8K, `54/54` HumanEval); `eval_intelligence.py`: **720 / 720 (100.0%)** Dev `348/348` + Val `372/372` (`428,637.5 ms`, **RSS `221.8 MB`**); `unittest`: **61 / 61 OK (`80.954s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (621+)
+- **Iterations 621–640 (V36 — 740 Cases; Config/Transformers/LLM Audit & Service Mesh/Idempotency/Dynamic Programming/Cosine-Distance/Frobenius/Catalan)**: Audit `config.py`, `transformers_engine.py`, and `llm_providers.py` edge cases; expand Universal Assistant Service Mesh (`Sidecar`/`mTLS`/`Envoy`), Idempotency Keys & Outbox Pattern, and Dynamic Programming (`0/1 Knapsack` vs `LIS`) guides plus Frobenius Matrix Norm, Catalan Numbers `C_n`, and Binomial Coefficient / Pascal Row calculators; expand `eval_datasets.py` (`112 -> 116`) and `eval_intelligence.py` (`720 -> 740`).
 

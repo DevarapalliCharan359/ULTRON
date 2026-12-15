@@ -241,6 +241,35 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Database Sharding & Partitioning Strategies
+    if re.search(r"\bsharding\b", low) or (
+        re.search(r"\bpartitioning\b", low) and re.search(r"\b(?:range|hash|database)\b", low)
+    ):
+        return (
+            "**Database Sharding & Partitioning Strategies:**\n"
+            "- **Range Partitioning**: Splits ordered key ranges across shards; fast range scans, vulnerable to sequential write hotspots.\n"
+            "- **Hash Partitioning**: Distributes keys uniformly via `hash(key) % N` or consistent hashing; balances load, scatters range queries.\n"
+            "- **Directory / Lookup Shard**: Maps tenant/entity keys explicitly via a routing metadata service for flexible rebalancing."
+        )
+
+    # Backpressure & Dead-Letter Queues (DLQ)
+    if re.search(r"\bbackpressure\b", low) or re.search(r"\bdead[- ]?letter\s+queues?\b|\bdlq\b", low):
+        return (
+            "**Backpressure & Dead-Letter Queues (DLQ):**\n"
+            "- **Backpressure**: Signals upstream producers to slow down or shed load via bounded queues, pull credits, or HTTP `429` when consumers saturate.\n"
+            "- **Dead-Letter Queue (DLQ)**: Isolates poison-pill messages that fail after max retries with jitter so healthy pipeline throughput continues.\n"
+            "- **Operations**: Alert on DLQ depth, inspect failure metadata, and replay fixed payloads idempotently."
+        )
+
+    # Graph DAG & Topological Sort (Kahn's Algorithm)
+    if re.search(r"\btopological\s+sort\b", low) or (re.search(r"\bdag\b", low) and re.search(r"\bkahn\b|\bcycle\b|\bsort\b", low)):
+        return (
+            "**DAG Topological Sort & Kahn's Algorithm:**\n"
+            "- **DAG (Directed Acyclic Graph)**: Models dependencies (builds, task pipelines, packages) with zero directed cycles.\n"
+            "- **Kahn's Algorithm (`O(V + E)`)**: Enqueue all zero-indegree nodes, pop one at a time to output order, and decrement neighbor indegrees.\n"
+            "- **Cycle Detection**: If fewer than `V` nodes are emitted when the queue empties, the graph contains a cycle and cannot be topologically ordered."
+        )
+
     # Probabilistic Data Structures: Bloom Filters & HyperLogLog
     if re.search(r"\bbloom\s+filters?\b", low) or re.search(r"\bhyperloglog\b", low):
         return (

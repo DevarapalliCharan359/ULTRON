@@ -1351,6 +1351,31 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        tr_m = re.search(
+            r"\b(?:matrix\s+)?trace\b.*?\s*(\[\s*\[[^\]]*\](?:\s*,\s*\[[^\]]*\])*\s*\])",
+            cmd_low,
+        )
+        if tr_m:
+            raw_rows = re.findall(r"\[([^\]]*)\]", tr_m.group(1))
+            rows = [[float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", r)] for r in raw_rows]
+            return {"action": "matrix_trace", "rows": rows}
+
+        harm_m = re.search(
+            r"\bharmonic\s+number\b.*?\s*(-?\d+)\b",
+            cmd_low,
+        )
+        if harm_m:
+            return {"action": "harmonic_num", "n": int(harm_m.group(1))}
+
+        l2_m = re.search(
+            r"\bl2\s+norm\b.*?\s*\[([^\]]+)\]",
+            cmd_low,
+        )
+        if l2_m:
+            vec = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", l2_m.group(1))]
+            if vec:
+                return {"action": "l2_norm", "vec": vec}
+
         xent_m = re.search(
             r"\bcross\s+entropy\b.*?\btrue\s*\[([^\]]+)\].*?\bpred\s*\[([^\]]+)\]",
             cmd_low,
@@ -3333,6 +3358,15 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "matrix_trace":
+            return BrainResponse(reply=self._eval_matrix_trace(list(intent.get("rows") or [])))
+
+        if action == "harmonic_num":
+            return BrainResponse(reply=self._eval_harmonic_number(int(intent.get("n", 0))))
+
+        if action == "l2_norm":
+            return BrainResponse(reply=self._eval_l2_norm(list(intent.get("vec") or [])))
 
         if action == "cross_entropy":
             return BrainResponse(
@@ -5624,6 +5658,37 @@ class UltronBrain:
         deg = math.degrees(math.acos(cos_t))
         fmt_d = str(int(round(deg))) if abs(deg - round(deg)) < 1e-6 else str(round(deg, 6))
         return f"**Vector Angle:** **`{fmt_d}°`**"
+
+    @staticmethod
+    def _eval_matrix_trace(rows: list[list[float]]) -> str:
+        """Compute trace (sum of main diagonal) of a non-empty square matrix."""
+        if not rows or any(not r or len(r) != len(rows) for r in rows):
+            return "Matrix trace requires a non-empty square matrix (equal row and column counts)."
+        tr = sum(rows[i][i] for i in range(len(rows)))
+        fmt_t = str(int(round(tr))) if abs(tr - round(tr)) < 1e-6 else str(round(tr, 6))
+        return f"**Matrix Trace (`tr(A)`):** **`{fmt_t}`**"
+
+    @staticmethod
+    def _eval_harmonic_number(n: int) -> str:
+        """Compute exact rational and decimal n-th harmonic number H_n = sum_{k=1}^n 1/k."""
+        from fractions import Fraction
+
+        if n < 1 or n > 1000:
+            return "Harmonic number requires an integer `n >= 1` (up to `1000`)."
+        frac = sum((Fraction(1, k) for k in range(1, n + 1)), Fraction(0))
+        dec = round(float(frac), 6)
+        return f"**Harmonic Number (`H_{n}`):** **`{frac.numerator}/{frac.denominator}`** (`{dec}`)"
+
+    @staticmethod
+    def _eval_l2_norm(vec: list[float]) -> str:
+        """Compute L2 (Euclidean) vector norm sqrt(sum(x_i^2))."""
+        import math
+
+        if not vec:
+            return "L2 norm requires a non-empty numeric vector."
+        val = math.sqrt(sum(x * x for x in vec))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**L2 (Euclidean) Norm:** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

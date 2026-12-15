@@ -183,7 +183,7 @@ class ButlerMemory:
     def add_task(
         self, title: str, project_name: str = "", priority: str = "normal"
     ) -> dict[str, Any]:
-        clean_title = title.strip()
+        clean_title = ("" if title is None else str(title)).strip()
         if not clean_title:
             return {}
         clean_proj = project_name.strip()
@@ -252,7 +252,7 @@ class ButlerMemory:
     ) -> dict[str, Any]:
         import re
 
-        clean_content = content.strip()
+        clean_content = ("" if content is None else str(content)).strip()
         if not clean_content:
             return {}
         clean_proj = project_name.strip()
