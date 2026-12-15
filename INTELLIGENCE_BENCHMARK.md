@@ -62,3 +62,7 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
   - `PL-2` (`planning` val): `"check network status"` in deterministic planner mapped to `web_surf_qa` instead of `network_status`.
   - `PS-1` (`problem_solving` dev): `"What is (25 * 4) + 15% of 200?"` fell to web surf.
   - `ER-2` (`error_recovery` val): Missing episodic error-to-solution API in `ButlerMemory`.
+
+### V22 Expansion (Iterations 341–360 — 460 Cases)
+- **Pre-Fix V22 Baseline (`task-2792`)**: `429 / 460 (93.3%)` (`216/225` Dev `96.0%`, `213/235` Val `90.6%`, `287,591.6 ms`, RSS `611.0 MB`, `58/60` Datasets).
+- **Post-Fix V22 Verified (`task-2831`)**: **460 / 460 (100.0%)** (`225/225` Dev `100.0%`, `235/235` Val `100.0%`, `277,252.6 ms`, RSS `495.6 MB`, `60/60` Datasets).

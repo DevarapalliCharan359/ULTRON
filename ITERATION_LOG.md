@@ -514,6 +514,21 @@
 - **Verification**: `compileall` clean; `eval_datasets.py`: **56 / 56** (`30/30` GSM8K, `26/26` HumanEval); `eval_intelligence.py`: **440 / 440 (100.0%)** Dev `215/215` + Val `225/225` (`211,076.8 ms`, RSS `602.8 MB`); `unittest`: **48 / 48 OK (`task-2700`, spanned host sleep)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (341+)
-- **Iterations 341–360 (V22 — 460 Cases)**: Audit remaining paths in `brain.py` (`2836–3569` remaining Win11/web/chaining handlers, `1245–1595` intent patterns) and `ui/app.py` (`701–1179` Inspector tabs, Welcome cards, Tray menu, Settings actions); add YAML-to-JSON / INI-style key-value parser, HTTP cache `ETag`/`Cache-Control` decision guide, continuous uniform/exponential expected value & variance, quadratic roots / Vieta sum-product check, and Python `PermissionError`/Windows `Access is denied` / `OSError` errno table; expand `eval_datasets.py` (`56 -> 60`) and `eval_intelligence.py` (`440 -> 460` V22 cases).
+## Iterations 341–342 — V22 Audit, Dataset Expansion & Pre-Fix Baseline
+- **Objective**: Audit remaining unaudited sections of `ui/app.py`, `brain.py`, `web_agent.py`, and `task_runner.py`, expand `eval_datasets.py` (`56 -> 60`) and `eval_intelligence.py` (`440 -> 460`), and capture Pre-Fix V22 Baseline.
+- **Pre-Fix Baseline (`task-2792`)**: `58 / 60` Datasets (`30/32` GSM8K, `28/28` HumanEval); `429 / 460 (93.3%)` Benchmark (`216/225` Dev, `213/235` Val, `287,591.6 ms`, RSS `611.0 MB`).
+
+## Iterations 343–360 — Settings/Link/Parser/Bounds Guards, INI/HTTP-Cache/Uniform/Exponential/Quadratic Tools & V22 Verification
+- **Objective**: Resolve every surfaced V22 bug cleanly and verify the 460-case benchmark and 48-test unit suite.
+- **Changes**:
+  - `ultron/ui/app.py`: Added `SettingsDialog.validate_mcp_json()` + `accept()` modal warning (preventing silent config loss on malformed/non-dict JSON), guarded `None` `currentData()` on mic/speaker combos (`-1` fallback), and guarded `_on_link_clicked()` against empty/non-HTTP(S) URLs with status feedback.
+  - `ultron/skills/web_agent.py`: Added `_is_safe_search_result_url()` filtering loopback, private, link-local, reserved, and `.local`/`localhost` URLs plus empty titles from `_parse_duckduckgo_lite_results()` and `_parse_bing_results()`.
+  - `ultron/core/task_runner.py`: Clamped `run_goal(max_steps)` to `1..20`.
+  - `ultron/core/brain.py`: Clamped `set_volume`/`set_brightness` `0..100%`, rejected empty `add_schedule` prompts, handled `shlex.split` `ValueError`/empty specs in `add_mcp_server`, rejected invalid/non-dict JSON in `call_mcp_tool`, guarded empty `focus_window`/`find_files` queries, added `ENOSPC`/`EADDRINUSE`/`WinError 10048`/`Access is denied` offline diagnostics, and added `_parse_ini_to_json()`, `_explain_http_cache()`, `_uniform_moments()`, `_exponential_moments()`, and `_solve_quadratic_roots()` (placed ahead of `solve_equation`).
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`, `README.md`: Expanded datasets (`60 / 60`), added `test_mission_iterations_341_to_360_ui_settings_web_ini_cache_quad_v22`, verified **460 / 460 V22**, and synced `README.md` + tracking docs.
+- **Verification (`task-2831`)**: `compileall` clean; `eval_datasets.py`: **60 / 60** (`32/32` GSM8K, `28/28` HumanEval); `eval_intelligence.py`: **460 / 460 (100.0%)** Dev `225/225` + Val `235/235` (`277,252.6 ms`, RSS `495.6 MB`); `unittest`: **48 / 48 OK (`73.310s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (361+)
+- **Iterations 361–380 (V23 — 480 Cases)**: Audit `ultron/core/subconscious.py`, `ultron/skills/mcp_client.py`, `ultron/skills/edge_browser.py`, and `ultron/skills/audio_devices.py` for edge-case/error-handling gaps; add JSON-to-YAML / TOML-style config helper, TCP/TLS handshake & DNS resolution explainer, geometric/hypergeometric distribution moments, and linear/logarithmic regression slope/intercept calculator; expand `eval_datasets.py` (`60 -> 64`) and `eval_intelligence.py` (`460 -> 480` V23 cases).
 
