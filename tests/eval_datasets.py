@@ -73,6 +73,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-58", "question": "l2 norm [3, 4]", "answer": "#### 5"},
     {"id": "GSM-59", "question": "catalan number 5", "answer": "#### 42"},
     {"id": "GSM-60", "question": "frobenius norm [[3, 0], [0, 4]]", "answer": "#### 5"},
+    {"id": "GSM-61", "question": "chebyshev norm [3, -12, 7]", "answer": "#### 12"},
+    {"id": "GSM-62", "question": "fibonacci sum 5", "answer": "#### 12"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -405,6 +407,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def pascal_row(n: int) -> list[int]:\n    import math\n    return [math.comb(n, k) for k in range(n + 1)]\n",
         "expect_clean": True,
         "tests": ["assert pascal_row(0) == [1]", "assert pascal_row(4) == [1, 4, 6, 4, 1]"],
+    },
+    {
+        "id": "HE-57",
+        "code": "def chebyshev_norm(vec: list[float]) -> float:\n    return float(max((abs(x) for x in vec), default=0.0))\n",
+        "expect_clean": True,
+        "tests": ["assert chebyshev_norm([3, -12, 7]) == 12.0", "assert chebyshev_norm([]) == 0.0"],
+    },
+    {
+        "id": "HE-58",
+        "code": "def fib_sum(n: int) -> int:\n    a, b, total = 0, 1, 0\n    for _ in range(n + 1):\n        total += a\n        a, b = b, a + b\n    return total\n",
+        "expect_clean": True,
+        "tests": ["assert fib_sum(0) == 0", "assert fib_sum(5) == 12"],
     },
 ]
 

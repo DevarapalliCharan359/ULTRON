@@ -371,6 +371,7 @@ class TestEmailAndBrainRouting(unittest.TestCase):
             '{"videoRenderer":{"videoId":"ZQ9IYtfsbVk"}}'
         )
         mock_get.return_value.ok = True
+        mock_get.return_value.status_code = 200
         mock_get.return_value.text = fake_html
         res = web_agent.resolve_youtube_url("mrwhoosetheboss", WebConfig(), prefer_channel=False)
         self.assertTrue(res["ok"])
@@ -2526,6 +2527,35 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                 self.assertIn("42", brain.process("catalan number 5").reply)
                 self.assertIn("[1, 4, 6, 4, 1]", brain.process("pascal row 4").reply)
                 self.assertIn("non-negative", brain.process("catalan number -1").reply.lower())
+            finally:
+                brain.butler.close()
+
+    def test_mission_iterations_641_to_660_launcher_otel_migrations_trie_kl_chebyshev_fibsum_v37(self) -> None:
+        from ultron.skills.launcher import resolve_target
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertEqual(resolve_target(None), ("unknown", ""))  # type: ignore[arg-type]
+
+                otel = brain.process("Explain Observability logs, metrics, distributed traces, and OpenTelemetry").reply.lower()
+                self.assertIn("opentelemetry", otel)
+                mig = brain.process("Explain Zero-Downtime Database Schema Migrations and Expand-and-Contract").reply.lower()
+                self.assertIn("expand", mig)
+                trie = brain.process("Compare Trie prefix tree vs Hash Table for autocomplete").reply.lower()
+                self.assertIn("trie", trie)
+
+                self.assertIn("0", brain.process("kl divergence p [0.5, 0.5] q [0.5, 0.5]").reply)
+                self.assertIn("0.693", brain.process("kl divergence p [1, 0] q [0.5, 0.5]").reply)
+                self.assertIn("positive", brain.process("kl divergence p [0.5, 0.5] q [0, 1]").reply.lower())
+                self.assertIn("12", brain.process("chebyshev norm [3, -12, 7]").reply)
+                self.assertIn("12", brain.process("fibonacci sum 5").reply)
             finally:
                 brain.butler.close()
 

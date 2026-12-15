@@ -241,6 +241,35 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Observability: Logs, Metrics, Distributed Traces & OpenTelemetry
+    if re.search(r"\bobservability\b", low) or re.search(r"\bopentelemetry\b", low) or (
+        re.search(r"\blogs\b", low) and re.search(r"\bmetrics\b", low) and re.search(r"\btraces?\b", low)
+    ):
+        return (
+            "**Observability Pillars (Logs, Metrics, Traces & OpenTelemetry):**\n"
+            "- **Logs**: Structured JSON event records with correlation/trace IDs for root-cause debugging.\n"
+            "- **Metrics**: Low-overhead time-series counters, gauges, and latency histograms (RED/USE) for alerting and SLOs.\n"
+            "- **Distributed Traces & OpenTelemetry**: End-to-end request spans across microservices using vendor-neutral **OpenTelemetry (OTel)** context propagation."
+        )
+
+    # Zero-Downtime Database Schema Migrations (Expand-and-Contract)
+    if re.search(r"\bexpand[- ]and[- ]contract\b", low) or re.search(r"\bzero[- ]downtime\b.*\bmigration", low):
+        return (
+            "**Zero-Downtime Schema Migrations (Expand-and-Contract):**\n"
+            "- **1. Expand**: Add new nullable columns/tables alongside old ones via online DDL without locking live reads/writes.\n"
+            "- **2. Dual-Write & Backfill**: Update application code to dual-write both schemas and backfill historical rows in throttled batches.\n"
+            "- **3. Contract**: Switch reads exclusively to the new schema, verify telemetry, and drop legacy columns/triggers cleanly."
+        )
+
+    # Trie (Prefix Tree) vs Hash Table
+    if re.search(r"\btrie\b", low) and re.search(r"\bhash\s+table\b|\bautocomplete\b|\bprefix\b", low):
+        return (
+            "**Trie (Prefix Tree) vs. Hash Table:**\n"
+            "- **Trie**: Stores strings character-by-character along shared prefix edges for **`O(L)`** lookup and instant prefix autocomplete.\n"
+            "- **Hash Table**: Provides **`O(1)`** average exact-key lookup with lower pointer overhead, but cannot enumerate prefixes without scanning.\n"
+            "- **Tradeoff**: Use Tries (or compressed Radix/HAT-Tries) for autocomplete/routing tables; use Hash Tables for exact-match caches."
+        )
+
     # Service Mesh, Sidecar Proxies & mTLS
     if re.search(r"\bservice\s+mesh\b", low) or (re.search(r"\bsidecar\b", low) and re.search(r"\bmtls\b|\benvoy\b|\bproxy\b", low)):
         return (

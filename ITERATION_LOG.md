@@ -735,6 +735,20 @@
 - **Verification (`task-3712` / `task-3717`)**: `compileall` clean; `eval_datasets.py`: **116 / 116** (`60/60` GSM8K, `56/56` HumanEval); `eval_intelligence.py`: **740 / 740 (100.0%)** Dev `358/358` + Val `382/382` (`420,102.9 ms`, **RSS `166.9 MB`**); `unittest`: **62 / 62 OK (`69.428s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (641+)
-- **Iterations 641–660 (V37 — 760 Cases; Web/Email/Launcher Audit & Observability/Zero-Downtime/Tries/KL-Div/Chebyshev-Dist/Fibonacci-Sum)**: Audit `email_skill.py` and `launcher.py` edge cases; expand Universal Assistant Observability (`Logs`, `Metrics`, `Traces` + OpenTelemetry), Zero-Downtime Schema Migrations (Expand-and-Contract), and Trie / Prefix Tree vs Hash Table guides plus KL Divergence, Chebyshev `L_inf` Norm, and Fibonacci Prefix Sum calculators; expand `eval_datasets.py` (`116 -> 120`) and `eval_intelligence.py` (`740 -> 760`).
+## Iterations 641–642 — Launcher None-Target Audit & V37 Pre-Fix Baseline
+- **Objective**: Audit `launcher.py` `resolve_target(None)` handling, expand Universal Assistant observability/migrations/tries & KL-divergence/Chebyshev/Fibonacci-sum tools (`116 -> 120` Datasets, `740 -> 760` Benchmark), and capture Pre-Fix V37 Baseline.
+- **Pre-Fix Baseline (`task-3742`)**: `118 / 120` Datasets (`60/62` GSM8K, `58/58` HumanEval); `719 / 760 (94.6%)` Benchmark (`360/368` Dev, `359/392` Val, `418,511.0 ms`, RSS `614.2 MB`).
+
+## Iterations 643–660 — Launcher Guard, Observability/Migrations/Trie Guides & KL/Chebyshev/FibSum Solvers (760 / 760 Verified)
+- **Objective**: Guard `None` inputs in `launcher.resolve_target()`, stabilize `test_youtube_channel_fuzzy_match_without_channel_word` HTTP mock, deepen Universal Assistant SRE/data-structures/info-theory breadth, and verify `760 / 760` + `63 / 63 OK`.
+- **Changes**:
+  - `ultron/skills/launcher.py`: Guarded `None` / non-`str` inputs cleanly in `resolve_target()`.
+  - `ultron/core/universal_assistant.py`: Added Observability Pillars (`Logs`/`Metrics`/`Traces`/`OpenTelemetry`), Zero-Downtime Schema Migrations (`Expand-and-Contract`), and Trie vs Hash Table guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_kl_divergence()`, `_eval_chebyshev_norm()`, and `_eval_fib_sum()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`120 / 120`), benchmark (`760 / 760`), set `mock_get.return_value.status_code = 200` on `test_youtube_channel_fuzzy_match_without_channel_word`, added `test_mission_iterations_641_to_660_launcher_otel_migrations_trie_kl_chebyshev_fibsum_v37`, and verified **760 / 760** (`task-3763`) + **63 / 63 OK (`88.298s`, `task-3776`)**.
+- **Verification (`task-3763` / `task-3776`)**: `compileall` clean; `eval_datasets.py`: **120 / 120** (`62/62` GSM8K, `58/58` HumanEval); `eval_intelligence.py`: **760 / 760 (100.0%)** Dev `368/368` + Val `392/392` (`421,643.7 ms`, RSS `618.9 MB`); `unittest`: **63 / 63 OK (`88.298s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (661+)
+- **Iterations 661–680 (V38 — 780 Cases; Audio/Email/CLI Audit & GraphQL-Federation/Feature-Flags/Union-Find/Softmax/Dot-Product/LCM-List)**: Audit `audio_devices.py`, `email_skill.py`, and `cli.py` edge cases; expand Universal Assistant Feature Flags & Progressive Delivery, Union-Find (Disjoint Set Union) with Path Compression, and Micro-Frontends / BFF (Backend-for-Frontend) guides plus Softmax Probability Vector, Multi-Number LCM, and Dot Product calculators; expand `eval_datasets.py` (`120 -> 124`) and `eval_intelligence.py` (`760 -> 780`).
 

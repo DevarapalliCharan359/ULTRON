@@ -1,8 +1,8 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **640 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-107` resolved, **740 / 740 (100.0%)** across the 20-category intelligence suite, **116 / 116** on the curated GSM8K/HumanEval dataset harness, and **62 / 62 OK** in `unittest`).
+**Mission Progress:** **660 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-108` resolved, **760 / 760 (100.0%)** across the 20-category intelligence suite, **120 / 120** on the curated GSM8K/HumanEval dataset harness, and **63 / 63 OK** in `unittest`).
 
-This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–640**.
+This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–660**.
 
 ---
 
@@ -39,7 +39,7 @@ ULTRON began as a modular Windows 11 desktop assistant written in Python (`~6,50
 | **Speech & Hardware Audio** | **Edge-TTS** (`edge-tts`), **Windows `System.Speech` SSML**, **Whisper ASR** (`faster-whisper` / HF `openai/whisper-tiny.en`), **WinMM (`winmm.dll`)** & **CoreAudio COM (`ctypes`)**. |
 | **Windows 11, Edge & Web** | **PowerShell CIM/WMI & Win32 APIs** (`ctypes`), **Microsoft Edge** (Default Profile launch, Chromium SQLite History, CDP WebSocket/HTTP & Playwright DOM fallback), **requests**, **BeautifulSoup4**, **psutil**. |
 | **Data & Developer Tooling** | **pandas**, **numpy**, **matplotlib**, **openpyxl**, **pypdf**, **Python `ast` static security/bug auditor**, unified diff patching with undo rollback. |
-| **Testing & Benchmarks** | **`unittest`** (62 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 740 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 116 items). |
+| **Testing & Benchmarks** | **`unittest`** (63 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 760 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 120 items). |
 
 ---
 
@@ -144,6 +144,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Iterations 581–600 (V34 / 600-Iteration Milestone — 700 Cases; Win11 Guards & Bloom/Rate-Limiting/Streaming/Cross-Entropy/L1/Angle)**: Baseline **662 / 700 (94.6%)** (`383.9s`, `106/108` Datasets). Guarded `None`/empty `set_clipboard()` and `None` `find_local_files()` (`win11_settings.py`); added Bloom Filters & HyperLogLog, Rate Limiting (`Token Bucket`/`Leaky Bucket`/`Sliding Window`), and Real-Time Streaming (`WebSockets`/`SSE`/`gRPC`) guides (`universal_assistant.py`), plus Categorical Cross-Entropy, L1/Manhattan Norm, and Vector Angle (`degrees`) calculators (`brain.py`). Verified **700 / 700 (100.0%)** (`375.5s`, **RSS `242.1 MB`**) + **108 / 108 Datasets** + **60 / 60 OK (`76.5s`)**.
 - **Iterations 601–620 (V35 — 720 Cases; Memory Guards & Sharding/DLQ/DAG/Trace/Harmonic/L2)**: Baseline **679 / 720 (94.3%)** (`390.8s`, `110/112` Datasets). Guarded `None` inputs in `ButlerMemory.add_task()` and `add_note()` (`memory.py`); added Database Sharding & Partitioning, Backpressure & Dead-Letter Queues (DLQ), and Graph DAG & Topological Sort (`Kahn's Algorithm`) guides (`universal_assistant.py`), plus Matrix Trace, Harmonic Number `H_n`, and L2 Euclidean Norm calculators (`brain.py`). Verified **720 / 720 (100.0%)** (`428.6s`, **RSS `221.8 MB`**) + **112 / 112 Datasets** + **61 / 61 OK (`81.0s`)**.
 - **Iterations 621–640 (V36 — 740 Cases; Config Coercion & Service-Mesh/Outbox/DP/Frobenius/Catalan/Pascal)**: Baseline **700 / 740 (94.6%)** (`423.2s`, `114/116` Datasets). Coerced `Path(path)` in `config.save_config()` (`config.py`); added Service Mesh (`Sidecar`/`mTLS`), Idempotency Keys & Transactional Outbox, and Dynamic Programming (`0/1 Knapsack` vs `LIS`) guides (`universal_assistant.py`), plus Frobenius Matrix Norm, Catalan Number `C_n`, and Pascal Triangle Row calculators (`brain.py`). Verified **740 / 740 (100.0%)** (`420.1s`, **RSS `166.9 MB`**) + **116 / 116 Datasets** + **62 / 62 OK (`69.4s`)**.
+- **Iterations 641–660 (V37 — 760 Cases; Launcher Guard & Observability/Migrations/Trie/KL/Chebyshev/FibSum)**: Baseline **719 / 760 (94.6%)** (`418.5s`, `118/120` Datasets). Guarded `None` targets in `launcher.resolve_target()` (`launcher.py`); added Observability Pillars (`Logs`/`Metrics`/`Traces`/`OpenTelemetry`), Zero-Downtime Schema Migrations (`Expand-and-Contract`), and Trie vs Hash Table guides (`universal_assistant.py`), plus KL Divergence, Chebyshev `L_inf` Norm, and Fibonacci Prefix Sum calculators (`brain.py`). Verified **760 / 760 (100.0%)** (`421.6s`) + **120 / 120 Datasets** + **63 / 63 OK (`88.3s`)**.
 
 ---
 
@@ -188,6 +189,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 | **Iterations 581–600 (V34 — 600 Milestone)** | **700 / 700 (100.0%)** | 338/338 Dev, 362/362 Val | **108 / 108** | **60 / 60 OK (`76.5s`)** | **375.5s** |
 | **Iterations 601–620 (V35)** | **720 / 720 (100.0%)** | 348/348 Dev, 372/372 Val | **112 / 112** | **61 / 61 OK (`81.0s`)** | **428.6s** |
 | **Iterations 621–640 (V36)** | **740 / 740 (100.0%)** | 358/358 Dev, 382/382 Val | **116 / 116** | **62 / 62 OK (`69.4s`)** | **420.1s** |
+| **Iterations 641–660 (V37)** | **760 / 760 (100.0%)** | 368/368 Dev, 392/392 Val | **120 / 120** | **63 / 63 OK (`88.3s`)** | **421.6s** |
 
 *(Detailed logs are maintained in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`ITERATION_LOG.md`](ITERATION_LOG.md), [`BUG_TRACKER.md`](BUG_TRACKER.md), [`IMPROVEMENTS.md`](IMPROVEMENTS.md), [`INTELLIGENCE_BENCHMARK.md`](INTELLIGENCE_BENCHMARK.md), [`DATASETS.md`](DATASETS.md), and [`TEST_RESULTS.md`](TEST_RESULTS.md).)*
 

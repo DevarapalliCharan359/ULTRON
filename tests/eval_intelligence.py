@@ -6373,6 +6373,145 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-35", "real_world_task_execution", "dev", "Verify LLMRouter streaming interface availability", rw_llm_stream_dict_guard_dev),
     ])
 
+    # --- V37 Expansion (+20 harder cases for Iterations 641-660; Total: 760) ---
+    def wa_launcher_none_target_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.launcher import resolve_target
+
+        kind, val = resolve_target(None)  # type: ignore[arg-type]
+        return kind == "unknown" and val == "", f"{kind}|{val}"
+
+    def gk_observability_otel_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Observability logs, metrics, distributed traces, and OpenTelemetry")
+        low = r.reply.lower()
+        return ("logs" in low) and ("metrics" in low) and ("traces" in low) and ("opentelemetry" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_zero_downtime_migrations_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Zero-Downtime Database Schema Migrations and Expand-and-Contract")
+        low = r.reply.lower()
+        return ("expand" in low) and ("contract" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_trie_vs_hash_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Trie prefix tree vs Hash Table for autocomplete")
+        low = r.reply.lower()
+        return ("trie" in low) and ("hash table" in low) and ("prefix" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_kl_divergence_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("kl divergence p [0.5, 0.5] q [0.5, 0.5]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_chebyshev_and_fibsum_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("chebyshev norm [3, -12, 7]")
+            r2 = b.process("fibonacci sum 5")
+        return ("12" in r1.reply) and ("12" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_kl_and_fibsum_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("kl divergence p [0.5, 0.5] q [0, 1]")
+            r2 = b.process("fibonacci sum -1")
+        ok = ("positive" in r1.reply.lower() or "> 0" in r1.reply.lower()) and ("0 <= n" in r2.reply.lower() or "non-negative" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_v37_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("chebyshev norm [-4, 9, 2] and then fibonacci sum 4 and then kl divergence p [1, 0] q [0.5, 0.5]")
+        return ("9" in r.reply) and ("7" in r.reply) and ("0.693" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v37_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 62 and rep["humaneval_total"] >= 58, str(rep)
+
+    def cr_followup_otel_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Observability logs, metrics, distributed traces, and OpenTelemetry")
+            r = b.process("give me bullet points")
+        return ("-" in r.reply) and ("logs" in r.reply.lower() or "metrics" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_migrations_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Zero-Downtime Database Schema Migrations and Expand-and-Contract")
+            r = b.process("as a checklist")
+        return ("- [ ]" in r.reply) and ("expand" in r.reply.lower() or "contract" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_fibsum_zero_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("fibonacci sum 0")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_chebyshev_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute chebyshev norm [-15, 3, 8]")
+        return ("15" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_kl_dim_mismatch_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("kl divergence p [0.5, 0.5] q [0.3, 0.3, 0.4]")
+        return ("equal" in r.reply.lower() or "length" in r.reply.lower()), r.reply
+
+    def nlu_informal_fibsum_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute fibonacci sum 6")
+        return ("20" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ed_launcher_dangerous_scheme_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.launcher import resolve_target
+
+        kind, _ = resolve_target("javascript:alert(1)")
+        return kind == "blocked", kind
+
+    def db_traceback_importerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "app.py", line 3, in <module>\n    import missing_pkg\nModuleNotFoundError: No module named \'missing_pkg\'')
+        low = r.reply.lower()
+        return ("modulenotfounderror" in low) and ("app.py" in low) and ("3" in r.reply), r.reply[:110]
+
+    def pr_chebyshev_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def chebyshev_norm(vec: list[float]) -> float:\n    return float(max((abs(x) for x in vec), default=0.0))\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_email_unconfigured_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.email_skill import read_recent_emails
+        from ultron.config import EmailConfig
+
+        res = read_recent_emails(EmailConfig(), limit=0)
+        return (not res.get("ok")), str(res)
+
+    def rw_data_processor_missing_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.data_processor import convert_dataset
+
+        res = convert_dataset(str(tp / "nope.csv"), "json", str(tp))
+        return (not res.get("ok")), str(res)
+
+    cases.extend([
+        EvalCase("WA-39", "windows_automation", "dev", "Guard None target cleanly inside launcher.resolve_target", wa_launcher_none_target_dev),
+        EvalCase("GK-36", "general_knowledge", "val", "Explain Observability logs, metrics, traces, and OpenTelemetry offline", gk_observability_otel_val),
+        EvalCase("DM-37", "decision_making", "val", "Explain Zero-Downtime Schema Migrations (Expand-and-Contract) offline", dm_zero_downtime_migrations_val),
+        EvalCase("PR-58", "programming", "dev", "Compare Trie prefix tree vs Hash Table for autocomplete offline", pr_trie_vs_hash_dev),
+        EvalCase("DA-38", "data_analysis", "dev", "Compute KL divergence D_KL(P || Q) offline", da_kl_divergence_dev),
+        EvalCase("PS-39", "problem_solving", "dev", "Compute Chebyshev L_inf norm and Fibonacci prefix sum offline", ps_chebyshev_and_fibsum_dev),
+        EvalCase("LR-40", "logical_reasoning", "val", "Enforce positive Q in KL divergence and n>=0 in Fibonacci sum", lr_kl_and_fibsum_guards_val),
+        EvalCase("MS-32", "multi_step_instruction", "dev", "Chain Chebyshev norm, Fibonacci sum, and KL divergence steps", ms_three_v37_chain_dev),
+        EvalCase("RR-38", "research_retrieval", "val", "120-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v37_val),
+        EvalCase("CR-39", "context_retention", "val", "Follow-up bullet points preserve Observability pillars", cr_followup_otel_bullets_val),
+        EvalCase("CI-37", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Expand-and-Contract migrations", ci_followup_migrations_checklist_val),
+        EvalCase("MR-43", "mathematical_reasoning", "dev", "Compute base-case Fibonacci prefix sum fib_sum(0) = 0", mr_fibsum_zero_dev),
+        EvalCase("CTH-36", "creative_thinking", "val", "Compute Chebyshev norm under polite natural-language phrasing", cth_chebyshev_polite_val),
+        EvalCase("CT-38", "critical_thinking", "dev", "Reject mismatched dimensions in KL divergence cleanly", ct_kl_dim_mismatch_dev),
+        EvalCase("NLU-38", "natural_language_understanding", "val", "Normalize informal polite wrapper on Fibonacci prefix sum", nlu_informal_fibsum_val),
+        EvalCase("ED-50", "error_detection", "dev", "Block dangerous javascript: URI scheme in launcher.resolve_target", ed_launcher_dangerous_scheme_dev),
+        EvalCase("DB-40", "debugging", "val", "Pinpoint innermost ModuleNotFoundError frame file and line in traceback", db_traceback_importerror_val),
+        EvalCase("PR-59", "programming", "dev", "Clean Python chebyshev_norm helper passes AST static auditor with 0 findings", pr_chebyshev_audit_dev),
+        EvalCase("ED-51", "error_detection", "val", "Return clean error on unconfigured IMAP read_recent_emails(limit=0)", ed_email_unconfigured_val),
+        EvalCase("RW-36", "real_world_task_execution", "dev", "Return clean error on missing dataset file in profile_dataset", rw_data_processor_missing_dev),
+    ])
+
     return cases
 
 
@@ -6435,7 +6574,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 740)
+        self.assertGreaterEqual(rep["total_cases"], 760)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

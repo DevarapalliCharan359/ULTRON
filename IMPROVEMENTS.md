@@ -97,3 +97,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 621–640 (V36 — 740 Cases)
 - Coerced `Path(path)` in `config.save_config()` (`config.py`); added Service Mesh (`Sidecar`/`mTLS`), Idempotency Keys & Transactional Outbox, and Dynamic Programming (`0/1 Knapsack` vs `LIS`) guides (`universal_assistant.py`) plus Frobenius Matrix Norm, Catalan Number `C_n`, and Pascal Triangle Row calculators (`brain.py`); expanded `eval_datasets.py` (`116 / 116`) and verified **740 / 740 V36 Pass** (`420,102.9 ms`, **166.9 MB RSS**) + **62 / 62 OK (`69.428s`)**.
+
+### Iterations 641–660 (V37 — 760 Cases)
+- Guarded `None` targets in `launcher.resolve_target()` (`launcher.py`); added Observability Pillars (`Logs`/`Metrics`/`Traces`/`OpenTelemetry`), Zero-Downtime Schema Migrations (`Expand-and-Contract`), and Trie vs Hash Table guides (`universal_assistant.py`) plus KL Divergence, Chebyshev `L_inf` Norm, and Fibonacci Prefix Sum calculators (`brain.py`); expanded `eval_datasets.py` (`120 / 120`) and verified **760 / 760 V37 Pass** (`421,643.7 ms`) + **63 / 63 OK (`88.298s`)**.

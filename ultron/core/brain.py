@@ -1351,6 +1351,32 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        kl_m = re.search(
+            r"\bkl\s+divergence\b.*?\bp\s*\[([^\]]+)\].*?\bq\s*\[([^\]]+)\]",
+            cmd_low,
+        )
+        if kl_m:
+            vp = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", kl_m.group(1))]
+            vq = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", kl_m.group(2))]
+            if vp or vq:
+                return {"action": "kl_divergence", "p": vp, "q": vq}
+
+        cheb_n_m = re.search(
+            r"\bchebyshev\s+norm\b.*?\s*\[([^\]]+)\]",
+            cmd_low,
+        )
+        if cheb_n_m:
+            vec = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cheb_n_m.group(1))]
+            if vec:
+                return {"action": "chebyshev_norm", "vec": vec}
+
+        fibs_m = re.search(
+            r"\bfibonacci\s+sum\b.*?\s*(-?\d+)\b",
+            cmd_low,
+        )
+        if fibs_m:
+            return {"action": "fib_sum", "n": int(fibs_m.group(1))}
+
         frob_m = re.search(
             r"\bfrobenius\s+norm\b.*?\s*(\[\s*\[[^\]]*\](?:\s*,\s*\[[^\]]*\])*\s*\])",
             cmd_low,
@@ -3381,6 +3407,17 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "kl_divergence":
+            return BrainResponse(
+                reply=self._eval_kl_divergence(list(intent.get("p") or []), list(intent.get("q") or []))
+            )
+
+        if action == "chebyshev_norm":
+            return BrainResponse(reply=self._eval_chebyshev_norm(list(intent.get("vec") or [])))
+
+        if action == "fib_sum":
+            return BrainResponse(reply=self._eval_fib_sum(int(intent.get("n", 0))))
 
         if action == "frobenius_norm":
             return BrainResponse(reply=self._eval_frobenius_norm(list(intent.get("rows") or [])))
@@ -5752,6 +5789,44 @@ class UltronBrain:
             return "Pascal row requires a non-negative integer `0 <= n <= 20`."
         row = [math.comb(n, k) for k in range(n + 1)]
         return f"**Pascal Row (`n={n}`):** **`{row}`**"
+
+    @staticmethod
+    def _eval_kl_divergence(p: list[float], q: list[float]) -> str:
+        """Compute Kullback-Leibler divergence D_KL(P || Q) = sum(p_i * ln(p_i / q_i)) in nats."""
+        import math
+
+        if not p or len(p) != len(q):
+            return f"KL divergence requires non-empty equal-length distributions (`len(p)={len(p)}`, `len(q)={len(q)}`)."
+        pn, err_p = UltronBrain._normalize_distribution(p, "KL divergence (P)")
+        if pn is None:
+            return err_p
+        if any(qi <= 0 for qi in q):
+            return "KL divergence requires strictly positive reference probabilities (`q > 0`)."
+        q_tot = sum(q)
+        qn = [qi / q_tot for qi in q]
+        div = sum(pi * math.log(pi / qi) for pi, qi in zip(pn, qn) if pi > 0)
+        fmt_d = str(int(round(div))) if abs(div - round(div)) < 1e-6 else str(round(div, 6))
+        return f"**KL Divergence (`D_KL(P || Q)`):** **`{fmt_d}`** nats"
+
+    @staticmethod
+    def _eval_chebyshev_norm(vec: list[float]) -> str:
+        """Compute Chebyshev (L-infinity) norm max(|x_i|)."""
+        if not vec:
+            return "Chebyshev norm requires a non-empty numeric vector."
+        val = max(abs(x) for x in vec)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Chebyshev (`L_∞`) Norm:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_fib_sum(n: int) -> str:
+        """Compute Fibonacci prefix sum sum_{k=0}^n F_k."""
+        if n < 0 or n > 1000:
+            return "Fibonacci sum requires a non-negative integer `0 <= n <= 1000`."
+        a, b, total = 0, 1, 0
+        for _ in range(n + 1):
+            total += a
+            a, b = b, a + b
+        return f"**Fibonacci Prefix Sum (`0..{n}`):** **`{total}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

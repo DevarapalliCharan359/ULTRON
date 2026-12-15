@@ -148,7 +148,7 @@ def _search_start_menu_shortcut(query: str) -> Path | None:
 
 def resolve_target(target: str) -> tuple[str, str]:
     """Classify and resolve a user target into (kind, resolved_value)."""
-    raw = target.strip().strip('"').strip("'")
+    raw = ("" if target is None else str(target)).strip().strip('"').strip("'")
     lowered = raw.lower()
     if not raw:
         return ("unknown", "")
