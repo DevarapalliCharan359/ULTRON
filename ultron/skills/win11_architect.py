@@ -9,6 +9,9 @@ from typing import Any
 
 def _slugify(name: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", name.strip().lower()).strip("_")
+    slug = slug.replace("-", "_")
+    if slug and slug[0].isdigit():
+        slug = f"app_{slug}"
     return slug or "win11_app"
 
 

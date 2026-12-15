@@ -54,7 +54,7 @@ if os.name == "nt":
 
 def protect_secret(plaintext: str) -> str:
     """Encrypt a secret using current-user Windows DPAPI when available."""
-    if not plaintext:
+    if not isinstance(plaintext, str) or not plaintext:
         return ""
     if is_protected(plaintext) or os.name != "nt":
         return plaintext
@@ -77,7 +77,7 @@ def protect_secret(plaintext: str) -> str:
 
 def unprotect_secret(stored: str) -> str:
     """Decrypt a DPAPI-wrapped secret, or pass through legacy plaintext unchanged."""
-    if not stored:
+    if not isinstance(stored, str) or not stored:
         return ""
     if not is_protected(stored):
         return stored

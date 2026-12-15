@@ -1351,6 +1351,41 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        mod_m = re.search(
+            r"\bmodpow\b\s*(-?\d+)\s*(?:\^|\*\*)\s*(-?\d+)\s+mod\s+(-?\d+)",
+            cmd_low,
+        )
+        if mod_m:
+            return {
+                "action": "modpow",
+                "base": int(mod_m.group(1)),
+                "exp": int(mod_m.group(2)),
+                "mod": int(mod_m.group(3)),
+            }
+
+        int_m = re.search(
+            r"\bintegrate\b\s+(.+?)\s+from\s+(-?\d+(?:\.\d+)?)\s+to\s+(-?\d+(?:\.\d+)?)$",
+            cmd_low,
+        )
+        if int_m:
+            return {
+                "action": "numerical_integral",
+                "expr": int_m.group(1).strip(),
+                "a": float(int_m.group(2)),
+                "b": float(int_m.group(3)),
+            }
+
+        der_m = re.search(
+            r"\bderivative\s+of\b\s+(.+?)\s+at\s+x\s*=?\s*(-?\d+(?:\.\d+)?)$",
+            cmd_low,
+        )
+        if der_m:
+            return {
+                "action": "numerical_derivative",
+                "expr": der_m.group(1).strip(),
+                "x": float(der_m.group(2)),
+            }
+
         mol_m = re.search(
             r"\bmolarity\b.*?\bmoles\s*=?\s*(-?\d+(?:\.\d+)?).*?\bliters\s*=?\s*(-?\d+(?:\.\d+)?)",
             cmd_low,
@@ -3129,6 +3164,21 @@ class UltronBrain:
                     str(intent.get("op", "")),
                     str(intent.get("right", "")),
                 )
+            )
+
+        if action == "modpow":
+            return BrainResponse(
+                reply=self._eval_modpow(int(intent.get("base", 0)), int(intent.get("exp", 0)), int(intent.get("mod", 2)))
+            )
+
+        if action == "numerical_integral":
+            return BrainResponse(
+                reply=self._eval_numerical_integral(str(intent.get("expr", "x")), float(intent.get("a", 0.0)), float(intent.get("b", 1.0)))
+            )
+
+        if action == "numerical_derivative":
+            return BrainResponse(
+                reply=self._eval_numerical_derivative(str(intent.get("expr", "x")), float(intent.get("x", 0.0)))
             )
 
         if action == "molarity":
@@ -5004,6 +5054,105 @@ class UltronBrain:
             f"- **Trace**: `{fmt_n(tr)}` | **Determinant**: `{fmt_n(det)}`\n"
             f"- **Eigenvalues**: {eig_str}"
         )
+
+    @staticmethod
+    def _eval_modpow(base: int, exp: int, mod: int) -> str:
+        """Compute modular exponentiation pow(base, exp, mod) with strict domain guards."""
+        if mod <= 0:
+            return f"Modular exponentiation requires positive modulus `modulus > 0` (got `mod={mod}`)."
+        if exp < 0:
+            return f"Modular exponentiation requires non-negative exponent `exp >= 0` (got `exp={exp}`)."
+        res = pow(base, exp, mod)
+        return f"**Modular Exponentiation:** `{base}^{exp} mod {mod}` = **`{res}`**"
+
+    @staticmethod
+    def _safe_eval_expr_x(expr: str, x_val: float) -> float | None:
+        """Safely evaluate a pure single-variable mathematical expression f(x) via AST whitelist."""
+        import ast
+        import math
+
+        clean = expr.strip().lower().replace("^", "**")
+        clean = re.sub(r"(\d)([a-z(])", r"\1*\2", clean)
+        try:
+            tree = ast.parse(clean, mode="eval")
+        except SyntaxError:
+            return None
+        funcs = {
+            "sin": math.sin,
+            "cos": math.cos,
+            "tan": math.tan,
+            "sqrt": math.sqrt,
+            "exp": math.exp,
+            "log": math.log,
+            "abs": abs,
+        }
+        consts = {"x": x_val, "pi": math.pi, "e": math.e}
+
+        def _walk(node: ast.AST) -> float:
+            if isinstance(node, ast.Expression):
+                return _walk(node.body)
+            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+                return float(node.value)
+            if isinstance(node, ast.Name) and node.id in consts:
+                return float(consts[node.id])
+            if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+                val = _walk(node.operand)
+                return val if isinstance(node.op, ast.UAdd) else -val
+            if isinstance(node, ast.BinOp):
+                lv = _walk(node.left)
+                rv = _walk(node.right)
+                if isinstance(node.op, ast.Add):
+                    return lv + rv
+                if isinstance(node.op, ast.Sub):
+                    return lv - rv
+                if isinstance(node.op, ast.Mult):
+                    return lv * rv
+                if isinstance(node.op, ast.Div):
+                    if rv == 0:
+                        raise ValueError("division by zero")
+                    return lv / rv
+                if isinstance(node.op, ast.Pow):
+                    if abs(lv) > 1e6 or abs(rv) > 100:
+                        raise ValueError("exponent too large")
+                    return lv**rv
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in funcs and len(node.args) == 1 and not node.keywords:
+                return float(funcs[node.func.id](_walk(node.args[0])))
+            raise ValueError("unsafe or unsupported AST node")
+
+        try:
+            out = _walk(tree)
+            return out if math.isfinite(out) else None
+        except Exception:
+            return None
+
+    @classmethod
+    def _eval_numerical_integral(cls, expr: str, a: float, b: float) -> str:
+        """Evaluate definite integral of f(x) over [a, b] using composite Simpson's rule (N=200)."""
+        n = 200
+        h = (b - a) / n
+        total = 0.0
+        for i in range(n + 1):
+            x = a + i * h
+            fx = cls._safe_eval_expr_x(expr, x)
+            if fx is None:
+                return f"Unsafe or unsupported expression `{expr}` for numerical integration."
+            w = 1.0 if (i == 0 or i == n) else (4.0 if i % 2 == 1 else 2.0)
+            total += w * fx
+        ans = (h / 3.0) * total
+        fmt_n = str(int(round(ans))) if abs(ans - round(ans)) < 1e-6 else str(round(ans, 6))
+        return f"**Definite Integral (`∫[{a:g}, {b:g}] {expr} dx`):** **`{fmt_n}`**"
+
+    @classmethod
+    def _eval_numerical_derivative(cls, expr: str, x: float) -> str:
+        """Estimate derivative f'(x) via central finite difference."""
+        h = 1e-5
+        fp = cls._safe_eval_expr_x(expr, x + h)
+        fm = cls._safe_eval_expr_x(expr, x - h)
+        if fp is None or fm is None:
+            return f"Unsafe or unsupported expression `{expr}` for derivative evaluation."
+        ans = (fp - fm) / (2.0 * h)
+        fmt_n = str(int(round(ans))) if abs(ans - round(ans)) < 1e-5 else str(round(ans, 6))
+        return f"**Numerical Derivative (`d/dx ({expr})` at `x={x:g}`):** **`{fmt_n}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

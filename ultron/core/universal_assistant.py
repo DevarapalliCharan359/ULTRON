@@ -232,6 +232,24 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # OAuth2 / OIDC JWT vs Stateful Session Cookies
+    if (re.search(r"\boauth2?\b|\boidc\b", low) or re.search(r"\bjwt\b", low)) and re.search(
+        r"\b(?:session|cookies?|csrf|pkce|token)\b", low
+    ):
+        return (
+            "**Authentication Comparison: OAuth2 / OIDC + JWT vs. Stateful Session Cookies:**\n"
+            "- **OAuth2 / OIDC (Auth Code + PKCE + JWT)**: Ideal for delegated third-party APIs, SPAs/mobile clients, and federated SSO (`ID Token` verifies identity; stateless `Access Token` scales across microservices, though revocation requires short TTL + `Refresh Token` rotation).\n"
+            "- **Stateful Session Cookies (`HttpOnly`, `Secure`, `SameSite=Lax`)**: Browser stores an opaque session ID backed by Redis/DB; trivial instant revocation, minimal payload overhead, and requires **CSRF** defenses on unsafe methods."
+        )
+
+    # Microservices vs Modular Monolith Tradeoffs
+    if re.search(r"\bmonolith\b", low) and re.search(r"\bmicroservices?\b", low):
+        return (
+            "**Architecture Comparison: Modular Monolith vs. Microservices:**\n"
+            "- **Modular Monolith**: Single deployment unit with strict internal module boundaries and in-process calls — low latency, ACID local transactions, simpler debugging/CI, and fast iteration for small-to-medium teams.\n"
+            "- **Microservices**: Independently deployable network services with isolated data stores — independent team scaling and fault isolation, trading off higher operational overhead, distributed tracing, and eventual consistency across network boundaries."
+        )
+
     # Concurrency vs Parallelism (asyncio vs threading vs multiprocessing & Python GIL)
     if re.search(r"\b(?:concurrency|parallelism|gil)\b", low) and re.search(
         r"\b(?:asyncio|threading|multiprocessing|parallelism|concurrency)\b", low

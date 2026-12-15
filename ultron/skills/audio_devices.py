@@ -110,6 +110,8 @@ def list_audio_devices() -> dict[str, Any]:
                 if isinstance(raw, dict):
                     raw = [raw]
                 for item in raw or []:
+                    if not isinstance(item, dict):
+                        continue
                     pnp_endpoints.append(
                         {
                             "name": str(item.get("FriendlyName", "")),

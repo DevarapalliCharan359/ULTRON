@@ -55,6 +55,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-40", "question": "ohms law current v 230 r 10", "answer": "#### 23"},
     {"id": "GSM-41", "question": "molarity moles 6 liters 0.25", "answer": "#### 24"},
     {"id": "GSM-42", "question": "eigenvalues matrix [[7, 2], [-1, 9]]", "answer": "#### 16"},
+    {"id": "GSM-43", "question": "modpow 3^5 mod 100", "answer": "#### 43"},
+    {"id": "GSM-44", "question": "derivative of x^3 at x 4", "answer": "#### 48"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -279,6 +281,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def run_length_encode(s: str) -> str:\n    if not s:\n        return ''\n    parts: list[str] = []\n    cur = s[0]\n    cnt = 1\n    for ch in s[1:]:\n        if ch == cur:\n            cnt += 1\n        else:\n            parts.append(f'{cur}{cnt}')\n            cur = ch\n            cnt = 1\n    parts.append(f'{cur}{cnt}')\n    return ''.join(parts)\n",
         "expect_clean": True,
         "tests": ["assert run_length_encode('aaabbc') == 'a3b2c1'", "assert run_length_encode('') == ''"],
+    },
+    {
+        "id": "HE-39",
+        "code": "def mod_pow(base: int, exp: int, mod: int) -> int:\n    if mod <= 0:\n        raise ValueError('modulus must be positive')\n    return pow(base, exp, mod)\n",
+        "expect_clean": True,
+        "tests": ["assert mod_pow(3, 5, 100) == 43", "assert mod_pow(2, 10, 1000) == 24"],
+    },
+    {
+        "id": "HE-40",
+        "code": "def rotate_right(nums: list[int], k: int) -> list[int]:\n    if not nums:\n        return []\n    s = k % len(nums)\n    return nums[-s:] + nums[:-s] if s else list(nums)\n",
+        "expect_clean": True,
+        "tests": ["assert rotate_right([1, 2, 3, 4, 5], 2) == [4, 5, 1, 2, 3]", "assert rotate_right([], 3) == []"],
     },
 ]
 

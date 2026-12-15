@@ -70,3 +70,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 441–460 (V27 — 560 Cases)
 - Fixed nested-list `TypeError` and `inf`/`-inf` numpy/matplotlib warnings in `data_processor.profile_dataset()`, guarded non-dict `PendingAction` executor returns in `cli.run_cli()`, clamped timeout bounds in `system_updater._run_cmd()`, added Concurrency/Parallelism (`GIL`/`asyncio`/`multiprocessing`) and CAP Theorem guides (`universal_assistant.py`), and added Molarity `M = mol/L`, Ideal Gas `PV = nRT`, and 2x2 Matrix Eigenvalue/Trace calculators (`brain.py`); expanded `eval_datasets.py` (`80 / 80`) and verified **560 / 560 V27 Pass** (`374,903.9 ms`) + **53 / 53 OK (`75.383s`)**.
+
+### Iterations 461–480 (V28 — 580 Cases)
+- Guarded non-`str` DPAPI inputs (`secrets.py`), prevented invalid leading-digit module slugs (`win11_architect.py`), filtered non-dict PnP audio items (`audio_devices.py`), added OAuth2/OIDC vs session cookies & Modular Monolith vs Microservices guides (`universal_assistant.py`), and added modular exponentiation, AST-safe composite Simpson integration, and central-difference derivative estimators (`brain.py`); expanded `eval_datasets.py` (`84 / 84`) and verified **580 / 580 V28 Pass** (`386,187.7 ms`) + **54 / 54 OK (`74.316s`)**.

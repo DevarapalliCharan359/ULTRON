@@ -2169,6 +2169,48 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_461_to_480_secrets_architect_audio_oauth_modpow_calculus_v28(self) -> None:
+        from types import SimpleNamespace
+        from ultron.core.secrets import protect_secret, unprotect_secret
+        from ultron.skills import audio_devices, win11_architect
+
+        self.assertEqual(protect_secret(123), "")  # type: ignore[arg-type]
+        self.assertEqual(unprotect_secret(123), "")  # type: ignore[arg-type]
+
+        with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout='[{"FriendlyName": "Mic"}, "bad"]', stderr="")):
+            self.assertTrue(audio_devices.list_audio_devices()["ok"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            scaf = win11_architect.scaffold_windows11_project("123demo", str(tp))
+            self.assertIn("app_123demo", scaf["root_path"])
+            smoke_src = (Path(scaf["root_path"]) / "tests" / "test_smoke.py").read_text(encoding="utf-8")
+            compile(smoke_src, "<smoke>", "exec")
+
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                oa = brain.process("Compare OAuth2 / OIDC JWT vs stateful session cookies").reply.lower()
+                self.assertIn("pkce", oa)
+                self.assertIn("httponly", oa)
+                mm = brain.process("Compare microservices vs modular monolith architecture").reply.lower()
+                self.assertIn("monolith", mm)
+                self.assertIn("microservice", mm)
+
+                self.assertIn("43", brain.process("modpow 3^5 mod 100").reply)
+                self.assertIn("positive", brain.process("modpow 2^5 mod 0").reply.lower())
+                self.assertIn("non-negative", brain.process("modpow 2^-1 mod 7").reply.lower())
+                self.assertIn("9", brain.process("integrate x^2 from 0 to 3").reply)
+                self.assertIn("20", brain.process("integrate 2*x + 1 from 0 to 4").reply)
+                self.assertIn("unsafe", brain.process("integrate __import__('os').system('calc') from 0 to 1").reply.lower())
+                self.assertIn("48", brain.process("derivative of x^3 at x 4").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

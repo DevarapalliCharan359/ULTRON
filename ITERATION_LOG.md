@@ -603,6 +603,22 @@
 - **Verification (`task-3166`)**: `compileall` clean; `eval_datasets.py`: **80 / 80** (`42/42` GSM8K, `38/38` HumanEval); `eval_intelligence.py`: **560 / 560 (100.0%)** Dev `272/272` + Val `288/288` (`374,903.9 ms`, RSS `329.4 MB`); `unittest`: **53 / 53 OK (`75.383s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (461+)
-- **Iterations 461–480 (V28 — 580 Cases; Architecture/Secrets/Audio Audit & Graph/Calculus/Cryptography)**: Audit `ultron/core/secrets.py`, `ultron/skills/win11_architect.py`, and remaining lines of `ultron/skills/audio_devices.py` (`101–250`); expand Universal Assistant engineering/reasoning intelligence (OAuth2/OIDC vs JWT session architecture, Microservices vs Modular Monolith tradeoff table, definite trapezoidal numerical integration & derivative slope estimator, Modular Exponentiation `(base^exp) mod m`); expand `eval_datasets.py` (`80 -> 84`) and `eval_intelligence.py` (`560 -> 580`).
+## Iterations 461–462 — Secrets/Architect/Audio Audit & V28 Pre-Fix Baseline
+- **Objective**: Audit `secrets.py`, `win11_architect.py`, and `audio_devices.py`, expand `eval_datasets.py` (`80 -> 84`) and `eval_intelligence.py` (`560 -> 580`), and capture Pre-Fix V28 Baseline.
+- **Pre-Fix Baseline (`task-3194`)**: `82 / 84` Datasets (`42/44` GSM8K, `40/40` HumanEval); `550 / 580 (94.8%)` Benchmark (`277/281` Dev, `273/299` Val, `436,243.2 ms`, RSS `602.7 MB`).
+
+## Iterations 463–480 — DPAPI/Slug/Audio Hardening, OAuth2/Monolith Guides & ModPow/Calculus Tools (580 / 580 Verified)
+- **Objective**: Resolve surfaced `secrets`/`win11_architect`/`audio_devices` bugs cleanly and verify `580 / 580` + `54 / 54 OK`.
+- **Changes**:
+  - `ultron/core/secrets.py`: Guarded non-`str` inputs cleanly in `protect_secret()` and `unprotect_secret()` (preventing `AttributeError: 'int' object has no attribute 'encode'`).
+  - `ultron/skills/win11_architect.py`: Normalized `_slugify()` hyphens and leading-digit names (`"123demo"` -> `"app_123demo"`) so generated `tests/test_smoke.py` imports are valid Python identifiers.
+  - `ultron/skills/audio_devices.py`: Skipped non-dict entries safely inside `list_audio_devices()` PnP PowerShell JSON parsing.
+  - `ultron/core/universal_assistant.py`: Added OAuth2/OIDC + PKCE JWT vs. stateful `HttpOnly` session cookies comparison and Modular Monolith vs. Microservices architecture tradeoff guide inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_modpow()` (`pow(base, exp, mod)` with positive modulus & non-negative exponent guards), AST-whitelisted `_safe_eval_expr_x()` (blocking `__import__` / arbitrary calls), composite Simpson `_eval_numerical_integral()`, and central-difference `_eval_numerical_derivative()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`84 / 84`), benchmark (`580 / 580`), added `test_mission_iterations_461_to_480_secrets_architect_audio_oauth_modpow_calculus_v28`, and verified **580 / 580 OK** (`task-3213`).
+- **Verification (`task-3213`)**: `compileall` clean; `eval_datasets.py`: **84 / 84** (`44/44` GSM8K, `40/40` HumanEval); `eval_intelligence.py`: **580 / 580 (100.0%)** Dev `281/281` + Val `299/299` (`386,187.7 ms`, RSS `607.2 MB`); `unittest`: **54 / 54 OK (`74.316s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (481+)
+- **Iterations 481–500 (**500 / 1,000 Milestone**; V29 — 600 Cases; Cross-Module Polish & Universal Engineering Depth)**: Audit `ultron/skills/win11_settings.py` remaining Win11 control edge cases and `ultron/core/task_runner.py` multi-step recovery/timeout guards; expand Universal Assistant depth with Docker/Kubernetes pods/containers vs VMs guide, CI/CD blue-green vs canary deployment guide, Combinatorics stars-and-bars / multinomial coefficient calculator, Compound CAGR & NPV/ROI financial calculator, and verify **600 / 600 Benchmark Milestone** (`88 / 88` Datasets).
 

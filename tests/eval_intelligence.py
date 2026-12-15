@@ -5070,6 +5070,150 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ED-32", "error_detection", "val", "Reject unsupported dataset extensions cleanly with clear error message", ed_unsupported_dataset_val),
     ])
 
+    # --- V28 SECRETS/AUDIO/SCAFFOLD HARDENING & OAUTH/MONOLITH/MODPOW/CALCULUS (Iterations 461-480: +20 Cases = 580 Total) ---
+    def ed_secrets_audio_slug_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from types import SimpleNamespace
+        from ultron.core.secrets import protect_secret, unprotect_secret
+        from ultron.skills import audio_devices, win11_architect
+
+        p_bad = protect_secret(123)  # type: ignore[arg-type]
+        u_bad = unprotect_secret(123)  # type: ignore[arg-type]
+        scaf = win11_architect.scaffold_windows11_project("123demo", str(tp))
+        test_py = Path(scaf["root_path"]) / "tests" / "test_smoke.py"
+        slug_ok = ("app_123demo" in scaf["root_path"]) and compile(test_py.read_text(encoding="utf-8"), "<smoke>", "exec") is not None
+        fake_ps = SimpleNamespace(returncode=0, stdout='[{"FriendlyName": "Mic"}, "bad-item"]', stderr="")
+        with patch("subprocess.run", return_value=fake_ps):
+            devs = audio_devices.list_audio_devices()
+        return (p_bad == "" and u_bad == "" and slug_ok and devs["ok"]), f"slug={scaf['root_path']}"
+
+    def gk_oauth_jwt_session_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare OAuth2 / OIDC with JWT vs stateful session cookies")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("pkce" in low or "oidc" in low) and ("httponly" in low or "csrf" in low)
+        return ok, r.reply[:110]
+
+    def dm_microservices_monolith_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare microservices vs modular monolith architecture")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("monolith" in low) and ("microservice" in low) and ("network" in low or "boundar" in low)
+        return ok, r.reply[:110]
+
+    def mr_modpow_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("modpow 3^5 mod 100")
+        return "43" in r.reply, r.reply
+
+    def ps_definite_integral_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("integrate x^2 from 0 to 3")
+        return "9" in r.reply, r.reply
+
+    def da_numerical_derivative_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("derivative of x^3 at x 4")
+        return "48" in r.reply, r.reply
+
+    def lr_modpow_calculus_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("modpow 2^5 mod 0")
+        r2 = b.process("modpow 2^-1 mod 7")
+        return ("modulus > 0" in r1.reply.lower() or "positive" in r1.reply.lower()) and ("non-negative" in r2.reply.lower()), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def nlu_polite_modpow_integ_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("pls compute modpow 3^5 mod 100")
+            r2 = b.process("can u pls compute derivative of x^3 at x 4")
+        return ("[WEB_SURF" not in r1.reply) and ("43" in r1.reply) and ("48" in r2.reply), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def ms_three_mod_int_der_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("modpow 3^5 mod 100 and then integrate x^2 from 0 to 3 and then derivative of x^3 at x 4")
+        return ("43" in r.reply) and ("9" in r.reply) and ("48" in r.reply), r.reply[:120]
+
+    def rr_ds_v28_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 44 and rep["humaneval_total"] >= 40, str(rep)
+
+    def cr_followup_oauth_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare OAuth2 / OIDC with JWT vs stateful session cookies")
+        r = b.process("summarize that in bullet points")
+        return ("-" in r.reply) and ("oidc" in r.reply.lower() or "session" in r.reply.lower() or "jwt" in r.reply.lower()), r.reply[:100]
+
+    def ci_followup_monolith_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare microservices vs modular monolith architecture")
+        r = b.process("turn that into a checklist")
+        return ("- [ ]" in r.reply) and ("monolith" in r.reply.lower() or "service" in r.reply.lower()), r.reply[:100]
+
+    def cth_calculus_linear_integ_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("integrate 2*x + 1 from 0 to 4")
+        return "20" in r.reply, r.reply
+
+    def ct_integ_unsafe_expr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("integrate __import__('os').system('calc') from 0 to 1")
+        return "unsafe" in r.reply.lower() or "could not" in r.reply.lower(), r.reply[:100]
+
+    def wa_blueprint_clean_mermaid_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_architect
+
+        bp = win11_architect.generate_architecture_blueprint('Butler "Telemetry" & Logs')
+        return ("```mermaid" in bp) and ('"Telemetry"' not in bp), bp[:100]
+
+    def er_audio_invalid_wav_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices
+
+        bad_w = tp / "bad.wav"
+        bad_w.write_bytes(b"NOT_A_RIFF_WAV")
+        res = audio_devices.play_wav_to_device(bad_w)
+        return (not res["ok"]) and ("invalid" in res["message"].lower() or "not supported" in res["message"].lower()), str(res)
+
+    def pr_modpow_code_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        issues = b.butler.builder.audit_python_code("def mp(a: int, b: int, m: int) -> int:\n    return pow(a, b, m)\n")
+        return len(issues) == 0, str(issues)
+
+    def db_ast_global_var_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze this code:\ndef h(x=[]):\n    return 1/0")
+        return ("mutable" in r.reply.lower()) and ("zero" in r.reply.lower()), r.reply[:100]
+
+    def rw_dpapi_config_round_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import UltronConfig, load_config, save_config
+
+        cp = tp / "cfg.json"
+        c = UltronConfig(output_dir=str(tp / "out"))
+        c.butler.db_path = str(tp / "b.db")
+        c.butler.rag_db_path = str(tp / "r.db")
+        c.ai.anthropic_api_key = "sk-ant-test-v28"
+        save_config(c, cp)
+        c2 = load_config(cp)
+        return c2.ai.anthropic_api_key == "sk-ant-test-v28", "dpapi_roundtrip_ok"
+
+    def ed_voice_pcm_empty_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices
+
+        return audio_devices.compute_pcm16_rms(b"") == 0.0, "rms=0"
+
+    cases.extend([
+        EvalCase("ED-33", "error_detection", "val", "Guard secrets.py non-str inputs, leading-digit scaffold slugs, and non-dict PnP audio items", ed_secrets_audio_slug_val),
+        EvalCase("GK-27", "general_knowledge", "val", "Compare OAuth2/OIDC JWT tokens vs stateful HttpOnly session cookies offline", gk_oauth_jwt_session_val),
+        EvalCase("DM-28", "decision_making", "val", "Compare Microservices vs Modular Monolith architecture tradeoffs offline", dm_microservices_monolith_val),
+        EvalCase("MR-34", "mathematical_reasoning", "dev", "Compute modular exponentiation (base^exp mod m) offline", mr_modpow_dev),
+        EvalCase("PS-30", "problem_solving", "dev", "Compute numerical definite integral via Simpson quadrature offline", ps_definite_integral_dev),
+        EvalCase("DA-29", "data_analysis", "dev", "Estimate numerical derivative df/dx via central difference offline", da_numerical_derivative_dev),
+        EvalCase("LR-31", "logical_reasoning", "val", "Enforce modulus > 0 and non-negative exponent bounds on modpow", lr_modpow_calculus_guards_val),
+        EvalCase("NLU-29", "natural_language_understanding", "val", "Handle informal wrappers on modpow and derivative calculations", nlu_polite_modpow_integ_val),
+        EvalCase("MS-23", "multi_step_instruction", "dev", "Chain modular exponentiation, definite integral, and numerical derivative", ms_three_mod_int_der_dev),
+        EvalCase("RR-29", "research_retrieval", "val", "Expanded 84-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v28_val),
+        EvalCase("CR-30", "context_retention", "val", "Follow-up bullet summary preserves OAuth2/OIDC comparison points", cr_followup_oauth_bullets_val),
+        EvalCase("CI-28", "conversational_intelligence", "val", "Follow-up checklist generation preserves Microservices/Monolith tradeoffs", ci_followup_monolith_checklist_val),
+        EvalCase("CTH-27", "creative_thinking", "val", "Integrate multi-term linear/polynomial expression cleanly", cth_calculus_linear_integ_val),
+        EvalCase("CT-29", "critical_thinking", "dev", "Reject arbitrary __import__ code injection inside calculus evaluator", ct_integ_unsafe_expr_dev),
+        EvalCase("WA-30", "windows_automation", "dev", "Sanitize Win11 architecture Mermaid labels against quote/metacharacter injection", wa_blueprint_clean_mermaid_dev),
+        EvalCase("ER-33", "error_recovery", "dev", "Handle malformed WAV header gracefully in audio playback", er_audio_invalid_wav_dev),
+        EvalCase("PR-44", "programming", "dev", "Verify clean modpow implementation passes AST audit with 0 findings", pr_modpow_code_audit_dev),
+        EvalCase("DB-31", "debugging", "val", "Flag mutable defaults and zero division simultaneously in universal analyzer", db_ast_global_var_val),
+        EvalCase("RW-27", "real_world_task_execution", "dev", "Verify Anthropic API key DPAPI encrypt/decrypt config persistence roundtrip", rw_dpapi_config_round_dev),
+        EvalCase("ED-34", "error_detection", "val", "Compute 0.0 RMS amplitude cleanly on empty PCM audio bytes", ed_voice_pcm_empty_val),
+    ])
+
     return cases
 
 
@@ -5132,7 +5276,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 560)
+        self.assertGreaterEqual(rep["total_cases"], 580)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 
