@@ -100,3 +100,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 641–660 (V37 — 760 Cases)
 - Guarded `None` targets in `launcher.resolve_target()` (`launcher.py`); added Observability Pillars (`Logs`/`Metrics`/`Traces`/`OpenTelemetry`), Zero-Downtime Schema Migrations (`Expand-and-Contract`), and Trie vs Hash Table guides (`universal_assistant.py`) plus KL Divergence, Chebyshev `L_inf` Norm, and Fibonacci Prefix Sum calculators (`brain.py`); expanded `eval_datasets.py` (`120 / 120`) and verified **760 / 760 V37 Pass** (`421,643.7 ms`) + **63 / 63 OK (`88.298s`)**.
+
+### Iterations 661–680 (V38 — 780 Cases)
+- Guarded `None` queries in `audio_devices.resolve_device()` (`audio_devices.py`); added Feature Flags & Progressive Delivery, BFF vs API Gateway, and Union-Find (DSU) guides (`universal_assistant.py`) plus Softmax Probability Vector, Multi-Number LCM, and Dot Product calculators (`brain.py`); expanded `eval_datasets.py` (`124 / 124`) and verified **780 / 780 V38 Pass** (`528,083.7 ms`, **132.2 MB RSS**) + **64 / 64 OK (`129.635s`)**.

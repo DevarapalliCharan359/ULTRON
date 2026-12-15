@@ -1351,6 +1351,33 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        soft_m = re.search(
+            r"\bsoftmax\b.*?\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if soft_m:
+            vec = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", soft_m.group(1))]
+            return {"action": "softmax_vec", "vec": vec}
+
+        lcm_m = re.search(
+            r"\blcm\s+(?:of\s+)?([0-9,\s-]+)$",
+            cmd_low,
+        )
+        if lcm_m:
+            nums = [int(x) for x in re.findall(r"-?\d+", lcm_m.group(1))]
+            if len(nums) >= 2:
+                return {"action": "lcm_list", "nums": nums}
+
+        dot_m = re.search(
+            r"\bdot\s+product\b.*?\s*\[([^\]]+)\].*?\[([^\]]+)\]",
+            cmd_low,
+        )
+        if dot_m:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", dot_m.group(1))]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", dot_m.group(2))]
+            if va or vb:
+                return {"action": "dot_product", "a": va, "b": vb}
+
         kl_m = re.search(
             r"\bkl\s+divergence\b.*?\bp\s*\[([^\]]+)\].*?\bq\s*\[([^\]]+)\]",
             cmd_low,
@@ -3407,6 +3434,15 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "softmax_vec":
+            return BrainResponse(reply=self._eval_softmax(list(intent.get("vec") or [])))
+
+        if action == "lcm_list":
+            return BrainResponse(reply=self._eval_lcm_list(list(intent.get("nums") or [])))
+
+        if action == "dot_product":
+            return BrainResponse(reply=self._eval_dot_product(list(intent.get("a") or []), list(intent.get("b") or [])))
 
         if action == "kl_divergence":
             return BrainResponse(
@@ -5827,6 +5863,39 @@ class UltronBrain:
             total += a
             a, b = b, a + b
         return f"**Fibonacci Prefix Sum (`0..{n}`):** **`{total}`**"
+
+    @staticmethod
+    def _eval_softmax(vec: list[float]) -> str:
+        """Compute numerically stable Softmax probability distribution."""
+        import math
+
+        if not vec:
+            return "Softmax requires a non-empty numeric vector."
+        mx = max(vec)
+        exps = [math.exp(x - mx) for x in vec]
+        tot = sum(exps)
+        probs = [e / tot for e in exps]
+        fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-6 else str(round(v, 6))
+        return f"**Softmax Probabilities:** **`[{', '.join(fmt(p) for p in probs)}]`**"
+
+    @staticmethod
+    def _eval_lcm_list(nums: list[int]) -> str:
+        """Compute Least Common Multiple across 2 or more positive integers."""
+        import math
+
+        if len(nums) < 2 or any(n <= 0 for n in nums):
+            return "LCM requires at least 2 positive integers (`n > 0`)."
+        val = math.lcm(*nums)
+        return f"**LCM ({', '.join(str(n) for n in nums)}):** **`{val}`**"
+
+    @staticmethod
+    def _eval_dot_product(a: list[float], b: list[float]) -> str:
+        """Compute Euclidean dot product sum(a_i * b_i) for equal-dimension vectors."""
+        if not a or len(a) != len(b):
+            return f"Dot product requires non-empty equal-dimension vectors (`dim(a)={len(a)}`, `dim(b)={len(b)}`)."
+        val = sum(x * y for x, y in zip(a, b))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Dot Product (`a · b`):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

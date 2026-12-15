@@ -2559,6 +2559,35 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_661_to_680_audio_flags_dsu_bff_softmax_lcm_dot_v38(self) -> None:
+        from ultron.skills.audio_devices import resolve_device
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                with patch("ultron.skills.audio_devices.list_audio_devices", return_value={"inputs": [], "outputs": []}):
+                    self.assertIsNone(resolve_device("input", None))  # type: ignore[arg-type]
+
+                ff = brain.process("Explain Feature Flags, dark launches, and progressive delivery").reply.lower()
+                self.assertIn("feature flag", ff)
+                bff = brain.process("Compare Backend-for-Frontend (BFF) vs general API Gateway").reply.lower()
+                self.assertIn("bff", bff)
+                dsu = brain.process("Explain Union-Find Disjoint Set Union (DSU) with path compression").reply.lower()
+                self.assertIn("path compression", dsu)
+
+                self.assertIn("0.5", brain.process("softmax [0, 0]").reply)
+                self.assertIn("24", brain.process("lcm of 4, 6, 8").reply)
+                self.assertIn("32", brain.process("dot product [1, 2, 3] and [4, 5, 6]").reply)
+                self.assertIn("0", brain.process("lcm of 0, 5").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

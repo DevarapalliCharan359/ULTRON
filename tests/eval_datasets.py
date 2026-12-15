@@ -75,6 +75,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-60", "question": "frobenius norm [[3, 0], [0, 4]]", "answer": "#### 5"},
     {"id": "GSM-61", "question": "chebyshev norm [3, -12, 7]", "answer": "#### 12"},
     {"id": "GSM-62", "question": "fibonacci sum 5", "answer": "#### 12"},
+    {"id": "GSM-63", "question": "lcm of 4, 6, 8", "answer": "#### 24"},
+    {"id": "GSM-64", "question": "dot product [1, 2, 3] and [4, 5, 6]", "answer": "#### 32"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -419,6 +421,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def fib_sum(n: int) -> int:\n    a, b, total = 0, 1, 0\n    for _ in range(n + 1):\n        total += a\n        a, b = b, a + b\n    return total\n",
         "expect_clean": True,
         "tests": ["assert fib_sum(0) == 0", "assert fib_sum(5) == 12"],
+    },
+    {
+        "id": "HE-59",
+        "code": "def softmax(xs: list[float]) -> list[float]:\n    import math\n    m = max(xs)\n    exps = [math.exp(x - m) for x in xs]\n    s = sum(exps)\n    return [e / s for e in exps]\n",
+        "expect_clean": True,
+        "tests": ["assert abs(sum(softmax([1.0, 2.0, 3.0])) - 1.0) < 1e-9", "assert abs(softmax([0.0, 0.0])[0] - 0.5) < 1e-9"],
+    },
+    {
+        "id": "HE-60",
+        "code": "def lcm_list(nums: list[int]) -> int:\n    import math\n    return math.lcm(*nums)\n",
+        "expect_clean": True,
+        "tests": ["assert lcm_list([4, 6, 8]) == 24", "assert lcm_list([5, 7]) == 35"],
     },
 ]
 

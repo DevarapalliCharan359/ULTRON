@@ -749,6 +749,20 @@
 - **Verification (`task-3763` / `task-3776`)**: `compileall` clean; `eval_datasets.py`: **120 / 120** (`62/62` GSM8K, `58/58` HumanEval); `eval_intelligence.py`: **760 / 760 (100.0%)** Dev `368/368` + Val `392/392` (`421,643.7 ms`, RSS `618.9 MB`); `unittest`: **63 / 63 OK (`88.298s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (661+)
-- **Iterations 661–680 (V38 — 780 Cases; Audio/Email/CLI Audit & GraphQL-Federation/Feature-Flags/Union-Find/Softmax/Dot-Product/LCM-List)**: Audit `audio_devices.py`, `email_skill.py`, and `cli.py` edge cases; expand Universal Assistant Feature Flags & Progressive Delivery, Union-Find (Disjoint Set Union) with Path Compression, and Micro-Frontends / BFF (Backend-for-Frontend) guides plus Softmax Probability Vector, Multi-Number LCM, and Dot Product calculators; expand `eval_datasets.py` (`120 -> 124`) and `eval_intelligence.py` (`760 -> 780`).
+## Iterations 661–662 — Audio Device Query Audit & V38 Pre-Fix Baseline
+- **Objective**: Audit `audio_devices.py` `resolve_device(kind, None)` handling, expand Universal Assistant feature-flags/BFF/Union-Find & Softmax/LCM/Dot-Product tools (`120 -> 124` Datasets, `760 -> 780` Benchmark), and capture Pre-Fix V38 Baseline.
+- **Pre-Fix Baseline (`task-3808`)**: `122 / 124` Datasets (`62/64` GSM8K, `60/60` HumanEval); `738 / 780 (94.6%)` Benchmark (`370/378` Dev, `368/402` Val, `540,343.2 ms`, RSS `91.1 MB`).
+
+## Iterations 663–680 — Audio Guard, Feature Flags/BFF/DSU Guides & Softmax/LCM/Dot Solvers (780 / 780 Verified)
+- **Objective**: Guard `None` queries in `audio_devices.resolve_device()`, deepen Universal Assistant delivery/gateway/graph-DSU breadth, and verify `780 / 780` + `64 / 64 OK`.
+- **Changes**:
+  - `ultron/skills/audio_devices.py`: Guarded `None` / non-`str` query strings cleanly inside `resolve_device()`.
+  - `ultron/core/universal_assistant.py`: Added Feature Flags & Progressive Delivery, Backend-for-Frontend (BFF) vs API Gateway, and Union-Find (DSU with Path Compression) guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_softmax()`, `_eval_lcm_list()`, and `_eval_dot_product()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`124 / 124`), benchmark (`780 / 780`), added `test_mission_iterations_661_to_680_audio_flags_dsu_bff_softmax_lcm_dot_v38`, and verified **780 / 780 OK** (`task-3829`, **RSS `132.2 MB`**).
+- **Verification (`task-3829`)**: `compileall` clean; `eval_datasets.py`: **124 / 124** (`64/64` GSM8K, `60/60` HumanEval); `eval_intelligence.py`: **780 / 780 (100.0%)** Dev `378/378` + Val `402/402` (`528,083.7 ms`, **RSS `132.2 MB`**); `unittest`: **64 / 64 OK (`129.635s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (681+)
+- **Iterations 681–700 (V39 — 800 Cases / 700-Iteration Milestone; AgentBuilder/Verifier Audit & Chaos-Engineering/Actor-Model/Sliding-Window/Sigmoid/Std-Dev/Euclidean-Dist)**: Audit `agent_builder.py` and `app_verifier.py` edge cases; expand Universal Assistant Chaos Engineering & Game Days, Actor Model vs Shared-Memory Threads, and Sliding Window Algorithm pattern guides plus Sigmoid Activation `σ(x)`, Euclidean Distance ND, and Geometric Series / Arithmetic Progression Sum calculators; expand `eval_datasets.py` (`124 -> 128`) and `eval_intelligence.py` (`780 -> 800`).
 

@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Feature Flags & Progressive Delivery
+    if re.search(r"\bfeature\s+flags?\b", low) or re.search(r"\bdark\s+launch(?:es)?\b|\bprogressive\s+delivery\b", low):
+        return (
+            "**Feature Flags & Progressive Delivery:**\n"
+            "- **Decoupled Releases**: Separate code deployment from feature activation using runtime flag rules (percentage, tenant, or cohort).\n"
+            "- **Progressive Delivery & Dark Launches**: Roll out changes gradually (`1% -> 10% -> 50% -> 100%`) while shadowing/dark-launching backend paths.\n"
+            "- **Kill Switches**: Keep instant zero-deploy rollback switches and audit/clean up stale flags after full rollout."
+        )
+
+    # Backend-for-Frontend (BFF) vs API Gateway
+    if re.search(r"\bbff\b|\bbackend[- ]for[- ]frontend\b", low) and re.search(r"\bapi\s+gateway\b|\bgateway\b", low):
+        return (
+            "**Backend-for-Frontend (BFF) vs. General API Gateway:**\n"
+            "- **API Gateway**: Centralized edge ingress handling TLS termination, auth, rate limiting, and coarse routing across all clients.\n"
+            "- **BFF (Backend-for-Frontend)**: Client-specific aggregation layer (e.g., mobile vs. web) tailoring payloads, reducing round trips, and isolating UI coupling.\n"
+            "- **Pattern**: Pair an edge API Gateway for cross-cutting security with thin BFFs when client experiences diverge."
+        )
+
+    # Union-Find (Disjoint Set Union — DSU)
+    if re.search(r"\bunion[- ]find\b|\bdisjoint\s+set\b|\bdsu\b", low):
+        return (
+            "**Union-Find (Disjoint Set Union — DSU):**\n"
+            "- **Operations**: `find(x)` locates set representative; `union(x, y)` merges two disjoint components.\n"
+            "- **Optimizations**: **Path Compression** flattens parent pointers during `find`, while **Union by Rank/Size** keeps trees shallow.\n"
+            "- **Complexity**: Achieves **`O(α(N))`** amortized time per operation (inverse Ackermann, effectively constant), ideal for Kruskal's MST and connectivity."
+        )
+
     # Observability: Logs, Metrics, Distributed Traces & OpenTelemetry
     if re.search(r"\bobservability\b", low) or re.search(r"\bopentelemetry\b", low) or (
         re.search(r"\blogs\b", low) and re.search(r"\bmetrics\b", low) and re.search(r"\btraces?\b", low)

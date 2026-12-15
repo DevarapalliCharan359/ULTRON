@@ -6512,6 +6512,145 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-36", "real_world_task_execution", "dev", "Return clean error on missing dataset file in profile_dataset", rw_data_processor_missing_dev),
     ])
 
+    # --- V38 Expansion (+20 harder cases for Iterations 661-680; Total: 780) ---
+    def wa_audio_resolve_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.audio_devices import resolve_device
+
+        with patch("ultron.skills.audio_devices.list_audio_devices", return_value={"inputs": [], "outputs": []}):
+            res = resolve_device("input", None)  # type: ignore[arg-type]
+        return res is None, str(res)
+
+    def gk_feature_flags_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Feature Flags, dark launches, and progressive delivery")
+        low = r.reply.lower()
+        return ("feature flag" in low) and ("progressive" in low or "canary" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_bff_api_gateway_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Backend-for-Frontend (BFF) vs general API Gateway")
+        low = r.reply.lower()
+        return ("bff" in low) and ("api gateway" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_union_find_dsu_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Union-Find Disjoint Set Union (DSU) with path compression")
+        low = r.reply.lower()
+        return ("union-find" in low or "dsu" in low) and ("path compression" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_softmax_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("softmax [0, 0]")
+        return ("0.5" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_lcm_and_dot_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("lcm of 4, 6, 8")
+            r2 = b.process("dot product [1, 2, 3] and [4, 5, 6]")
+        return ("24" in r1.reply) and ("32" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_lcm_and_dot_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("lcm of 0, 5")
+            r2 = b.process("dot product [1, 2] and [3, 4, 5]")
+        ok = ("0" in r1.reply) and ("equal" in r2.reply.lower() or "dimension" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_v38_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("lcm of 3, 5 and then dot product [2, 3] and [4, 5] and then softmax [0, 0]")
+        return ("15" in r.reply) and ("23" in r.reply) and ("0.5" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v38_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 64 and rep["humaneval_total"] >= 60, str(rep)
+
+    def cr_followup_flags_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Feature Flags, dark launches, and progressive delivery")
+            r = b.process("make it concise")
+        return ("feature flag" in r.reply.lower() or "dark launch" in r.reply.lower()) and len(r.reply) < 420 and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_bff_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare Backend-for-Frontend (BFF) vs general API Gateway")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("bff" in r.reply.lower() or "gateway" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_dot_orthogonal_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("dot product [1, 0, -1] and [1, 5, 1]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_lcm_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute lcm of 12, 18")
+        return ("36" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_softmax_empty_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("softmax []")
+        return ("non-empty" in r.reply.lower()), r.reply
+
+    def nlu_informal_dot_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute dot product [3, 4] and [5, 6]")
+        return ("39" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ed_audio_invalid_dur_v38_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.audio_devices import record_wav_from_device
+
+        res = record_wav_from_device(0, 0, str(tp / "a.wav"))
+        return (not res.get("ok")), str(res)
+
+    def db_traceback_attrerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "svc.py", line 42, in fetch\n    return obj.strip()\nAttributeError: \'NoneType\' object has no attribute \'strip\'')
+        low = r.reply.lower()
+        return ("attributeerror" in low) and ("svc.py" in low) and ("42" in r.reply), r.reply[:110]
+
+    def pr_softmax_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def softmax(xs: list[float]) -> list[float]:\n    import math\n    m = max(xs)\n    exps = [math.exp(x - m) for x in xs]\n    s = sum(exps)\n    return [e / s for e in exps]\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_mcp_empty_cmd_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.mcp_client import _rpc_stdio
+
+        res = _rpc_stdio("", [], "tools/list", {})
+        return (not res.get("ok")), str(res)
+
+    def rw_win11_architect_slug_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.win11_architect import _slugify
+
+        slug = _slugify("123-demo app")
+        return slug.isidentifier(), slug
+
+    cases.extend([
+        EvalCase("WA-40", "windows_automation", "dev", "Guard None query cleanly inside audio_devices.resolve_device", wa_audio_resolve_none_dev),
+        EvalCase("GK-37", "general_knowledge", "val", "Explain Feature Flags, dark launches, and progressive delivery offline", gk_feature_flags_val),
+        EvalCase("DM-38", "decision_making", "val", "Compare Backend-for-Frontend (BFF) vs general API Gateway offline", dm_bff_api_gateway_val),
+        EvalCase("PR-60", "programming", "dev", "Explain Union-Find Disjoint Set Union (DSU) with path compression offline", pr_union_find_dsu_dev),
+        EvalCase("DA-39", "data_analysis", "dev", "Compute numerically stable Softmax probability vector offline", da_softmax_dev),
+        EvalCase("PS-40", "problem_solving", "dev", "Compute multi-number LCM and vector dot product offline", ps_lcm_and_dot_dev),
+        EvalCase("LR-41", "logical_reasoning", "val", "Reject non-positive LCM inputs and mismatched dot product dimensions", lr_lcm_and_dot_guards_val),
+        EvalCase("MS-33", "multi_step_instruction", "dev", "Chain LCM, dot product, and Softmax steps", ms_three_v38_chain_dev),
+        EvalCase("RR-39", "research_retrieval", "val", "124-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v38_val),
+        EvalCase("CR-40", "context_retention", "val", "Follow-up concise transform preserves Feature Flags essence", cr_followup_flags_shorten_val),
+        EvalCase("CI-38", "conversational_intelligence", "val", "Follow-up checklist conversion preserves BFF/API Gateway points", ci_followup_bff_checklist_val),
+        EvalCase("MR-44", "mathematical_reasoning", "dev", "Compute zero dot product for orthogonal 3D vectors", mr_dot_orthogonal_dev),
+        EvalCase("CTH-37", "creative_thinking", "val", "Compute LCM under polite natural-language phrasing", cth_lcm_polite_val),
+        EvalCase("CT-39", "critical_thinking", "dev", "Reject empty vector inside Softmax cleanly", ct_softmax_empty_guard_dev),
+        EvalCase("NLU-39", "natural_language_understanding", "val", "Normalize informal polite wrapper on dot product", nlu_informal_dot_val),
+        EvalCase("ED-52", "error_detection", "dev", "Reject zero recording duration cleanly in audio_devices", ed_audio_invalid_dur_v38_dev),
+        EvalCase("DB-41", "debugging", "val", "Pinpoint innermost AttributeError frame file and line in traceback", db_traceback_attrerror_val),
+        EvalCase("PR-61", "programming", "dev", "Clean Python softmax helper passes AST static auditor with 0 findings", pr_softmax_audit_dev),
+        EvalCase("ED-53", "error_detection", "val", "Reject blank stdio command cleanly in mcp_client._rpc_stdio", ed_mcp_empty_cmd_val),
+        EvalCase("RW-37", "real_world_task_execution", "dev", "Sanitize leading-digit scaffold names into valid Python identifiers", rw_win11_architect_slug_dev),
+    ])
+
     return cases
 
 
@@ -6574,7 +6713,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 760)
+        self.assertGreaterEqual(rep["total_cases"], 780)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

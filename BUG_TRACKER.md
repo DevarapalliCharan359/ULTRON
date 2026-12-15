@@ -114,3 +114,4 @@
 | BUG-106 | Audit + Eval `ED-46` (`V35`) | `memory.py` | `ButlerMemory.add_task(None)` and `ButlerMemory.add_note(None)` crashed `AttributeError` calling `.strip()` | Fixed & Verified | Iter 603–620 |
 | BUG-107 | Audit + Eval `WA-38` (`V36`) | `config.py` | `save_config(cfg, str_path)` crashed `AttributeError` calling `.parent` and `.write_text()` on `str` | Fixed & Verified | Iter 623–640 |
 | BUG-108 | Audit + Eval `WA-39` (`V37`) | `launcher.py`, `test_ultron.py` | `resolve_target(None)` crashed `AttributeError` calling `.strip()`; `test_youtube_channel_fuzzy_match_without_channel_word` lacked `status_code=200` on `MagicMock` causing live YouTube fallback | Fixed & Verified | Iter 643–660 |
+| BUG-109 | Audit + Eval `WA-40` (`V38`) | `audio_devices.py` | `resolve_device(kind, None)` crashed `AttributeError` calling `query.strip()` | Fixed & Verified | Iter 663–680 |

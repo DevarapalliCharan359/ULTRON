@@ -128,7 +128,7 @@ def resolve_device(kind: str, query: str) -> dict[str, Any] | None:
     """Find a connected input ('mic') or output ('speaker') device by ID or substring."""
     devices = list_audio_devices()
     pool = devices["inputs"] if kind == "input" else devices["outputs"]
-    q = query.strip().lower()
+    q = ("" if query is None else str(query)).strip().lower()
     if not q:
         return None
     if q in {"default", "-1", "auto"}:
