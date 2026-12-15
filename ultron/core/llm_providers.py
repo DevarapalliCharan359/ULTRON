@@ -748,12 +748,16 @@ class LLMRouter:
                                     if raw and raw.startswith("data: ") and raw != "data: [DONE]":
                                         try:
                                             ev = json.loads(raw[6:])
+                                            if not isinstance(ev, dict):
+                                                continue
                                             choices = ev.get("choices") or []
                                             if choices and isinstance(choices[0], dict):
-                                                txt = str((choices[0].get("delta") or {}).get("content") or "")
-                                                if txt:
-                                                    yielded = True
-                                                    yield txt
+                                                delta = choices[0].get("delta")
+                                                if isinstance(delta, dict):
+                                                    txt = str(delta.get("content") or "")
+                                                    if txt:
+                                                        yielded = True
+                                                        yield txt
                                         except (ValueError, KeyError, IndexError):
                                             continue
                                 if yielded:
@@ -781,7 +785,10 @@ class LLMRouter:
                                 for raw in r.iter_lines(decode_unicode=True):
                                     if raw:
                                         try:
-                                            txt = str(json.loads(raw).get("response") or "")
+                                            obj = json.loads(raw)
+                                            if not isinstance(obj, dict):
+                                                continue
+                                            txt = str(obj.get("response") or "")
                                             if txt:
                                                 yielded = True
                                                 yield txt

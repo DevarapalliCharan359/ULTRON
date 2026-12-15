@@ -59,6 +59,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-44", "question": "derivative of x^3 at x 4", "answer": "#### 48"},
     {"id": "GSM-45", "question": "cagr start 1000 end 1440 years 2", "answer": "#### 20"},
     {"id": "GSM-46", "question": "stars and bars items 5 bins 3", "answer": "#### 21"},
+    {"id": "GSM-47", "question": "cosine similarity [3, 4] and [4, 3]", "answer": "#### 0.96"},
+    {"id": "GSM-48", "question": "moving average window 3 of 10, 14, 18, 22", "answer": "#### 18"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -307,6 +309,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def longest_common_prefix(strs: list[str]) -> str:\n    if not strs:\n        return ''\n    pref = strs[0]\n    for s in strs[1:]:\n        while not s.startswith(pref):\n            pref = pref[:-1]\n            if not pref:\n                return ''\n    return pref\n",
         "expect_clean": True,
         "tests": ["assert longest_common_prefix(['flower', 'flow', 'flight']) == 'fl'", "assert longest_common_prefix(['dog', 'car']) == ''"],
+    },
+    {
+        "id": "HE-43",
+        "code": "def cosine_sim(a: list[float], b: list[float]) -> float:\n    import math\n    if len(a) != len(b) or not a:\n        return 0.0\n    na = math.sqrt(sum(x * x for x in a))\n    nb = math.sqrt(sum(y * y for y in b))\n    if na == 0.0 or nb == 0.0:\n        return 0.0\n    return sum(x * y for x, y in zip(a, b)) / (na * nb)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(cosine_sim([3, 4], [4, 3]) - 0.96) < 1e-9", "assert cosine_sim([0, 0], [1, 1]) == 0.0"],
+    },
+    {
+        "id": "HE-44",
+        "code": "def sliding_window_max(nums: list[int], k: int) -> list[int]:\n    if k <= 0 or k > len(nums):\n        return []\n    return [max(nums[i:i + k]) for i in range(len(nums) - k + 1)]\n",
+        "expect_clean": True,
+        "tests": ["assert sliding_window_max([1, 3, -1, -3, 5, 3], 3) == [3, 3, 5, 5]", "assert sliding_window_max([1], 2) == []"],
     },
 ]
 

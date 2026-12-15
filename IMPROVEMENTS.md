@@ -76,3 +76,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 481–500 (**500 / 1,000 Halfway Milestone** — V29, 600 Cases)
 - Validated IPC port ranges & error handling in `main.try_activate_existing_instance()`, hardened `AutonomousTaskRunner._execute_tool()` against `None` percentages, blank `open_app` targets, and empty `mcp_call` specs (`task_runner.py`), added Docker/VMs/Kubernetes Pods & CI/CD Blue-Green/Canary/Rolling guides (`universal_assistant.py`), and added Compound CAGR, Combinatorics Stars-and-Bars, and discounted Cashflow NPV calculators (`brain.py`); expanded `eval_datasets.py` (`88 / 88`) and reached **600 / 600 V29 Pass** (`344,492.8 ms`) + **55 / 55 OK (`61.750s`)**.
+
+### Iterations 501–520 (V30 — 620 Cases)
+- Guarded OpenAI/Ollama `generate_stream()` against non-dict JSON chunks & heartbeats (`llm_providers.py`), configured `timeout=15.0` on `ButlerMemory._connect()` (`memory.py`), added Zero-Trust & OWASP API security, Kafka vs RabbitMQ, and BFS/Dijkstra/Bellman-Ford guides (`universal_assistant.py`), and added vector Cosine Similarity/L2 Distance, Simple Moving Average (SMA), and Exponential Moving Average (EMA) calculators (`brain.py`); expanded `eval_datasets.py` (`92 / 92`) and verified **620 / 620 V30 Pass** (`344,082.0 ms`) + **56 / 56 OK (`61.597s`)**.

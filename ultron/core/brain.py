@@ -1351,6 +1351,34 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        cos_m = re.search(
+            r"\bcosine\s+similarity\b.*?\s*\[([^\]]+)\].*?\[([^\]]+)\]",
+            cmd_low,
+        )
+        if cos_m:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cos_m.group(1))]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cos_m.group(2))]
+            if va or vb:
+                return {"action": "cosine_sim", "a": va, "b": vb}
+
+        sma_m = re.search(
+            r"\bmoving\s+average\b.*?\bwindow\s*=?\s*(-?\d+)\s+(?:of\s+)?([0-9.,\s-]+)$",
+            cmd_low,
+        )
+        if sma_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", sma_m.group(2))]
+            if vals:
+                return {"action": "moving_avg", "window": int(sma_m.group(1)), "vals": vals}
+
+        ema_m = re.search(
+            r"\bema\b.*?\balpha\s*=?\s*(-?\d+(?:\.\d+)?)\s+(?:of\s+)?([0-9.,\s-]+)$",
+            cmd_low,
+        )
+        if ema_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", ema_m.group(2))]
+            if vals:
+                return {"action": "ema_smooth", "alpha": float(ema_m.group(1)), "vals": vals}
+
         cagr_m = re.search(
             r"\bcagr\b.*?\bstart\s*=?\s*(-?\d+(?:\.\d+)?).*?\bend\s*=?\s*(-?\d+(?:\.\d+)?).*?\byears\s*=?\s*(-?\d+(?:\.\d+)?)",
             cmd_low,
@@ -3198,6 +3226,15 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "cosine_sim":
+            return BrainResponse(reply=self._eval_cosine_sim(list(intent.get("a") or []), list(intent.get("b") or [])))
+
+        if action == "moving_avg":
+            return BrainResponse(reply=self._eval_moving_avg(int(intent.get("window", 3)), list(intent.get("vals") or [])))
+
+        if action == "ema_smooth":
+            return BrainResponse(reply=self._eval_ema_smooth(float(intent.get("alpha", 0.5)), list(intent.get("vals") or [])))
 
         if action == "cagr_calc":
             return BrainResponse(
@@ -5237,6 +5274,42 @@ class UltronBrain:
         npv = pv - initial
         fmt_n = str(int(round(npv))) if abs(npv - round(npv)) < 1e-6 else str(round(npv, 4))
         return f"**Net Present Value (NPV @ `{rate*100:g}%`):** PV `{round(pv, 4):g}` - `{initial:g}` = **`{fmt_n}`**"
+
+    @staticmethod
+    def _eval_cosine_sim(a: list[float], b: list[float]) -> str:
+        """Compute cosine similarity and Euclidean L2 distance for equal-length vectors."""
+        import math
+
+        if not a or len(a) != len(b):
+            return f"Vectors must be non-empty and the same length/dimension (`len(a)={len(a)}`, `len(b)={len(b)}`)."
+        na = math.sqrt(sum(x * x for x in a))
+        nb = math.sqrt(sum(y * y for y in b))
+        if na == 0.0 or nb == 0.0:
+            return "Zero vector has undefined cosine similarity (requires non-zero magnitudes)."
+        dot = sum(x * y for x, y in zip(a, b))
+        cos_val = dot / (na * nb)
+        l2 = math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+        return f"**Vector Metrics:** Cosine Similarity = **`{round(cos_val, 6):g}`** | Euclidean L2 Distance = **`{round(l2, 6):g}`**"
+
+    @staticmethod
+    def _eval_moving_avg(window: int, vals: list[float]) -> str:
+        """Compute Simple Moving Average (SMA) over a numeric series."""
+        if window < 1 or window > len(vals):
+            return f"Moving average window must satisfy `1 <= window <= {len(vals)}` (got `window={window}`)."
+        avgs = [sum(vals[i : i + window]) / window for i in range(len(vals) - window + 1)]
+        fmt = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-6 else str(round(x, 4))
+        return f"**Simple Moving Average (window={window}):** `[" + ", ".join(fmt(v) for v in avgs) + "]`"
+
+    @staticmethod
+    def _eval_ema_smooth(alpha: float, vals: list[float]) -> str:
+        """Compute Exponential Moving Average (EMA) series for 0 < alpha <= 1."""
+        if not (0.0 < alpha <= 1.0):
+            return f"EMA smoothing requires `0 < alpha <= 1` (got `alpha={alpha:g}`)."
+        out = [vals[0]]
+        for x in vals[1:]:
+            out.append(alpha * x + (1.0 - alpha) * out[-1])
+        fmt = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-6 else str(round(x, 4))
+        return f"**Exponential Moving Average (α={alpha:g}):** `[" + ", ".join(fmt(v) for v in out) + "]`"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

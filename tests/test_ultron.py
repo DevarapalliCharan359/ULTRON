@@ -2247,6 +2247,53 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_501_to_520_stream_sqlite_security_kafka_graph_vec_sma_ema_v30(self) -> None:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        class _FakeSSE:
+            ok = True
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def iter_lines(self, decode_unicode=True):
+                return iter(['data: null', 'data: {"choices": [{"delta": {"content": "Hi"}}]}', 'data: [DONE]'])
+
+        r_oai = LLMRouter(AIConfig(provider="openai", openai_api_key="sk-x", openai_base_url="https://api.openai.com/v1"))
+        with patch("ultron.core.llm_providers.requests.post", return_value=_FakeSSE()):
+            self.assertEqual("".join(r_oai.generate_stream("hi")), "Hi")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertIn("least privilege", brain.process("Explain Zero Trust architecture and OWASP API security").reply.lower())
+                self.assertIn("replay", brain.process("Compare Kafka vs RabbitMQ for event streaming").reply.lower())
+                self.assertIn("bellman-ford", brain.process("Compare BFS vs Dijkstra vs Bellman-Ford").reply.lower())
+
+                cos_r = brain.process("cosine similarity [3, 4] and [4, 3]").reply
+                self.assertIn("0.96", cos_r)
+                self.assertIn("1.414", cos_r)
+                self.assertIn("same length", brain.process("cosine similarity [1, 2] and [1, 2, 3]").reply.lower())
+                self.assertIn("zero vector", brain.process("cosine similarity [0, 0] and [1, 2]").reply.lower())
+
+                sma_r = brain.process("moving average window 3 of 10, 14, 18, 22").reply
+                self.assertIn("14", sma_r)
+                self.assertIn("18", sma_r)
+                self.assertIn("22.5", brain.process("ema alpha 0.5 of 10, 20, 30").reply)
+                self.assertIn("0 < alpha <= 1", brain.process("ema alpha 1.5 of 10, 20").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

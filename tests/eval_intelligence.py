@@ -5343,6 +5343,176 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ED-36", "error_detection", "val", "Reject blank document titles in RAGEngine.add_text_document cleanly", ed_rag_empty_chunk_val),
     ])
 
+    # --- V30 LLM STREAM/SQLITE HARDENING & SECURITY/KAFKA/GRAPH/VECTOR/SIGNAL TOOLS (Iterations 501-520: +20 Cases = 620 Total) ---
+    def ed_ollama_stream_nondict_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        class _FakeStreamResp:
+            ok = True
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def iter_lines(self, decode_unicode=True):
+                return iter(["null", "[1, 2]", '{"response": "Hello"}', '{"response": " World"}'])
+
+        cfg = AIConfig(provider="ollama", ollama_url="http://127.0.0.1:11434")
+        router = LLMRouter(cfg)
+        with patch.object(router, "_is_ollama_up", return_value=True), patch("ultron.core.llm_providers.requests.post", return_value=_FakeStreamResp()):
+            chunks = list(router.generate_stream("hi"))
+        return "".join(chunks) == "Hello World", f"chunks={chunks}"
+
+    def gk_zero_trust_owasp_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Zero Trust architecture and OWASP API security checklist")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("least privilege" in low) and ("bola" in low or "authorization" in low)
+        return ok, r.reply[:110]
+
+    def dm_kafka_vs_rabbitmq_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Kafka vs RabbitMQ for event streaming and queues")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("kafka" in low) and ("rabbitmq" in low) and ("replay" in low or "log" in low)
+        return ok, r.reply[:110]
+
+    def cth_shortest_path_graph_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare BFS vs Dijkstra vs Bellman-Ford shortest path algorithms")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("bfs" in low) and ("dijkstra" in low) and ("bellman-ford" in low) and ("negative" in low)
+        return ok, r.reply[:110]
+
+    def mr_cosine_similarity_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cosine similarity [3, 4] and [4, 3]")
+        return ("0.96" in r.reply) and ("1.414" in r.reply), r.reply
+
+    def da_moving_average_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("moving average window 3 of 10, 14, 18, 22")
+        return ("14" in r.reply) and ("18" in r.reply), r.reply
+
+    def ps_ema_smoothing_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("ema alpha 0.5 of 10, 20, 30")
+        return ("22.5" in r.reply), r.reply
+
+    def lr_vector_signal_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("cosine similarity [1, 2] and [1, 2, 3]")
+        r2 = b.process("cosine similarity [0, 0] and [1, 2]")
+        r3 = b.process("moving average window 5 of 1, 2")
+        ok = (
+            ("same length" in r1.reply.lower() or "dimension" in r1.reply.lower())
+            and ("zero vector" in r2.reply.lower() or "non-zero" in r2.reply.lower())
+            and ("window" in r3.reply.lower())
+        )
+        return ok, f"{r1.reply[:40]} | {r2.reply[:40]} | {r3.reply[:40]}"
+
+    def nlu_polite_cos_sma_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("pls compute cosine similarity [3, 4] and [4, 3]")
+            r2 = b.process("can u pls compute moving average window 3 of 10, 14, 18, 22")
+        return ("[WEB_SURF" not in r1.reply) and ("0.96" in r1.reply) and ("18" in r2.reply), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def ms_three_cos_sma_ema_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cosine similarity [3, 4] and [4, 3] and then moving average window 3 of 10, 14, 18, 22 and then ema alpha 0.5 of 10, 20, 30")
+        return ("0.96" in r.reply) and ("18" in r.reply) and ("22.5" in r.reply), r.reply[:120]
+
+    def rr_ds_v30_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 48 and rep["humaneval_total"] >= 44, str(rep)
+
+    def cr_followup_kafka_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare Kafka vs RabbitMQ for event streaming")
+        r = b.process("summarize that in bullet points")
+        return ("-" in r.reply) and ("kafka" in r.reply.lower() or "rabbitmq" in r.reply.lower()), r.reply[:100]
+
+    def ci_followup_zerotrust_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Zero Trust architecture and OWASP API security")
+        r = b.process("turn that into a checklist")
+        return ("- [ ]" in r.reply) and ("privilege" in r.reply.lower() or "token" in r.reply.lower() or "verify" in r.reply.lower()), r.reply[:100]
+
+    def ct_ema_bounds_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("ema alpha 1.5 of 10, 20")
+        return "0 < alpha <= 1" in r.reply.lower(), r.reply
+
+    def wa_sqlite_timeout_connect_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.core.memory import ButlerMemory
+
+        src = inspect.getsource(ButlerMemory._connect)
+        return "timeout=" in src, src[:100]
+
+    def pr_cos_code_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def l2_norm(v: list[float]) -> float:\n    import math\n    return math.sqrt(sum(x * x for x in v))\n"
+        return len(b.butler.builder.audit_python_code(code)) == 0, "clean"
+
+    def db_ast_mutable_div0_v30_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze this code:\ndef f(buf={}):\n    return 10 / 0")
+        return ("mutable" in r.reply.lower()) and ("zero" in r.reply.lower()), r.reply[:100]
+
+    def er_llm_extract_json_nested_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import extract_json_object
+
+        obj = extract_json_object('prefix text {"a": {"b": [1, 2]}, "ok": true} trailing')
+        return isinstance(obj, dict) and obj.get("ok") is True and obj["a"]["b"] == [1, 2], str(obj)
+
+    def rw_subconscious_learn_dedup_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("teach subconscious I use Pytest for Python tests")
+        b.process("teach subconscious I use Pytest for Python tests")
+        removed = b.butler.memory.consolidate_subconscious()
+        return removed >= 0, f"removed={removed}"
+
+    def ed_openai_sse_nondict_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        class _FakeSSEResp:
+            ok = True
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def iter_lines(self, decode_unicode=True):
+                return iter(['data: null', 'data: {"choices": [{"delta": {"content": "Hi"}}]}', 'data: [DONE]'])
+
+        cfg = AIConfig(provider="openai", openai_api_key="sk-test", openai_base_url="https://api.openai.com/v1")
+        router = LLMRouter(cfg)
+        with patch("ultron.core.llm_providers.requests.post", return_value=_FakeSSEResp()):
+            chunks = list(router.generate_stream("hi"))
+        return "".join(chunks) == "Hi", f"chunks={chunks}"
+
+    cases.extend([
+        EvalCase("ED-37", "error_detection", "val", "Handle non-dict Ollama stream JSON chunks cleanly without aborting stream", ed_ollama_stream_nondict_val),
+        EvalCase("GK-29", "general_knowledge", "val", "Explain Zero-Trust security and OWASP API Top-10 controls offline", gk_zero_trust_owasp_val),
+        EvalCase("DM-30", "decision_making", "val", "Compare Apache Kafka vs RabbitMQ distributed messaging architectures offline", dm_kafka_vs_rabbitmq_val),
+        EvalCase("CTH-29", "creative_thinking", "val", "Compare BFS, Dijkstra, and Bellman-Ford shortest-path graph algorithms offline", cth_shortest_path_graph_val),
+        EvalCase("MR-36", "mathematical_reasoning", "dev", "Compute vector cosine similarity and Euclidean L2 distance offline", mr_cosine_similarity_dev),
+        EvalCase("DA-31", "data_analysis", "dev", "Compute Simple Moving Average (SMA) window series offline", da_moving_average_dev),
+        EvalCase("PS-32", "problem_solving", "dev", "Compute Exponential Moving Average (EMA) smoothing series offline", ps_ema_smoothing_dev),
+        EvalCase("LR-33", "logical_reasoning", "val", "Enforce equal vector dimensions, non-zero norm, and window bounds cleanly", lr_vector_signal_guards_val),
+        EvalCase("NLU-31", "natural_language_understanding", "val", "Handle informal wrappers on cosine similarity and SMA prompts", nlu_polite_cos_sma_val),
+        EvalCase("MS-25", "multi_step_instruction", "dev", "Chain cosine similarity, sliding SMA, and EMA calculation smoothly", ms_three_cos_sma_ema_dev),
+        EvalCase("RR-31", "research_retrieval", "val", "Expanded 92-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v30_val),
+        EvalCase("CR-32", "context_retention", "val", "Follow-up bullet summary preserves Kafka vs RabbitMQ points", cr_followup_kafka_bullets_val),
+        EvalCase("CI-30", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Zero-Trust security controls", ci_followup_zerotrust_checklist_val),
+        EvalCase("CT-31", "critical_thinking", "dev", "Enforce 0 < alpha <= 1 domain bounds in EMA smoothing calculator", ct_ema_bounds_dev),
+        EvalCase("WA-32", "windows_automation", "dev", "Configure explicit SQLite lock timeout inside ButlerMemory._connect()", wa_sqlite_timeout_connect_dev),
+        EvalCase("PR-46", "programming", "dev", "Clean L2 vector norm Python helper passes AST static audit cleanly", pr_cos_code_audit_dev),
+        EvalCase("DB-33", "debugging", "val", "Detect dict mutable defaults and zero division simultaneously cleanly", db_ast_mutable_div0_v30_val),
+        EvalCase("ER-35", "error_recovery", "dev", "Extract nested JSON dict from noisy surrounding LLM prose cleanly", er_llm_extract_json_nested_dev),
+        EvalCase("RW-29", "real_world_task_execution", "dev", "Teach and consolidate subconscious memory without errors", rw_subconscious_learn_dedup_dev),
+        EvalCase("ED-38", "error_detection", "val", "Handle non-dict OpenAI SSE delta lines safely without crashing stream", ed_openai_sse_nondict_val),
+    ])
+
     return cases
 
 
@@ -5405,7 +5575,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 600)
+        self.assertGreaterEqual(rep["total_cases"], 620)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

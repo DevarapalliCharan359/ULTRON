@@ -634,6 +634,21 @@
 - **Verification (`task-3257`)**: `compileall` clean; `eval_datasets.py`: **88 / 88** (`46/46` GSM8K, `42/42` HumanEval); `eval_intelligence.py`: **600 / 600 (100.0%)** Dev `290/290` + Val `310/310` (`344,492.8 ms`, RSS `607.3 MB`); `unittest`: **55 / 55 OK (`61.750s`)**.
 - **Outcome**: **COMPLETE (500 / 1,000 Halfway Milestone Reached)**.
 
-## Next Planned Iterations (501+)
-- **Iterations 501–520 (V30 — 620 Cases; Universal Engineering, Config/LLM Hardening & Signal/Graph/Finance)**: Audit `ultron/core/llm_providers.py` OpenAI/Claude/Gemini/Ollama edge error-handling (`180–450` remaining nuances) & `ultron/core/rag.py` chunking/metadata bounds; deepen Universal Assistant coverage (Zero-Trust / Defense-in-Depth & OWASP API Top-10 security checklist, Event-Driven / Kafka vs RabbitMQ pub-sub queue guide, Shortest-Path BFS/Dijkstra/Bellman-Ford selection guide, Cosine Similarity / L2 Euclidean vector distance calculator, Simple Moving Average & Exponential Smoothing EMA); expand `eval_datasets.py` (`88 -> 92`) and `eval_intelligence.py` (`600 -> 620`).
+## Iterations 501–502 — LLM Stream/SQLite Audit & V30 Pre-Fix Baseline
+- **Objective**: Audit `llm_providers.py` SSE/NDJSON streaming loops & `memory.py` SQLite lock resilience, expand `eval_datasets.py` (`88 -> 92`) and `eval_intelligence.py` (`600 -> 620`), and capture Pre-Fix V30 Baseline.
+- **Pre-Fix Baseline (`task-3282`)**: `90 / 92` Datasets (`46/48` GSM8K, `44/44` HumanEval); `584 / 620 (94.2%)` Benchmark (`293/299` Dev, `291/321` Val, `387,331.2 ms`, RSS `601.6 MB`).
+
+## Iterations 503–520 — Stream/SQLite Hardening, Zero-Trust/Kafka/Shortest-Path Guides & Vector/SMA/EMA Solvers (620 / 620 Verified)
+- **Objective**: Eliminate streaming non-dict heartbeat aborts and SQLite transient lock failures while deepening Universal Assistant security/streaming/graph intelligence through `620 / 620`.
+- **Changes**:
+  - `ultron/core/llm_providers.py`: Guarded OpenAI SSE & Ollama NDJSON streaming parsers against non-dict JSON chunks (`null`, arrays) and non-dict `delta` payloads so keepalive frames never abort `generate_stream()`.
+  - `ultron/core/memory.py`: Configured explicit `timeout=15.0` on `sqlite3.connect()` inside `_connect()` for multi-threaded GUI/worker concurrency stability.
+  - `ultron/core/universal_assistant.py`: Added Zero-Trust Architecture & OWASP API Security checklist, Apache Kafka vs. RabbitMQ distributed messaging comparison, and BFS vs. Dijkstra vs. Bellman-Ford shortest-path algorithm guide inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_cosine_sim()` (cosine similarity + Euclidean L2 distance with equal-dimension & non-zero norm guards), `_eval_moving_avg()` (SMA window `1..N`), and `_eval_ema_smooth()` (EMA `0 < alpha <= 1`).
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`92 / 92`), benchmark (`620 / 620`), added `test_mission_iterations_501_to_520_stream_sqlite_security_kafka_graph_vec_sma_ema_v30`, and verified **620 / 620 OK** (`task-3300`).
+- **Verification (`task-3300`)**: `compileall` clean; `eval_datasets.py`: **92 / 92** (`48/48` GSM8K, `44/44` HumanEval); `eval_intelligence.py`: **620 / 620 (100.0%)** Dev `299/299` + Val `321/321` (`344,082.0 ms`, RSS `604.6 MB`); `unittest`: **56 / 56 OK (`61.597s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (521+)
+- **Iterations 521–540 (V31 — 640 Cases; Voice/TTS Hardening & Circuit Breaker/Cache Eviction/Hamming/Pearson Tools)**: Audit `ultron/core/voice.py` edge cases (`strip_wake_word`, `compose_spoken_response` SSML escaping, empty transcript guards) and `ultron/skills/edge_browser.py` automation timeouts; expand Universal Assistant software reliability intelligence (Circuit Breaker / Bulkhead / Retry with Jitter pattern, Cache Eviction Policies `LRU` vs `LFU` vs `FIFO`, Pearson Sample Correlation `r`, Hamming & Levenshtein Edit Distance calculators); expand `eval_datasets.py` (`92 -> 96`) and `eval_intelligence.py` (`620 -> 640`).
 

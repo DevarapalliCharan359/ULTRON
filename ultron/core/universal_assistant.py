@@ -232,6 +232,32 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Zero-Trust Security & OWASP API Top-10 Checklist
+    if re.search(r"\bzero[- ]?trust\b", low) or (re.search(r"\bowasp\b", low) and re.search(r"\bapi\b|\bsecurity\b", low)):
+        return (
+            "**Zero-Trust Architecture & OWASP API Security Checklist:**\n"
+            "- **Verify Explicitly & Least Privilege**: Authenticate every request via short-lived scoped tokens (mTLS/OIDC) instead of trusting network perimeter.\n"
+            "- **Object-Level Authorization (BOLA/IDOR)**: Enforce server-side ownership/RBAC checks on every resource ID, never trusting client-supplied user/tenant fields.\n"
+            "- **Rate Limiting & Telemetry**: Enforce strict schema validation, per-identity quotas/throttling, minimal error exposure, and centralized security audit logging."
+        )
+
+    # Apache Kafka vs RabbitMQ Event Streaming & Message Queues
+    if re.search(r"\bkafka\b", low) and re.search(r"\brabbitmq\b", low):
+        return (
+            "**Distributed Messaging Comparison: Apache Kafka vs. RabbitMQ:**\n"
+            "- **Apache Kafka**: Distributed partitioned append-only commit log with retention & offset **replay**; ideal for high-throughput event streaming, CDC telemetry, and fan-out consumer groups.\n"
+            "- **RabbitMQ**: Smart AMQP message broker deleting messages upon ACK, offering flexible exchanges/bindings, priority queues, and per-task work distribution."
+        )
+
+    # Shortest-Path Graph Algorithms: BFS vs Dijkstra vs Bellman-Ford
+    if len([t for t in ("bfs", "dijkstra", "bellman-ford", "bellman ford") if t in low]) >= 2:
+        return (
+            "**Shortest-Path Graph Algorithms Selection:**\n"
+            "- **BFS (`O(V + E)`)**: Optimal for **unweighted** graphs (all edge weights equal).\n"
+            "- **Dijkstra (`O((V + E) log V)`)**: Fast priority-queue search for **non-negative** weighted edges.\n"
+            "- **Bellman-Ford (`O(V * E)`)**: Handles **negative edge weights** safely and detects negative-weight cycles."
+        )
+
     # Docker Containers vs VMs vs Kubernetes Pods
     if re.search(r"\b(?:docker|containers?)\b", low) and re.search(r"\b(?:vm|vms|virtual\s+machines?|kubernetes|pods?|k8s)\b", low):
         return (
