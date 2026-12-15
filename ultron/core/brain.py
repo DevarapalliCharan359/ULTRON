@@ -793,6 +793,42 @@ class UltronBrain:
         sql_m = re.match(r"^format\s+sql\s*:\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
         if sql_m:
             return {"action": "format_sql", "sql": sql_m.group(1).strip()}
+        bin_m = re.match(
+            r"^(?:compute\s+|calculate\s+|what(?:'s|\s+is)\s+(?:the\s+)?)?binomial\s+(?:probability|pmf)\s+n\s+(\d+)\s+k\s+(\d+)\s+p\s+(-?\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if bin_m:
+            return {"action": "binom_prob", "n": int(bin_m.group(1)), "k": int(bin_m.group(2)), "p": float(bin_m.group(3))}
+        pois_m = re.match(
+            r"^(?:compute\s+|calculate\s+|what(?:'s|\s+is)\s+(?:the\s+)?)?poisson\s+(?:probability|pmf)\s+(?:lambda|rate|mean)\s+(-?\d+(?:\.\d+)?)\s+k\s+(\d+)\??$",
+            cmd_low,
+        )
+        if pois_m:
+            return {"action": "poisson_prob", "lam": float(pois_m.group(1)), "k": int(pois_m.group(2))}
+        zs_m = re.match(
+            r"^(?:compute\s+|calculate\s+|what(?:'s|\s+is)\s+(?:the\s+)?)?z[\s\-]?score\s+x\s+(-?\d+(?:\.\d+)?)\s+(?:mean|mu)\s+(-?\d+(?:\.\d+)?)\s+(?:std|sd|sigma)\s+(-?\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if zs_m:
+            return {"action": "zscore", "x": float(zs_m.group(1)), "mean": float(zs_m.group(2)), "std": float(zs_m.group(3))}
+        rgb_m = re.match(
+            r"^convert\s+rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)\s+(?:to|in)\s+hex\??$",
+            cmd_low,
+        )
+        if rgb_m:
+            return {"action": "color_conv", "mode": "rgb2hex", "r": int(rgb_m.group(1)), "g": int(rgb_m.group(2)), "b": int(rgb_m.group(3))}
+        hex_col_m = re.match(
+            r"^convert\s+(?:hex\s+)?#?([0-9a-f]{3}|[0-9a-f]{6})\s+(?:to|in)\s+rgb\??$",
+            cmd_low,
+        )
+        if hex_col_m and ("#" in cmd_low or len(hex_col_m.group(1)) == 6):
+            return {"action": "color_conv", "mode": "hex2rgb", "hex": hex_col_m.group(1)}
+        wsec_m = re.match(
+            r"^(?:explain|what(?:'s|\s+is))\s+(?:the\s+|an?\s+)?(?:browser\s+)?(cookie\s+samesite|samesite\s+cookie|httponly\s+cookie|secure\s+cookie(?:\s+attribute)?|cors\s+preflight)(?:\s+attribute|\s+flag)?\??$",
+            cmd_low,
+        )
+        if wsec_m:
+            return {"action": "web_sec_explain", "topic": wsec_m.group(1)}
         url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE)
         if url_m:
             return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
@@ -1224,7 +1260,8 @@ class UltronBrain:
             r"\b(?:stopiteration|systemexit|keyboardinterrupt)\b|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
-            r"database\s+is\s+locked|(?:unique|foreign\s+key)\s+constraint\s+failed|crashloopbackoff|http\s+429|too\s+many\s+requests)",
+            r"database\s+is\s+locked|(?:unique|foreign\s+key)\s+constraint\s+failed|crashloopbackoff|http\s+429|too\s+many\s+requests|"
+            r"conflict\s*\([^)]+\):\s*merge\s+conflict|merge\s+conflict\s+in|rebase-merge|currently\s+rebasing|detached\s+head)",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -2301,6 +2338,43 @@ class UltronBrain:
         if action == "format_sql":
             return BrainResponse(reply=self._format_sql_query(str(intent.get("sql", ""))))
 
+        if action == "binom_prob":
+            import math as _m
+
+            n = int(intent.get("n", 0))
+            k = int(intent.get("k", 0))
+            p = float(intent.get("p", 0.0))
+            if not (0 <= k <= n <= 500) or not (0.0 <= p <= 1.0):
+                return BrainResponse(reply="Binomial bounds require `0 <= k <= n <= 500` and probability `p` between `0` and `1`.")
+            prob = _m.comb(n, k) * (p**k) * ((1.0 - p) ** (n - k))
+            return BrainResponse(reply=f"**Binomial `P(X={k})` (`n={n}, p={p:g}`):** **`{round(prob, 6):g}`**")
+
+        if action == "poisson_prob":
+            import math as _m
+
+            lam = float(intent.get("lam", 0.0))
+            k = int(intent.get("k", 0))
+            if lam < 0 or not (0 <= k <= 500):
+                return BrainResponse(reply="Poisson requires `lambda >= 0` and `0 <= k <= 500`.")
+            prob = _m.exp(-lam) * (lam**k) / _m.factorial(k)
+            return BrainResponse(reply=f"**Poisson `P(X={k})` (`lambda={lam:g}`):** **`{round(prob, 6):g}`**")
+
+        if action == "zscore":
+            x_v = float(intent.get("x", 0.0))
+            mu = float(intent.get("mean", 0.0))
+            sd = float(intent.get("std", 1.0))
+            if sd <= 0:
+                return BrainResponse(reply="Standard deviation `std` must be strictly positive (`> 0`).")
+            z = (x_v - mu) / sd
+            fmt = int(round(z)) if abs(z - round(z)) < 1e-12 else round(z, 4)
+            return BrainResponse(reply=f"**Standard Normal Z-Score:** `z = ({x_v:g} - {mu:g}) / {sd:g}` = **`{fmt}`**")
+
+        if action == "color_conv":
+            return BrainResponse(reply=self._convert_rgb_hex(intent))
+
+        if action == "web_sec_explain":
+            return BrainResponse(reply=self._explain_web_security_concept(str(intent.get("topic", ""))))
+
         if action == "simple_interest":
             p = float(intent.get("principal", 0.0))
             r = float(intent.get("rate", 0.0))
@@ -2523,6 +2597,8 @@ class UltronBrain:
         if action == "add_task":
             active = self.config.butler.active_project
             task = self.butler.memory.add_task(str(intent.get("title", "")), project_name=active)
+            if not task or "id" not in task:
+                return BrainResponse(reply="Task title cannot be empty.")
             self._last_task_ref = str(task.get("id", ""))
             if task.get("duplicate"):
                 return BrainResponse(reply=f"Task **#{task['id']}** is already pending: {task['title']}")
@@ -2547,6 +2623,8 @@ class UltronBrain:
         if action == "remember_note":
             content = str(intent.get("content", "")).strip()
             note = self.butler.memory.add_note(content, project_name=self.config.butler.active_project)
+            if not note or "id" not in note:
+                return BrainResponse(reply="Note content cannot be empty.")
             self.butler.rag.add_text_document(f"note_{note['id']}", note["content"], collection="notes")
             kv_m = re.match(r"^(?:my\s+)?([a-z0-9 _-]{2,32})\s+is\s+.+$", content.lower())
             if kv_m:
@@ -4151,6 +4229,9 @@ class UltronBrain:
             ("unicodeencodeerror", "UnicodeEncodeError", "Output stream cannot encode Unicode characters — configure `encoding='utf-8'` on file/stdout handles."),
             ("nameerror", "NameError", "Variable or symbol referenced before assignment or outside scope — check spelling and import statements."),
             ("crashloopbackoff", "Kubernetes CrashLoopBackOff (Exit 137 / OOMKilled)", "Container exited repeatedly (exit code 137 indicates SIGKILL / Out-Of-Memory `OOMKilled`) — check `kubectl logs --previous`, raise container memory limits, or fix startup exception."),
+            ("merge conflict", "Git Merge Conflict", "Edit conflicted files to resolve `<<<<<<<`, `=======`, `>>>>>>>` markers cleanly, run `git add <file>`, and finish with `git commit` (or `git rebase --continue`)."),
+            ("rebase-merge", "Git Interrupted Rebase", "An interactive or normal rebase is still in progress (`rebase-merge` exists) — finish conflicts then run `git rebase --continue`, or cancel safely with `git rebase --abort`."),
+            ("detached head", "Git Detached HEAD State", "You checked out a raw commit rather than a branch — attach commits cleanly via `git switch -c <new-branch>` or return to main via `git checkout main`."),
             ("'nonetype' object has no attribute", "AttributeError (NoneType)", "An expression returned `None` before attribute access — guard `if obj is not None:` or verify upstream helper returns."),
             ("timeouterror", "TimeoutError", "Operation exceeded time limit — check network reachability, increase socket/HTTP timeout, or retry with backoff."),
             ("stopiteration", "StopIteration", "Iterator exhausted inside `next(it)` — supply a default fallback (`next(it, None)`) or iterate via a `for` loop."),
@@ -5331,3 +5412,44 @@ class UltronBrain:
         for idx, orig in enumerate(strings):
             masked = masked.replace(f"__SQLSTR_{idx}__", orig)
         return f"**Formatted SQL:**\n```sql\n{masked}\n```"
+
+    @staticmethod
+    def _convert_rgb_hex(intent: dict[str, Any]) -> str:
+        """Convert CSS colors between rgb(r, g, b) and #RGB / #RRGGBB hex offline."""
+        mode = str(intent.get("mode", ""))
+        if mode == "rgb2hex":
+            r, g, b_v = int(intent.get("r", 0)), int(intent.get("g", 0)), int(intent.get("b", 0))
+            if not all(0 <= c <= 255 for c in (r, g, b_v)):
+                return "RGB color channels must each be between `0` and `255`."
+            return f"**Color Hex:** `rgb({r}, {g}, {b_v})` -> **`#{r:02X}{g:02X}{b_v:02X}`**"
+        h_raw = str(intent.get("hex", "")).lstrip("#")
+        if len(h_raw) == 3:
+            h_raw = "".join(ch * 2 for ch in h_raw)
+        if len(h_raw) != 6:
+            return f"Invalid hex color `#{h_raw}`."
+        r, g, b_v = int(h_raw[0:2], 16), int(h_raw[2:4], 16), int(h_raw[4:6], 16)
+        return f"**Color RGB:** `#{h_raw.upper()}` -> **`rgb({r}, {g}, {b_v})`**"
+
+    @staticmethod
+    def _explain_web_security_concept(topic: str) -> str:
+        """Explain browser cookies and CORS preflight security concepts offline."""
+        t = topic.lower().strip()
+        if "samesite" in t:
+            return (
+                "**Cookie `SameSite` Attribute:** Controls cross-site cookie transmission to defend against CSRF attacks — "
+                "`Strict` blocks all cross-site sends, `Lax` allows safe top-level GET navigations, and `None` requires `Secure` HTTPS."
+            )
+        if "httponly" in t:
+            return (
+                "**Cookie `HttpOnly` Flag:** Prevents client-side JavaScript (`document.cookie`) from reading the cookie, "
+                "reducing session-token theft risk during XSS vulnerabilities."
+            )
+        if "secure" in t:
+            return (
+                "**Cookie `Secure` Attribute:** Restricts transmission of the cookie exclusively to encrypted HTTPS connections "
+                "(protecting credentials against plaintext network sniffing)."
+            )
+        return (
+            "**CORS Preflight (`OPTIONS`):** Before sending non-simple cross-origin requests (custom headers, `PUT`/`DELETE`, JSON `Content-Type`), "
+            "browsers automatically send an HTTP `OPTIONS` preflight check verifying `Access-Control-Allow-Origin` and `Access-Control-Allow-Methods`."
+        )

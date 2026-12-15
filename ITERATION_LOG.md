@@ -500,3 +500,20 @@
 ## Next Planned Iterations (321+)
 - **Iterations 321–340 (V21 — 440 Cases)**: Audit remaining paths in `edge_browser.py`, `subconscious.py`, `agent_builder.py` (`1–177` & `260–348`), and `brain.py` (`2235–3570` / remaining handlers); add binomial probability (`B(n, k, p)`), RGB <-> Hex color converter, URL/CORS SameSite cookie security explainer, Git merge-conflict & rebase recovery diagnostic rules, and harmonic/arithmetic/geometric checks + median absolute deviation (`MAD`) vs variance summary; expand `eval_datasets.py` (`52 -> 56`) and `eval_intelligence.py` (`420 -> 440` V21 cases).
 
+## Iterations 321–322 — UI/Brain Cross-Module Audit, 56-Item Dataset Suite & 440-Case V21 Baseline
+- **Objective**: Audit `ui/app.py` (`1–206`, `543–700`, `1180–1325`) & `brain.py` (`2235–2835`); expand `eval_datasets.py` (`52 -> 56`) and `eval_intelligence.py` (`420 -> 440` V21 cases, ensuring offscreen `QApplication` initialization in `WA-23`).
+- **Pre-Fix V21 Baseline**: **411 / 440 (93.4%)** (Dev `206/215 = 95.8%`, Val `205/225 = 91.1%`, `200,634.3 ms`, RSS `601.4 MB`, Datasets `54/56`), surfacing concrete bugs (`CT-22` `add_task`/`remember_note` blank `KeyError: 'id'`, `ED-22` `<https://...>` `&gt;` autolink capture + CRLF code fence + hardcoded `Drive C:` alert, `WA-23` non-strict b64 avatar decode, plus offline gaps `CI-21`, `ER-25`, `MR-27`, `PS-23`, `DA-22`, `GK-20`, `DB-24`, `PR-36`, `RR-11..22` `56/56`, `LR-24`, `DM-21`, `NLU-22`, `CTH-20`, `MS-16`, `PR-37`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 323–340 — UI Rendering/Telemetry Fixes, Blank Note/Task Guards, Prob/Color/Cookie/Git Tools & V21 Verification
+- **Objective**: Resolve every surfaced V21 issue cleanly and verify the entire 440-case benchmark and 48-test unit suite.
+- **Changes**:
+  - `ui/app.py`: Enforced `validate=True` inside `_get_raw_avatar_pixmap()`, added `\r?\n` CRLF support inside `_render_markdown_html()` fenced code blocks, excluded `&gt;`/`&lt;`/`&quot;` entity suffixes from bare URL matching, and replaced hardcoded `Drive C:` in `_check_proactive_health()` with `snap.get("drive", "C:")`.
+  - `brain.py`: Guarded `add_task` and `remember_note` against empty `{}` returns from `ButlerMemory` (`KeyError: 'id'`); added binomial PMF, Poisson PMF, z-score, `_convert_rgb_hex()` (`rgb(...)` <-> `#RGB`/`#RRGGBB`), `_explain_web_security_concept()` (`SameSite`, `HttpOnly`, `Secure`, `CORS preflight`), and Git `CONFLICT`/merge/rebase/detached-HEAD traceback triggers + remediation rules.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`, `README.md`: Expanded datasets (`56 / 56`), added `test_mission_iterations_321_to_336_ui_blank_binom_color_git_v21`, verified **440 / 440 V21**, and synced `README.md` + tracking docs.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **56 / 56** (`30/30` GSM8K, `26/26` HumanEval); `eval_intelligence.py`: **440 / 440 (100.0%)** Dev `215/215` + Val `225/225` (`211,076.8 ms`, RSS `602.8 MB`); `unittest`: **48 / 48 OK (`task-2700`, spanned host sleep)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (341+)
+- **Iterations 341–360 (V22 — 460 Cases)**: Audit remaining paths in `brain.py` (`2836–3569` remaining Win11/web/chaining handlers, `1245–1595` intent patterns) and `ui/app.py` (`701–1179` Inspector tabs, Welcome cards, Tray menu, Settings actions); add YAML-to-JSON / INI-style key-value parser, HTTP cache `ETag`/`Cache-Control` decision guide, continuous uniform/exponential expected value & variance, quadratic roots / Vieta sum-product check, and Python `PermissionError`/Windows `Access is denied` / `OSError` errno table; expand `eval_datasets.py` (`56 -> 60`) and `eval_intelligence.py` (`440 -> 460` V22 cases).
+

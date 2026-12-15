@@ -41,6 +41,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-26", "question": "volume of pyramid base 6 height 5", "answer": "#### 60"},
     {"id": "GSM-27", "question": "surface area of sphere radius 3", "answer": "#### 113.0973"},
     {"id": "GSM-28", "question": "area of trapezoid bases 6 and 10 height 4", "answer": "#### 32"},
+    {"id": "GSM-29", "question": "binomial probability n 5 k 2 p 0.5", "answer": "#### 0.3125"},
+    {"id": "GSM-30", "question": "z score x 85 mean 75 std 5", "answer": "#### 2"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -181,6 +183,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def dot_vec(a: list[int], b: list[int]) -> int:\n    return sum(x * y for x, y in zip(a, b))\n",
         "expect_clean": True,
         "tests": ["assert dot_vec([1, 2, 3], [4, 5, 6]) == 32", "assert dot_vec([], []) == 0"],
+    },
+    {
+        "id": "HE-25",
+        "code": "def count_set_bits(n: int) -> int:\n    return bin(max(0, n)).count('1')\n",
+        "expect_clean": True,
+        "tests": ["assert count_set_bits(29) == 4", "assert count_set_bits(0) == 0"],
+    },
+    {
+        "id": "HE-26",
+        "code": "def clamp_values(vals: list[int], lo: int, hi: int) -> list[int]:\n    return [max(lo, min(hi, v)) for v in vals]\n",
+        "expect_clean": True,
+        "tests": ["assert clamp_values([-3, 5, 12], 0, 10) == [0, 5, 10]", "assert clamp_values([], 0, 1) == []"],
     },
 ]
 

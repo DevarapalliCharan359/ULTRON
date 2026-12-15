@@ -1822,6 +1822,51 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_321_to_336_ui_blank_binom_color_git_v21(self) -> None:
+        import inspect
+        from ultron.ui import app as ui_app
+
+        h1 = ui_app._render_markdown_html("Visit <https://example.com> now")
+        self.assertIn('href="https://example.com"', h1)
+        self.assertNotIn('&gt;"', h1)
+        h2 = ui_app._render_markdown_html("```python\r\nx = 1\r\n```")
+        self.assertIn("<pre", h2)
+        self.assertIn("x = 1", h2)
+        src_health = inspect.getsource(ui_app.UltronWindow._check_proactive_health)
+        self.assertIn("drive", src_health)
+        src_av = inspect.getsource(ui_app._get_raw_avatar_pixmap)
+        self.assertIn("validate=True", src_av)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertIn("empty", brain._execute_intent({"action": "add_task", "title": "  "}, "add task").reply.lower())
+                self.assertIn("empty", brain._execute_intent({"action": "remember_note", "content": "  "}, "remember that").reply.lower())
+
+                self.assertIn("0.3125", brain.process("binomial probability n 5 k 2 p 0.5").reply)
+                self.assertIn("<= n", brain.process("binomial probability n 5 k 6 p 0.5").reply)
+                self.assertIn("0.224", brain.process("poisson probability lambda 3 k 2").reply)
+                self.assertIn("2", brain.process("z score x 85 mean 75 std 5").reply)
+                self.assertIn("-1.5", brain.process("z score x 60 mean 75 std 10").reply)
+                self.assertIn("#FF8000", brain.process("convert rgb(255, 128, 0) to hex").reply.upper())
+                self.assertIn("rgb(56, 189, 248)", brain.process("convert #38bdf8 to rgb").reply.lower())
+                self.assertIn("rgb(0, 255, 136)", brain.process("convert #0F8 to rgb").reply.lower())
+                self.assertIn("csrf", brain.process("explain cookie SameSite").reply.lower())
+                self.assertIn("javascript", brain.process("what is HttpOnly cookie?").reply.lower())
+                self.assertIn("https", brain.process("explain Secure cookie attribute").reply.lower())
+                self.assertIn("options", brain.process("explain CORS preflight").reply.lower())
+                self.assertIn("git", brain.process("CONFLICT (content): Merge conflict in app.py").reply.lower())
+                self.assertIn("--abort", brain.process("fatal: It seems that there is already a rebase-merge directory").reply.lower())
+                self.assertIn("branch", brain.process("Note: switching to abc1234 — detached HEAD state").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -68,7 +68,7 @@ def _get_raw_avatar_pixmap() -> QPixmap:
                 pm.load(str(asset_path))
             if pm.isNull():
                 b64_clean = "".join(ULTRON_AVATAR_B64.split())
-                pm.loadFromData(base64.b64decode(b64_clean), "JPG")
+                pm.loadFromData(base64.b64decode(b64_clean, validate=True), "JPG")
         except Exception:
             pass
         _RAW_AVATAR_PM = pm
@@ -155,7 +155,7 @@ def _render_markdown_html(text: str) -> str:
         code_blocks.append(code_html)
         return token
 
-    working = re.sub(r"```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```", _stash_code, text)
+    working = re.sub(r"```([a-zA-Z0-9_+-]*)\r?\n([\s\S]*?)```", _stash_code, text)
     safe = html.escape(working)
 
     safe = re.sub(
@@ -188,7 +188,7 @@ def _render_markdown_html(text: str) -> str:
 
     safe = re.sub(r"\[([^\]\n]+)\]\((https?://[^\s<>\")]+)\)", _stash_md_link, safe)
     safe = re.sub(
-        r"(https?://[^\s<\"']+)",
+        r"(https?://(?:(?!&(?:gt|lt|quot);)[^\s<\"'])+)",
         lambda m: (
             f'<a href="{m.group(1).rstrip(".,)")}" style="color:#38bdf8;">'
             f'{m.group(1).rstrip(".,)")}</a>'
@@ -1282,7 +1282,8 @@ class UltronWindow(QMainWindow):
             if snap["ram_percent"] >= 92:
                 alerts.append(f"RAM usage high ({snap['ram_percent']}%)")
             if snap["c_free_gb"] <= 5.0:
-                alerts.append(f"Drive C: low space ({snap['c_free_gb']} GB free)")
+                drv = snap.get("drive", "C:")
+                alerts.append(f"Drive {drv} low space ({snap['c_free_gb']} GB free)")
             if alerts and self.tray.isVisible():
                 self.tray.showMessage("ULTRON System Alert", " • ".join(alerts), QSystemTrayIcon.MessageIcon.Warning, 5000)
         except Exception:

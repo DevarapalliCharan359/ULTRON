@@ -3916,6 +3916,158 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-19", "real_world_task_execution", "dev", "Deterministic autonomous goal executes health check, task list, and markdown report artifact", rw_goal_health_report_exec_dev),
     ])
 
+    # --- V21 HARDER BENCHMARK SUITE (Iteration 322 Expansion: +20 Cases = 440 Total) ---
+    def ct_brain_blank_task_note_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b._execute_intent({"action": "add_task", "title": "   "}, "add task   ")
+            r2 = b._execute_intent({"action": "remember_note", "content": "   "}, "remember that   ")
+        return ("empty" in r1.reply.lower()) and ("empty" in r2.reply.lower()), f"{r1.reply} | {r2.reply}"
+
+    def ed_ui_autolink_crlf_health_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.ui import app as ui_app
+
+        h1 = ui_app._render_markdown_html("Visit <https://example.com> now")
+        h2 = ui_app._render_markdown_html("```python\r\nx = 1\r\n```")
+        src_health = inspect.getsource(ui_app.UltronWindow._check_proactive_health)
+        ok_link = 'href="https://example.com"' in h1 and "&gt;\"" not in h1
+        ok_code = "<pre" in h2 and "x = 1" in h2
+        ok_drv = 'get("drive"' in src_health or "get('drive'" in src_health
+        return ok_link and ok_code and ok_drv, f"link={ok_link}, code={ok_code}, drv={ok_drv}"
+
+    def ci_cookie_samesite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain cookie SameSite")
+            r2 = b.process("what is HttpOnly cookie?")
+        ok = ("[WEB_SURF" not in r1.reply and "csrf" in r1.reply.lower()) and (
+            "[WEB_SURF" not in r2.reply and "javascript" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def er_git_conflict_recover_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("CONFLICT (content): Merge conflict in ultron/core/brain.py")
+            r2 = b.process("Note: switching to commit abc1234 — you are in 'detached HEAD' state")
+        ok = ("merge" in r1.reply.lower() or "git" in r1.reply.lower()) and ("branch" in r2.reply.lower() or "checkout" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def mr_binomial_prob_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("binomial probability n 5 k 2 p 0.5")
+        return ("[WEB_SURF" not in r.reply) and ("0.3125" in r.reply), r.reply
+
+    def ps_poisson_prob_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("poisson probability lambda 3 k 2")
+        return ("[WEB_SURF" not in r.reply) and ("0.224" in r.reply), r.reply
+
+    def da_zscore_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("z score x 85 mean 75 std 5")
+        return ("[WEB_SURF" not in r.reply) and ("2" in r.reply), r.reply
+
+    def gk_cors_preflight_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("explain CORS preflight")
+        return ("[WEB_SURF" not in r.reply) and ("options" in r.reply.lower()), r.reply
+
+    def db_git_rebase_err_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("fatal: It seems that there is already a rebase-merge directory")
+        return ("rebase" in r.reply.lower() and ("--continue" in r.reply.lower() or "--abort" in r.reply.lower())), r.reply
+
+    def pr_rgb_to_hex_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("convert rgb(255, 128, 0) to hex")
+            r2 = b.process("convert #38bdf8 to rgb")
+        ok = ("[WEB_SURF" not in r1.reply and "#FF8000" in r1.reply.upper()) and (
+            "[WEB_SURF" not in r2.reply and "rgb(56, 189, 248)" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def rr_ds_v21_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 56, str(ds)
+
+    def lr_zscore_neg_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("z score x 60 mean 75 std 10")
+        return ("[WEB_SURF" not in r.reply) and ("-1.5" in r.reply), r.reply
+
+    def dm_cookie_secure_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("explain Secure cookie attribute")
+        return ("[WEB_SURF" not in r.reply) and ("https" in r.reply.lower()), r.reply
+
+    def nlu_polite_rgb_binom_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please convert rgb(15, 23, 42) to hex?")
+            r2 = b.process("can you compute binomial probability n 4 k 2 p 0.5?")
+        ok = ("#0F172A" in r1.reply.upper()) and ("0.375" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def wa_ui_avatar_b64_strict_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.ui import app as ui_app
+
+        _qapp = ui_app.QApplication.instance() or ui_app.QApplication(["ultron", "-platform", "offscreen"])
+        src = inspect.getsource(ui_app._get_raw_avatar_pixmap)
+        pm = ui_app._load_ultron_avatar_pixmap(48)
+        return ("validate=True" in src) and (not pm.isNull()) and pm.width() == 48, f"valid={not pm.isNull()}"
+
+    def cr_task_pronoun_complete_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("add task benchmark audit v21")
+        r = b.process("complete it")
+        return ("completed task" in r.reply.lower()) and ("benchmark audit v21" in r.reply.lower()), r.reply
+
+    def cth_hex_short_color_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("convert #0F8 to rgb")
+        return ("[WEB_SURF" not in r.reply) and ("rgb(0, 255, 136)" in r.reply.lower()), r.reply
+
+    def ms_three_z_rgb_cookie_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("z score x 90 mean 70 std 10 and then convert #FF0080 to rgb and then explain cookie SameSite")
+        ok = ("2" in r.reply) and ("rgb(255, 0, 128)" in r.reply.lower()) and ("csrf" in r.reply.lower())
+        return ok, r.reply
+
+    def pr_binom_edge_k_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("binomial probability n 5 k 0 p 0.2")
+            r2 = b.process("binomial probability n 5 k 6 p 0.5")
+        ok = ("0.3277" in r1.reply or "0.32768" in r1.reply) and ("<= n" in r2.reply or "between" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def rw_auditor_v21_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        bad_py = "def f(x=[]):\n    return 1 / 0\n"
+        issues = b.butler.builder.audit_python_code(bad_py)
+        return len(issues) >= 2 and any("mutable" in i.lower() for i in issues) and any("zero" in i.lower() for i in issues), str(issues)
+
+    cases.extend([
+        EvalCase("CT-22", "critical_thinking", "dev", "Guard add_task and remember_note brain handlers against KeyError on blank inputs", ct_brain_blank_task_note_dev),
+        EvalCase("ED-22", "error_detection", "val", "Fix UI <https://...> &gt; autolink corruption, CRLF code blocks, and dynamic health drive", ed_ui_autolink_crlf_health_val),
+        EvalCase("CI-21", "conversational_intelligence", "val", "Explain browser SameSite and HttpOnly cookie security controls offline", ci_cookie_samesite_val),
+        EvalCase("ER-25", "error_recovery", "dev", "Diagnose Git merge conflicts and detached HEAD state offline", er_git_conflict_recover_dev),
+        EvalCase("MR-27", "mathematical_reasoning", "dev", "Compute exact binomial PMF P(X=k) for B(n, p) offline", mr_binomial_prob_dev),
+        EvalCase("PS-23", "problem_solving", "dev", "Compute exact Poisson PMF P(X=k) for lambda offline", ps_poisson_prob_dev),
+        EvalCase("DA-22", "data_analysis", "dev", "Compute standard normal z-score (x - mean) / std offline", da_zscore_dev),
+        EvalCase("GK-20", "general_knowledge", "val", "Explain browser CORS preflight OPTIONS mechanism offline", gk_cors_preflight_val),
+        EvalCase("DB-24", "debugging", "val", "Diagnose interrupted Git rebase-merge directory errors offline", db_git_rebase_err_val),
+        EvalCase("PR-36", "programming", "dev", "Convert CSS/UI colors between RGB and Hex formats offline", pr_rgb_to_hex_dev),
+        EvalCase("RR-22", "research_retrieval", "val", "Expanded 56-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v21_val),
+        EvalCase("LR-24", "logical_reasoning", "dev", "Handle negative below-mean z-score computation accurately offline", lr_zscore_neg_dev),
+        EvalCase("DM-21", "decision_making", "val", "Explain Secure cookie attribute HTTPS requirement offline", dm_cookie_secure_val),
+        EvalCase("NLU-22", "natural_language_understanding", "val", "Handle polite wrappers on RGB->Hex and Binomial probability calculators", nlu_polite_rgb_binom_val),
+        EvalCase("WA-23", "windows_automation", "dev", "Render 48px circular ULTRON HUD avatar strictly using validate=True base64 decode", wa_ui_avatar_b64_strict_dev),
+        EvalCase("CR-22", "context_retention", "val", "Complete most recently created Butler task via conversational pronoun ('complete it')", cr_task_pronoun_complete_val),
+        EvalCase("CTH-20", "creative_thinking", "val", "Expand shorthand 3-digit CSS hex colors (#0F8) to full RGB channels offline", cth_hex_short_color_val),
+        EvalCase("MS-16", "multi_step_instruction", "dev", "Chain z-score, hex->RGB color conversion, and SameSite cookie explainer cleanly", ms_three_z_rgb_cookie_dev),
+        EvalCase("PR-37", "programming", "val", "Enforce binomial bounds k <= n while computing valid edge probabilities cleanly", pr_binom_edge_k_val),
+        EvalCase("RW-20", "real_world_task_execution", "dev", "Static AST auditor catches mutable defaults and division-by-zero simultaneously", rw_auditor_v21_dev),
+    ])
+
     return cases
 
 
@@ -3978,7 +4130,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 420)
+        self.assertGreaterEqual(rep["total_cases"], 440)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 
