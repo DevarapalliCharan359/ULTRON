@@ -1351,6 +1351,38 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        mol_m = re.search(
+            r"\bmolarity\b.*?\bmoles\s*=?\s*(-?\d+(?:\.\d+)?).*?\bliters\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if mol_m:
+            return {"action": "molarity", "moles": float(mol_m.group(1)), "liters": float(mol_m.group(2))}
+
+        gas_m = re.search(
+            r"\bideal\s+gas\b.*?\bn\s*=?\s*(-?\d+(?:\.\d+)?).*?\bt\s*=?\s*(-?\d+(?:\.\d+)?).*?\bv\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if gas_m:
+            return {
+                "action": "ideal_gas",
+                "n": float(gas_m.group(1)),
+                "t": float(gas_m.group(2)),
+                "v": float(gas_m.group(3)),
+            }
+
+        eig_m = re.search(
+            r"\beigenvalues\b.*\[\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*,\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*\]",
+            cmd_low,
+        )
+        if eig_m:
+            return {
+                "action": "eigenvalues_2x2",
+                "a": float(eig_m.group(1)),
+                "b": float(eig_m.group(2)),
+                "c": float(eig_m.group(3)),
+                "d": float(eig_m.group(4)),
+            }
+
         kin_m = re.search(
             r"\bkinematics\b.*?\bv0\s*=?\s*(-?\d+(?:\.\d+)?).*?\ba\s*=?\s*(-?\d+(?:\.\d+)?).*?\bt\s*=?\s*(-?\d+(?:\.\d+)?)",
             cmd_low,
@@ -3096,6 +3128,24 @@ class UltronBrain:
                     str(intent.get("left", "")),
                     str(intent.get("op", "")),
                     str(intent.get("right", "")),
+                )
+            )
+
+        if action == "molarity":
+            return BrainResponse(reply=self._eval_molarity(float(intent.get("moles", 0.0)), float(intent.get("liters", 1.0))))
+
+        if action == "ideal_gas":
+            return BrainResponse(
+                reply=self._eval_ideal_gas(float(intent.get("n", 1.0)), float(intent.get("t", 273.15)), float(intent.get("v", 1.0)))
+            )
+
+        if action == "eigenvalues_2x2":
+            return BrainResponse(
+                reply=self._eval_eigenvalues_2x2(
+                    float(intent.get("a", 0.0)),
+                    float(intent.get("b", 0.0)),
+                    float(intent.get("c", 0.0)),
+                    float(intent.get("d", 0.0)),
                 )
             )
 
@@ -4911,6 +4961,49 @@ class UltronBrain:
             h = -(p * math.log2(p) + (1.0 - p) * math.log2(1.0 - p))
         fmt_n = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-9 else str(round(x, 6))
         return f"**Shannon Binary Entropy (`p={p:g}`):** `H(p)` = **`{fmt_n(h)}`** bits"
+
+    @staticmethod
+    def _eval_molarity(moles: float, liters: float) -> str:
+        """Compute solution molarity M = moles / liters."""
+        if moles < 0 or liters <= 0:
+            return f"Molarity requires `moles >= 0` and positive volume `liters > 0` (got `moles={moles:g}`, `liters={liters:g}`)."
+        m = moles / liters
+        fmt_n = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-9 else str(round(x, 6))
+        return f"**Molarity (`M = mol/L`):** `{moles:g} / {liters:g}` = **`{fmt_n(m)} M`**"
+
+    @staticmethod
+    def _eval_ideal_gas(n: float, t: float, v: float) -> str:
+        """Solve Ideal Gas Law P = (n * R * T) / V in atm."""
+        if n <= 0 or t <= 0 or v <= 0:
+            return f"Ideal Gas Law requires positive moles (`n > 0`), Kelvin temperature (`T > 0`), and volume (`V > 0`)."
+        r_const = 0.082057366
+        p = (n * r_const * t) / v
+        fmt_n = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-9 else str(round(x, 4))
+        return f"**Ideal Gas Pressure (`PV = nRT`):** `({n:g} * 0.082057 * {t:g}) / {v:g}` = **`{fmt_n(p)} atm`**"
+
+    @staticmethod
+    def _eval_eigenvalues_2x2(a: float, b: float, c: float, d: float) -> str:
+        """Compute trace, determinant, and eigenvalues of a 2x2 matrix."""
+        import math
+
+        tr = a + d
+        det = a * d - b * c
+        disc = tr * tr - 4.0 * det
+        fmt_n = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-9 else str(round(x, 6))
+        if disc >= 0:
+            sq = math.sqrt(disc)
+            l1 = (tr + sq) / 2.0
+            l2 = (tr - sq) / 2.0
+            eig_str = f"`{fmt_n(l1)}` and `{fmt_n(l2)}`"
+        else:
+            re_p = tr / 2.0
+            im_p = math.sqrt(-disc) / 2.0
+            eig_str = f"`{fmt_n(re_p)} + {fmt_n(im_p)}i` and `{fmt_n(re_p)} - {fmt_n(im_p)}i`"
+        return (
+            f"**2x2 Matrix Spectrum (`[[{fmt_n(a)}, {fmt_n(b)}], [{fmt_n(c)}, {fmt_n(d)}]]`):**\n"
+            f"- **Trace**: `{fmt_n(tr)}` | **Determinant**: `{fmt_n(det)}`\n"
+            f"- **Eigenvalues**: {eig_str}"
+        )
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

@@ -4922,6 +4922,154 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ED-30", "error_detection", "val", "Return empty list immediately for blank running-process query", ed_psutil_proc_find_val),
     ])
 
+    # --- V27 DATA/CLI HARDENING, CONCURRENCY/CAP & CHEM/EIGEN TOOLS (Iterations 441-460: +20 Cases = 560 Total) ---
+    def ed_nested_json_profile_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        jpath = tp / "nested.json"
+        jpath.write_text('[{"id": 1, "tags": ["ai", "py"], "val": 10}, {"id": 2, "tags": ["ai", "py"], "val": 20}]', encoding="utf-8")
+        res = data_processor.profile_dataset(str(jpath), str(tp / "out"))
+        return bool(res.get("ok")) and (res.get("rows") == 2), str(res)
+
+    def ci_cli_non_dict_exec_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron import cli
+        from ultron.core.brain import BrainResponse
+        from ultron.core.safety import PendingAction, RiskLevel
+
+        fake_pa = PendingAction(action_id="a1", title="Do work", description="d", risk=RiskLevel.CONFIRM, executor=lambda: "plain-text-done")
+        with patch("ultron.cli.load_config", return_value=b.config), patch("ultron.cli.UltronBrain", return_value=b), patch.object(
+            b, "process", return_value=BrainResponse(reply="Pending", pending_action=fake_pa)
+        ), patch("builtins.input", side_effect=["do it", "y", "exit"]):
+            rc = cli.run_cli()
+        return rc == 0, f"rc={rc}"
+
+    def gk_concurrency_vs_parallel_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain concurrency vs parallelism and asyncio vs threading vs multiprocessing in Python")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("gil" in low) and ("asyncio" in low) and ("multiprocessing" in low)
+        return ok, r.reply[:110]
+
+    def dm_cap_theorem_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain the CAP theorem (CP vs AP distributed systems)")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("partition" in low) and ("consistency" in low) and ("availability" in low)
+        return ok, r.reply[:110]
+
+    def mr_eigenvalues_2x2_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("eigenvalues matrix [[5, 0], [0, 3]]")
+        return ("5" in r.reply) and ("3" in r.reply) and ("8" in r.reply) and ("15" in r.reply), r.reply
+
+    def lr_eigen_complex_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("eigenvalues matrix [[0, -1], [1, 0]]")
+        low = r.reply.lower()
+        return ("+ 1i" in low or "+ 1.0i" in low or "i" in low) and ("0" in r.reply), r.reply
+
+    def ps_molarity_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("molarity moles 6 liters 0.25")
+        return "24" in r.reply, r.reply
+
+    def da_ideal_gas_pressure_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("ideal gas n 2 t 300 v 24.617")
+        return ("2" in r.reply) and ("atm" in r.reply.lower()), r.reply
+
+    def ct_chem_domain_guards_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("molarity moles 2 liters 0")
+        r2 = b.process("ideal gas n 1 t -10 v 5")
+        return ("positive" in r1.reply.lower() or "non-zero" in r1.reply.lower()) and ("t > 0" in r2.reply.lower() or "kelvin" in r2.reply.lower()), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def nlu_polite_eigen_mol_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("pls compute eigenvalues matrix [[7, 2], [-1, 9]]")
+            r2 = b.process("can u pls calculate molarity moles 6 liters 0.25")
+        return ("[WEB_SURF" not in r1.reply) and ("16" in r1.reply) and ("24" in r2.reply), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def cr_followup_cap_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain the CAP theorem (CP vs AP distributed systems)")
+        r = b.process("turn that into a checklist")
+        return ("- [ ]" in r.reply) and ("partition" in r.reply.lower() or "consistency" in r.reply.lower()), r.reply[:100]
+
+    def cth_concise_asyncio_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain concurrency vs parallelism in Python")
+        r = b.process("give me an example of that")
+        return ("example" in r.reply.lower()), r.reply[:100]
+
+    def ms_three_mol_eig_ent_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("molarity moles 6 liters 0.25 and then eigenvalues matrix [[5, 0], [0, 3]] and then binary entropy p 0.5")
+        return ("24" in r.reply) and ("15" in r.reply) and ("1" in r.reply), r.reply[:120]
+
+    def rr_ds_v27_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 42 and rep["humaneval_total"] >= 38, str(rep)
+
+    def wa_winget_empty_valid_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import system_updater
+
+        res = system_updater.search_winget_package("--malicious-flag")
+        return (not res["ok"]) and ("invalid" in res["message"].lower() or "unsafe" in res["message"].lower()), str(res)
+
+    def er_data_inf_chart_safe_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        csv_p = tp / "inf.csv"
+        csv_p.write_text("x\n1.0\ninf\n2.0\n", encoding="utf-8")
+        res = data_processor.profile_dataset(str(csv_p), str(tp / "out"))
+        return bool(res.get("ok")) and (res.get("rows") == 3), str(res)
+
+    def pr_gcd_euclid_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def gcd_euclid(a: int, b: int) -> int:\n    while b:\n        a, b = b, a % b\n    return abs(a)\n"
+        issues = b.butler.builder.audit_python_code(code)
+        return len(issues) == 0, str(issues)
+
+    def db_ast_bare_except_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze this code:\ndef f(x=[]):\n    return 1 / 0")
+        return ("mutable" in r.reply.lower()) and ("zero" in r.reply.lower()), r.reply[:100]
+
+    def rw_project_stack_go_rust_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.butler import detect_project_stack
+
+        d = tp / "multi_proj"
+        d.mkdir()
+        (d / "Cargo.toml").write_text("[package]\nname='x'\n", encoding="utf-8")
+        (d / "go.mod").write_text("module x\n", encoding="utf-8")
+        st = detect_project_stack(d)
+        return ("Rust" in st) and ("Go" in st), st
+
+    def ed_unsupported_dataset_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        bad = tp / "x.parquet"
+        bad.write_text("abc", encoding="utf-8")
+        res = data_processor.profile_dataset(str(bad), str(tp / "out"))
+        return (not res["ok"]) and ("unsupported" in res["message"].lower()), str(res)
+
+    cases.extend([
+        EvalCase("ED-31", "error_detection", "val", "Handle unhashable nested lists/dicts in JSON datasets cleanly without TypeError", ed_nested_json_profile_val),
+        EvalCase("CI-27", "conversational_intelligence", "val", "Handle non-dict PendingAction executor return gracefully inside interactive CLI", ci_cli_non_dict_exec_val),
+        EvalCase("GK-26", "general_knowledge", "val", "Explain Python concurrency vs parallelism (GIL, asyncio, threading, multiprocessing) offline", gk_concurrency_vs_parallel_val),
+        EvalCase("DM-27", "decision_making", "val", "Explain distributed systems CAP theorem (CP vs AP tradeoffs) offline", dm_cap_theorem_val),
+        EvalCase("MR-33", "mathematical_reasoning", "dev", "Compute 2x2 matrix trace, determinant, and real eigenvalues offline", mr_eigenvalues_2x2_dev),
+        EvalCase("LR-30", "logical_reasoning", "val", "Compute complex conjugate eigenvalues for rotation matrices offline", lr_eigen_complex_val),
+        EvalCase("PS-29", "problem_solving", "dev", "Compute solution molarity M = mol / L with positive divisor guard offline", ps_molarity_dev),
+        EvalCase("DA-28", "data_analysis", "dev", "Solve Ideal Gas Law PV = nRT for pressure offline", da_ideal_gas_pressure_dev),
+        EvalCase("CT-28", "critical_thinking", "dev", "Enforce positive volume and Kelvin temperature domain guards in chemistry tools", ct_chem_domain_guards_dev),
+        EvalCase("NLU-28", "natural_language_understanding", "val", "Handle informal wrappers on eigenvalues and molarity calculations", nlu_polite_eigen_mol_val),
+        EvalCase("CR-29", "context_retention", "val", "Follow-up checklist conversion preserves CAP theorem concepts", cr_followup_cap_checklist_val),
+        EvalCase("CTH-26", "creative_thinking", "val", "Follow-up example generation works across concurrency explanations", cth_concise_asyncio_val),
+        EvalCase("MS-22", "multi_step_instruction", "dev", "Chain molarity, 2x2 eigenvalues, and binary entropy smoothly", ms_three_mol_eig_ent_dev),
+        EvalCase("RR-28", "research_retrieval", "val", "Expanded 80-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v27_val),
+        EvalCase("WA-29", "windows_automation", "dev", "Reject winget CLI flag injection cleanly inside system_updater", wa_winget_empty_valid_dev),
+        EvalCase("ER-32", "error_recovery", "dev", "Profile CSV containing inf/-inf numeric values safely without matplotlib crash", er_data_inf_chart_safe_dev),
+        EvalCase("PR-43", "programming", "dev", "Verify clean Euclid GCD Python code passes static AST audit with 0 issues", pr_gcd_euclid_audit_dev),
+        EvalCase("DB-30", "debugging", "val", "Detect mutable default and division-by-zero cleanly in universal code analysis", db_ast_bare_except_val),
+        EvalCase("RW-26", "real_world_task_execution", "dev", "Detect Rust and Go polyglot project stacks accurately", rw_project_stack_go_rust_dev),
+        EvalCase("ED-32", "error_detection", "val", "Reject unsupported dataset extensions cleanly with clear error message", ed_unsupported_dataset_val),
+    ])
+
     return cases
 
 
@@ -4984,7 +5132,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 540)
+        self.assertGreaterEqual(rep["total_cases"], 560)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

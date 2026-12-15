@@ -67,3 +67,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 421–440 (V26 — 540 Cases)
 - Guarded non-object JSON in `check_authenticode_signature()` (`app_verifier.py`), blocked dangerous `file:`/`smb:`/`ldap:`/`view-source:`/`telnet:` URIs and checked `webbrowser.open()` status (`launcher.py`), added REST/GraphQL/gRPC architecture table and ACID/BASE database guide (`universal_assistant.py`), and added 1D Kinematics, Ohm's Law + Power, and Shannon binary entropy calculators (`brain.py`); expanded `eval_datasets.py` (`76 / 76`) and verified **540 / 540 V26 Pass** (`299,875.0 ms`) + **52 / 52 OK (`58.274s`)**.
+
+### Iterations 441–460 (V27 — 560 Cases)
+- Fixed nested-list `TypeError` and `inf`/`-inf` numpy/matplotlib warnings in `data_processor.profile_dataset()`, guarded non-dict `PendingAction` executor returns in `cli.run_cli()`, clamped timeout bounds in `system_updater._run_cmd()`, added Concurrency/Parallelism (`GIL`/`asyncio`/`multiprocessing`) and CAP Theorem guides (`universal_assistant.py`), and added Molarity `M = mol/L`, Ideal Gas `PV = nRT`, and 2x2 Matrix Eigenvalue/Trace calculators (`brain.py`); expanded `eval_datasets.py` (`80 / 80`) and verified **560 / 560 V27 Pass** (`374,903.9 ms`) + **53 / 53 OK (`75.383s`)**.

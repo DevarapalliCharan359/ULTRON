@@ -74,7 +74,7 @@ def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
     numeric_cols = df.select_dtypes(include="number").columns.tolist()
     numeric_summary: dict[str, dict[str, float]] = {}
     if numeric_cols and rows > 0:
-        desc = df[numeric_cols].describe().round(3)
+        desc = df[numeric_cols].replace([float("inf"), float("-inf")], float("nan")).describe().round(3)
 
         def _safe_num(val: Any) -> float:
             try:
@@ -92,7 +92,14 @@ def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
             }
 
     chart_path = ""
-    has_finite_numeric = bool(numeric_cols and rows > 0 and df[numeric_cols[0]].dropna().shape[0] > 0)
+    finite_series = (
+        pd.to_numeric(df[numeric_cols[0]], errors="coerce")
+        .replace([float("inf"), float("-inf")], pd.NA)
+        .dropna()
+        if numeric_cols and rows > 0
+        else pd.Series(dtype=float)
+    )
+    has_finite_numeric = bool(numeric_cols and rows > 0 and finite_series.shape[0] > 0)
     if has_finite_numeric:
         out_dir = Path(output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +107,7 @@ def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
         try:
             fig, ax = plt.subplots(figsize=(7, 4))
             col0 = numeric_cols[0]
-            df[col0].dropna().head(50).plot(kind="hist" if rows > 10 else "bar", ax=ax, color="#00d4ff", edgecolor="#0f172a")
+            finite_series.head(50).plot(kind="hist" if rows > 10 else "bar", ax=ax, color="#00d4ff", edgecolor="#0f172a")
             ax.set_title(f"{p.name} — {col0}")
             ax.set_facecolor("#0f172a")
             fig.patch.set_facecolor("#0f172a")
@@ -115,13 +122,21 @@ def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
         except Exception:
             plt.close("all")
 
+    if rows > 0:
+        try:
+            dup_count = int(df.duplicated().sum())
+        except TypeError:
+            dup_count = int(df.astype(str).duplicated().sum())
+    else:
+        dup_count = 0
+
     return {
         "ok": True,
         "kind": "tabular",
         "file": str(p),
         "rows": rows,
         "columns": cols,
-        "duplicate_rows": int(df.duplicated().sum()) if rows > 0 else 0,
+        "duplicate_rows": dup_count,
         "column_names": [str(c) for c in df.columns],
         "dtypes": dtypes,
         "missing_values": null_counts,

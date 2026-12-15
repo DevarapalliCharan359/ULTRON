@@ -87,7 +87,11 @@ def run_cli(voice_mode: bool = False, wake_mode: bool = False) -> int:
                 if ans in {"y", "yes"}:
                     try:
                         result = resp.pending_action.executor()
-                        out = result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
+                        out = (
+                            result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
+                            if isinstance(result, dict)
+                            else str(result)
+                        )
                         print(f"\nULTRON:\n{out}")
                     except Exception as exc:
                         print(f"\nULTRON [Action Error]: {exc}")

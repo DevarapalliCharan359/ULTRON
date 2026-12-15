@@ -587,6 +587,22 @@
 - **Verification (`task-3115`)**: `compileall` clean; `eval_datasets.py`: **76 / 76** (`40/40` GSM8K, `36/36` HumanEval); `eval_intelligence.py`: **540 / 540 (100.0%)** Dev `263/263` + Val `277/277` (`299,875.0 ms`, RSS `609.1 MB`); `unittest`: **52 / 52 OK (`58.274s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (441+)
-- **Iterations 441–460 (V27 — 560 Cases; Universal Planning, File/CLI Hardening & Linear Algebra/Concurrency/SQL)**: Audit `ultron/cli.py` (`1–140`), `ultron/skills/data_processor.py` (`1–200`), and `ultron/skills/system_updater.py` (`1–140`) for input validation/error-handling bugs; expand Universal Assistant knowledge (Concurrency vs. Parallelism & Thread/Async/Process tradeoff guide, CAP Theorem `CP`/`AP` distributed systems guide, Linear Algebra eigenvalues/trace/2x2 inverse check, Chemistry ideal gas `PV=nRT` / molarity calculator); expand `eval_datasets.py` (`76 -> 80`) and `eval_intelligence.py` (`540 -> 560`).
+## Iterations 441–442 — Data/CLI/Updater Audit & V27 Pre-Fix Baseline
+- **Objective**: Audit `cli.py`, `data_processor.py`, and `system_updater.py`, expand `eval_datasets.py` (`76 -> 80`) and `eval_intelligence.py` (`540 -> 560`), and capture Pre-Fix V27 Baseline.
+- **Pre-Fix Baseline (`task-3143`)**: `78 / 80` Datasets (`40/42` GSM8K, `38/38` HumanEval); `532 / 560 (95.0%)` Benchmark (`267/272` Dev, `265/288` Val, `359,027.8 ms`, RSS `618.3 MB`).
+
+## Iterations 443–460 — Data/CLI/Updater Hardening, Concurrency/CAP Guides & Chemistry/Eigenvalue Solvers (560 / 560 Verified)
+- **Objective**: Resolve every surfaced `data_processor`/`cli`/`system_updater` edge failure cleanly and verify `560 / 560` + `53 / 53 OK`.
+- **Changes**:
+  - `ultron/skills/data_processor.py`: Fixed `TypeError: unhashable type: 'list'` on nested JSON datasets in `profile_dataset()` via stringified duplicate fallback, and scrubbed `inf`/`-inf` values prior to `describe()` and `matplotlib` charting (eliminating numpy/matplotlib `RuntimeWarning` crashes).
+  - `ultron/cli.py`: Guarded non-dict `PendingAction` executor returns (`isinstance(result, dict)`) so CLI never crashes with `'str' object has no attribute 'get'`.
+  - `ultron/skills/system_updater.py`: Clamped `_run_cmd()` subprocess timeout cleanly to `1..600s`.
+  - `ultron/core/universal_assistant.py`: Added Python Concurrency vs. Parallelism (`asyncio`/`threading`/`multiprocessing`/GIL) guide and distributed systems CAP Theorem (`CP` vs `AP`) guide inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_molarity()` (`M = mol/L`), `_eval_ideal_gas()` (`PV = nRT` pressure in atm with positive `n`/`T`/`V` guards), and `_eval_eigenvalues_2x2()` (trace, determinant, real & complex conjugate spectrum).
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`80 / 80`), benchmark (`560 / 560`), added `test_mission_iterations_441_to_460_data_cli_updater_concurrency_cap_chem_eigen_v27`, and verified **560 / 560 OK** (`task-3166`).
+- **Verification (`task-3166`)**: `compileall` clean; `eval_datasets.py`: **80 / 80** (`42/42` GSM8K, `38/38` HumanEval); `eval_intelligence.py`: **560 / 560 (100.0%)** Dev `272/272` + Val `288/288` (`374,903.9 ms`, RSS `329.4 MB`); `unittest`: **53 / 53 OK (`75.383s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (461+)
+- **Iterations 461–480 (V28 — 580 Cases; Architecture/Secrets/Audio Audit & Graph/Calculus/Cryptography)**: Audit `ultron/core/secrets.py`, `ultron/skills/win11_architect.py`, and remaining lines of `ultron/skills/audio_devices.py` (`101–250`); expand Universal Assistant engineering/reasoning intelligence (OAuth2/OIDC vs JWT session architecture, Microservices vs Modular Monolith tradeoff table, definite trapezoidal numerical integration & derivative slope estimator, Modular Exponentiation `(base^exp) mod m`); expand `eval_datasets.py` (`80 -> 84`) and `eval_intelligence.py` (`560 -> 580`).
 

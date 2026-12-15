@@ -2123,6 +2123,52 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_441_to_460_data_cli_updater_concurrency_cap_chem_eigen_v27(self) -> None:
+        from ultron import cli
+        from ultron.core.brain import BrainResponse
+        from ultron.core.safety import PendingAction, RiskLevel
+        from ultron.skills import data_processor, system_updater
+
+        self.assertFalse(system_updater.search_winget_package("--bad-flag")["ok"])
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            jp = tp / "nested.json"
+            jp.write_text('[{"id": 1, "tags": ["x", "y"]}, {"id": 2, "tags": ["z"]}]', encoding="utf-8")
+            self.assertTrue(data_processor.profile_dataset(str(jp), str(tp / "out"))["ok"])
+
+            cp = tp / "inf.csv"
+            cp.write_text("x\n1.0\ninf\n2.0\n", encoding="utf-8")
+            self.assertTrue(data_processor.profile_dataset(str(cp), str(tp / "out"))["ok"])
+
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                fake_pa = PendingAction(action_id="x1", title="Run", description="d", risk=RiskLevel.CONFIRM, executor=lambda: "ok-text")
+                with patch("ultron.cli.load_config", return_value=cfg), patch("ultron.cli.UltronBrain", return_value=brain), patch.object(
+                    brain, "process", return_value=BrainResponse(reply="Pending", pending_action=fake_pa)
+                ), patch("builtins.input", side_effect=["do", "y", "exit"]):
+                    self.assertEqual(cli.run_cli(), 0)
+
+                conc = brain.process("Explain concurrency vs parallelism and asyncio vs threading in Python").reply.lower()
+                self.assertIn("gil", conc)
+                cap = brain.process("Explain the CAP theorem (CP vs AP distributed systems)").reply.lower()
+                self.assertIn("partition", cap)
+
+                eig = brain.process("eigenvalues matrix [[5, 0], [0, 3]]").reply
+                self.assertIn("8", eig)
+                self.assertIn("15", eig)
+                self.assertIn("1i", brain.process("eigenvalues matrix [[0, -1], [1, 0]]").reply.lower())
+
+                self.assertIn("24", brain.process("molarity moles 6 liters 0.25").reply)
+                self.assertIn("positive", brain.process("molarity moles 2 liters 0").reply.lower())
+                self.assertIn("atm", brain.process("ideal gas n 2 t 300 v 24.617").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

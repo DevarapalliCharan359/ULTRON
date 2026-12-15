@@ -232,6 +232,25 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Concurrency vs Parallelism (asyncio vs threading vs multiprocessing & Python GIL)
+    if re.search(r"\b(?:concurrency|parallelism|gil)\b", low) and re.search(
+        r"\b(?:asyncio|threading|multiprocessing|parallelism|concurrency)\b", low
+    ):
+        return (
+            "**Concurrency vs. Parallelism (Python Execution Guide):**\n"
+            "- **Concurrency** (`asyncio` / `threading`): Interleaving multiple tasks waiting on **I/O** (`HTTP`, DB, files). `asyncio` uses a cooperative single-thread event loop (`async`/`await`); `threading` handles blocking I/O libraries while sharing memory under CPython's **GIL**.\n"
+            "- **Parallelism** (`multiprocessing` / native extensions): True simultaneous execution across multiple CPU cores, bypassing CPython's **GIL** for **CPU-bound** numeric, image, or compilation workloads."
+        )
+
+    # Distributed Systems CAP Theorem (CP vs AP)
+    if re.search(r"\bcap\s+theorem\b", low) or (re.search(r"\bpartition\b", low) and re.search(r"\b(?:cp|ap)\b", low)):
+        return (
+            "**CAP Theorem (Distributed Systems Tradeoffs):**\n"
+            "During a network **Partition (P)** where nodes cannot communicate, a distributed data store must choose at most one:\n"
+            "- **Consistency (CP)**: Reject stale writes/reads on the minority side until quorum agrees (linearizable reads; e.g., etcd, ZooKeeper, Spanner via Raft/Paxos).\n"
+            "- **Availability (AP)**: Continue serving every node with eventual consistency and conflict resolution (vectors/LWW; e.g., Dynamo, Cassandra)."
+        )
+
     # REST vs GraphQL vs gRPC Architecture Comparison
     if len([t for t in ("rest", "graphql", "grpc") if re.search(rf"\b{t}\b", low)]) >= 2:
         return (

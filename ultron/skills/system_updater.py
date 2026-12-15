@@ -9,6 +9,7 @@ from typing import Any
 
 
 def _run_cmd(args: list[str], timeout: int = 120) -> tuple[int, str, str]:
+    safe_timeout = max(1, min(600, int(timeout)))
     try:
         proc = subprocess.run(
             args,
@@ -16,7 +17,7 @@ def _run_cmd(args: list[str], timeout: int = 120) -> tuple[int, str, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
+            timeout=safe_timeout,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return proc.returncode, proc.stdout.strip(), proc.stderr.strip()

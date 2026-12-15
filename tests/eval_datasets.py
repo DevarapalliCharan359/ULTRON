@@ -53,6 +53,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-38", "question": "bayes posterior percent prior 0.2 likelihood ratio 16", "answer": "#### 80"},
     {"id": "GSM-39", "question": "kinematics distance v0 10 a 4 t 5", "answer": "#### 100"},
     {"id": "GSM-40", "question": "ohms law current v 230 r 10", "answer": "#### 23"},
+    {"id": "GSM-41", "question": "molarity moles 6 liters 0.25", "answer": "#### 24"},
+    {"id": "GSM-42", "question": "eigenvalues matrix [[7, 2], [-1, 9]]", "answer": "#### 16"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -265,6 +267,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    if not intervals:\n        return []\n    pts = sorted(intervals)\n    merged = [pts[0]]\n    for s, e in pts[1:]:\n        ls, le = merged[-1]\n        if s <= le:\n            merged[-1] = (ls, max(le, e))\n        else:\n            merged.append((s, e))\n    return merged\n",
         "expect_clean": True,
         "tests": ["assert merge_intervals([(1, 3), (2, 6), (8, 10)]) == [(1, 6), (8, 10)]", "assert merge_intervals([]) == []"],
+    },
+    {
+        "id": "HE-37",
+        "code": "def gcd_euclid(a: int, b: int) -> int:\n    x, y = abs(a), abs(b)\n    while y:\n        x, y = y, x % y\n    return x\n",
+        "expect_clean": True,
+        "tests": ["assert gcd_euclid(54, 24) == 6", "assert gcd_euclid(0, 7) == 7"],
+    },
+    {
+        "id": "HE-38",
+        "code": "def run_length_encode(s: str) -> str:\n    if not s:\n        return ''\n    parts: list[str] = []\n    cur = s[0]\n    cnt = 1\n    for ch in s[1:]:\n        if ch == cur:\n            cnt += 1\n        else:\n            parts.append(f'{cur}{cnt}')\n            cur = ch\n            cnt = 1\n    parts.append(f'{cur}{cnt}')\n    return ''.join(parts)\n",
+        "expect_clean": True,
+        "tests": ["assert run_length_encode('aaabbc') == 'a3b2c1'", "assert run_length_encode('') == ''"],
     },
 ]
 
