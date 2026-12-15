@@ -1287,6 +1287,35 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        j2y_m = re.match(
+            r"^(?:please\s+)?(?:convert\s+)?json\s+to\s+yaml\s*[:\s]+([\s\S]+)$",
+            text.strip(),
+            re.IGNORECASE,
+        )
+        if j2y_m:
+            return {"action": "json_to_yaml", "raw": j2y_m.group(1).strip()}
+
+        if re.search(r"\b(?:tcp\s+(?:3-?way\s+)?handshake|tls(?:\s+1\.[23])?\s+handshake|dns\s+resolution)\b", low) and (
+            is_question_like or bool(re.search(r"\b(?:explain|what|how|describe|walkthrough)\b", low))
+        ):
+            return {"action": "net_protocol_guide", "text": text}
+
+        geom_m = re.search(
+            r"(?:mean|variance|std|standard\s+deviation).*?\bgeometric\s+distribution\b.*?\bp\s*=?\s*(-?\d+(?:\.\d+)?)",
+            low,
+        ) or re.search(
+            r"\bgeometric\s+distribution\b.*?\bmean\b.*?\bp\s*=?\s*(-?\d+(?:\.\d+)?)",
+            low,
+        )
+        if geom_m:
+            return {"action": "geometric_moments", "p": float(geom_m.group(1))}
+
+        if re.search(r"\b(?:linear\s+regression|regression\s+(?:slope|intercept|line)|ols\s+regression)\b", low) and re.search(
+            r"\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\)",
+            low,
+        ):
+            return {"action": "linear_regression", "raw": text}
+
         expanded_math = re.sub(
             r"(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)",
             r"((\1 / 100.0) * \2)",
@@ -1304,6 +1333,7 @@ class UltronBrain:
             r"\b(?:stopiteration|systemexit|keyboardinterrupt)\b|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|\benospc\b|\beaddrinuse\b|errno\s*(?:13|28|98|10048)|winerror\s*10048|"
+            r"timeoutexpired|calledprocesserror|timed\s+out\s+after|returned\s+non-zero\s+exit\s+status|"
             r"no\s+space\s+left\s+on\s+device|address\s+already\s+in\s+use|access\s+is\s+denied|"
             r"fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
             r"database\s+is\s+locked|(?:unique|foreign\s+key)\s+constraint\s+failed|crashloopbackoff|http\s+429|too\s+many\s+requests|"
@@ -2947,6 +2977,18 @@ class UltronBrain:
                 )
             )
 
+        if action == "json_to_yaml":
+            return BrainResponse(reply=self._json_to_yaml(str(intent.get("raw", ""))))
+
+        if action == "net_protocol_guide":
+            return BrainResponse(reply=self._explain_net_protocol(str(intent.get("text", ""))))
+
+        if action == "geometric_moments":
+            return BrainResponse(reply=self._geometric_moments(float(intent.get("p", 0.5))))
+
+        if action == "linear_regression":
+            return BrainResponse(reply=self._linear_regression(str(intent.get("raw", ""))))
+
         if action == "ini_to_json":
             return BrainResponse(reply=self._parse_ini_to_json(str(intent.get("raw", ""))))
 
@@ -4323,6 +4365,10 @@ class UltronBrain:
             ("winerror 10048", "OSError (EADDRINUSE / WinError 10048)", "Socket port is already bound by another process — stop the conflicting PID or choose a free port."),
             ("eaddrinuse", "OSError (EADDRINUSE / Port Conflict)", "Port is already in use by another listening process — stop that PID or switch ports."),
             ("access is denied", "PermissionError (EACCES / Errno 13)", "Insufficient OS privileges or file locked by another process — close open handles, check ACLs, or choose a user-writable path."),
+            ("timeoutexpired", "subprocess.TimeoutExpired", "External child process exceeded its timeout — increase `timeout=` in `subprocess.run(...)`, capture/terminate hung child processes cleanly, or stream output."),
+            ("timed out after", "subprocess.TimeoutExpired", "Subprocess exceeded its configured timeout — increase `timeout=` or terminate hung processes cleanly."),
+            ("calledprocesserror", "subprocess.CalledProcessError", "Subprocess exited with a non-zero status code (`check=True`) — inspect `e.stderr` / `e.stdout`, validate CLI arguments, or handle non-zero returncode with `check=False`."),
+            ("returned non-zero exit status", "subprocess.CalledProcessError", "Command returned a non-zero exit code — inspect `stderr` output or catch `CalledProcessError` / pass `check=False`."),
         ]
         for token, title, advice in rules:
             if token in low:
@@ -4497,6 +4543,136 @@ class UltronBrain:
             f"- **Roots**: {roots_str}\n"
             f"- **Discriminant**: `{fmt_n(disc)}`\n"
             f"- **Vieta**: sum = `{fmt_n(vieta_sum)}`, product = `{fmt_n(vieta_prod)}`"
+        )
+
+    @staticmethod
+    def _json_to_yaml(raw: str) -> str:
+        """Convert JSON object or array into clean YAML without external YAML dependencies."""
+        try:
+            obj = json.loads(raw.strip())
+        except ValueError as exc:
+            return f"Invalid JSON input for YAML conversion: `{exc}`."
+
+        def _fmt_scalar(v: Any) -> str:
+            if v is None:
+                return "null"
+            if isinstance(v, bool):
+                return "true" if v else "false"
+            if isinstance(v, (int, float)):
+                return str(v)
+            s = str(v)
+            if not s or any(c in s for c in ":#{}[]&*!|>'\"%@`\n") or s.lower() in {"true", "false", "null", "yes", "no"}:
+                return json.dumps(s)
+            return s
+
+        def _dump(node: Any, indent: int = 0) -> list[str]:
+            pad = "  " * indent
+            lines: list[str] = []
+            if isinstance(node, dict):
+                if not node:
+                    return [f"{pad}{{}}"]
+                for k, v in node.items():
+                    if isinstance(v, (dict, list)) and v:
+                        lines.append(f"{pad}{k}:")
+                        lines.extend(_dump(v, indent + 1))
+                    else:
+                        lines.append(f"{pad}{k}: {_fmt_scalar(v)}")
+                return lines
+            if isinstance(node, list):
+                if not node:
+                    return [f"{pad}[]"]
+                for item in node:
+                    if isinstance(item, dict) and item:
+                        first_k, first_v = next(iter(item.items()))
+                        rest = dict(list(item.items())[1:])
+                        if isinstance(first_v, (dict, list)) and first_v:
+                            lines.append(f"{pad}- {first_k}:")
+                            lines.extend(_dump(first_v, indent + 2))
+                        else:
+                            lines.append(f"{pad}- {first_k}: {_fmt_scalar(first_v)}")
+                        if rest:
+                            lines.extend(_dump(rest, indent + 1))
+                    elif isinstance(item, list) and item:
+                        lines.append(f"{pad}-")
+                        lines.extend(_dump(item, indent + 1))
+                    else:
+                        lines.append(f"{pad}- {_fmt_scalar(item)}")
+                return lines
+            return [f"{pad}{_fmt_scalar(node)}"]
+
+        yaml_txt = "\n".join(_dump(obj))
+        return f"**JSON → YAML:**\n```yaml\n{yaml_txt}\n```"
+
+    @staticmethod
+    def _explain_net_protocol(text: str) -> str:
+        """Explain TCP 3-way handshake, TLS 1.3 handshake, and DNS resolution cleanly offline."""
+        low = text.lower()
+        if "dns" in low:
+            return (
+                "**DNS Resolution Walkthrough:**\n"
+                "1. **Client / Stub Resolver**: Checks local hosts file and OS DNS cache.\n"
+                "2. **Recursive Resolver** (ISP / `1.1.1.1` / `8.8.8.8`): Queries iteratively on cache miss.\n"
+                "3. **Root Nameserver (`.`)**: Directs resolver to the Top-Level Domain (**TLD**) nameserver (e.g., `.com`, `.org`).\n"
+                "4. **Authoritative Nameserver**: Returns final `A`/`AAAA`/`CNAME` record with TTL."
+            )
+        if "tls" in low:
+            return (
+                "**TLS 1.3 Handshake Overview (1-RTT):**\n"
+                "1. **`ClientHello`**: Client sends supported TLS 1.3 cipher suites + ECDHE key share + SNI/ALPN extensions.\n"
+                "2. **`ServerHello`**: Server selects cipher, sends its ephemeral key share, encrypted certificate + `CertificateVerify` + `Finished`.\n"
+                "3. **Client `Finished`**: Client verifies certificate chain and switches to symmetric AEAD application encryption."
+            )
+        return (
+            "**TCP 3-Way Handshake:**\n"
+            "1. **`SYN`**: Client sends initial sequence number (`SYN=1, seq=x`).\n"
+            "2. **`SYN-ACK`**: Server acknowledges (`ack=x+1`) and sends its own sequence number (`SYN=1, ACK=1, seq=y`).\n"
+            "3. **`ACK`**: Client acknowledges server sequence (`ack=y+1`); bidirectional reliable stream is ESTABLISHED."
+        )
+
+    @staticmethod
+    def _geometric_moments(p: float) -> str:
+        """Compute mean, variance, and std dev for Geometric(p) trials until first success."""
+        import math
+
+        if not (0.0 < p <= 1.0):
+            return f"Geometric(p) probability must lie between `0 < p <= 1` (got `p={p:g}`)."
+        mean = 1.0 / p
+        var = (1.0 - p) / (p * p)
+        std = math.sqrt(var)
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return (
+            f"**Geometric(p={p:g}) Moments:**\n"
+            f"- **Mean (`1/p`)**: `{fmt_n(mean)}`\n"
+            f"- **Variance (`(1-p)/p²`)**: `{fmt_n(var)}`\n"
+            f"- **Std Dev**: `{fmt_n(std)}`"
+        )
+
+    @staticmethod
+    def _linear_regression(raw: str) -> str:
+        """Compute OLS simple linear regression y = m*x + b and R^2 from (x, y) pairs."""
+        pairs = [(float(x), float(y)) for x, y in re.findall(r"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)", raw)]
+        if len(pairs) < 2:
+            return "Provide at least 2 `(x, y)` coordinate pairs for linear regression."
+        n = len(pairs)
+        xs = [p[0] for p in pairs]
+        ys = [p[1] for p in pairs]
+        mx = sum(xs) / n
+        my = sum(ys) / n
+        sxx = sum((x - mx) ** 2 for x in xs)
+        if sxx == 0.0:
+            return "Cannot fit linear regression when all `x` values are identical (vertical line)."
+        sxy = sum((x - mx) * (y - my) for x, y in pairs)
+        syy = sum((y - my) ** 2 for y in ys)
+        slope = sxy / sxx
+        intercept = my - slope * mx
+        r2 = (sxy * sxy) / (sxx * syy) if syy > 0 else 1.0
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return (
+            f"**OLS Linear Regression (`{n}` points):**\n"
+            f"- **Slope (`m`)**: `{fmt_n(slope)}`\n"
+            f"- **Intercept (`b`)**: `{fmt_n(intercept)}`\n"
+            f"- **Equation**: `y = {fmt_n(slope)}x + {fmt_n(intercept)}`\n"
+            f"- **R²**: `{fmt_n(r2)}`"
         )
 
     @staticmethod

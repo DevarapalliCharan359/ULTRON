@@ -55,3 +55,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 341–360 (V22 — 460 Cases)
 - Hardened `SettingsDialog` (`validate_mcp_json()`, `accept()` warning, `None` `currentData()` guard) and `_on_link_clicked()` (`ui/app.py`), added `_is_safe_search_result_url()` SSRF/empty-title filtering (`web_agent.py`), clamped `run_goal(max_steps)` (`task_runner.py`), hardened `set_volume`/`set_brightness`/`add_schedule`/`add_mcp_server`/`call_mcp_tool`/`focus_window`/`find_files` (`brain.py`), added `ENOSPC`/`EADDRINUSE` OS diagnostics, INI->JSON parser, HTTP `Cache-Control`/`ETag` guide, Uniform/Exponential moments, and real/complex Quadratic+Vieta solver; expanded `eval_datasets.py` (`60 / 60`) and verified **460 / 460 V22 Pass** (`277,252.6 ms`) + **48 / 48 OK (`73.310s`)**.
+
+### Iterations 361–380 (V23 — 480 Cases)
+- Hardened `_rpc_http()`/`_rpc_stdio()` (`mcp_client.py`), clamped `recall_context(limit)`, filtered Slack `xox*` tokens, suppressed `subconscious_forget*` `[HABIT]` stream leak (`subconscious.py`), and added JSON->YAML converter, TCP/TLS/DNS explainers, Geometric(`p`) moments, OLS linear regression (`slope`, `intercept`, `R^2`), and `subprocess` timeout/exit diagnostics (`brain.py`); expanded `eval_datasets.py` (`64 / 64`) and verified **480 / 480 V23 Pass** (`292,729.7 ms`) + **49 / 49 OK (`71.149s`)**.

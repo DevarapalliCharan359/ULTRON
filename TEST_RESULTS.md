@@ -47,3 +47,5 @@
 | 2026-12-15 | Iterations 323–340 | **48 / 48 OK** (`tests/*.py`, `task-2700`) | **440 / 440 (`100.0%`: Dev 215/215, Val 225/225)** | **211.1s** | **440/440 V21 Verified** (+56/56 Datasets) |
 | 2026-12-15 | Iteration 342 (V22 Baseline) | — | 429 / 460 (`93.3%`: Dev 216/225, Val 213/235) | 287.6s | Iter 342 Baseline (+58/60 Datasets) |
 | 2026-12-15 | Iterations 343–360 | **48 / 48 OK** (`tests/*.py`, `73.310s`) | **460 / 460 (`100.0%`: Dev 225/225, Val 235/235)** | **277.3s** | **460/460 V22 Verified** (+60/60 Datasets) |
+| 2026-12-15 | Iteration 362 (V23 Baseline) | — | 450 / 480 (`93.8%`: Dev 227/234, Val 223/246) | 299.7s | Iter 362 Baseline (+62/64 Datasets) |
+| 2026-12-15 | Iterations 363–380 | **49 / 49 OK** (`tests/*.py`, `71.149s`) | **480 / 480 (`100.0%`: Dev 234/234, Val 246/246)** | **292.7s** | **480/480 V23 Verified** (+64/64 Datasets) |

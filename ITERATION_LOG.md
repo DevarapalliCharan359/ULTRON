@@ -529,6 +529,21 @@
 - **Verification (`task-2831`)**: `compileall` clean; `eval_datasets.py`: **60 / 60** (`32/32` GSM8K, `28/28` HumanEval); `eval_intelligence.py`: **460 / 460 (100.0%)** Dev `225/225` + Val `235/235` (`277,252.6 ms`, RSS `495.6 MB`); `unittest`: **48 / 48 OK (`73.310s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (361+)
-- **Iterations 361–380 (V23 — 480 Cases)**: Audit `ultron/core/subconscious.py`, `ultron/skills/mcp_client.py`, `ultron/skills/edge_browser.py`, and `ultron/skills/audio_devices.py` for edge-case/error-handling gaps; add JSON-to-YAML / TOML-style config helper, TCP/TLS handshake & DNS resolution explainer, geometric/hypergeometric distribution moments, and linear/logarithmic regression slope/intercept calculator; expand `eval_datasets.py` (`60 -> 64`) and `eval_intelligence.py` (`460 -> 480` V23 cases).
+## Iterations 361–362 — V23 Audit, Dataset Expansion & Pre-Fix Baseline
+- **Objective**: Audit `subconscious.py`, `mcp_client.py`, and `audio_devices.py`, expand `eval_datasets.py` (`60 -> 64`) and `eval_intelligence.py` (`460 -> 480`), and capture Pre-Fix V23 Baseline.
+- **Pre-Fix Baseline (`task-2871`)**: `62 / 64` Datasets (`32/34` GSM8K, `30/30` HumanEval); `450 / 480 (93.8%)` Benchmark (`227/234` Dev, `223/246` Val, `299,748.5 ms`, RSS `325.4 MB`).
+
+## Iterations 363–380 — MCP/Subconscious Hardening, Topic-Forget Leak Fix, JSON->YAML, Net Protocols & OLS/Geom Tools
+- **Objective**: Fix every surfaced V23 issue cleanly (including `CR-24` subconscious forget-stream leak) and verify `480 / 480` + `49 / 49 OK`.
+- **Changes**:
+  - `ultron/skills/mcp_client.py`: Validated JSON object `dict` returns in `_rpc_http()` (preventing `None`/`list` `TypeError`/`AttributeError` crashes) and guarded empty commands & clamped timeouts (`1..60s`) in `_rpc_stdio()`.
+  - `ultron/core/subconscious.py`: Clamped `recall_context(limit)` to `1..50`, added Slack `xox[baprs]-...` token filtering in `_looks_like_secret()`, and suppressed `reflect_on_turn()` / `[HABIT]` stream logging on `subconscious_forget*` actions so forgotten topics never leak back into `Recent Subconscious Stream` (`CR-24`).
+  - `ultron/core/brain.py`: Added dependency-free `_json_to_yaml()`, `_explain_net_protocol()` (TCP 3-way, TLS 1.3, DNS recursive/root/TLD/authoritative), `_geometric_moments()` (`0 < p <= 1`), `_linear_regression()` (OLS slope/intercept/`R^2`), and `subprocess.TimeoutExpired` / `subprocess.CalledProcessError` offline diagnostics.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`, `README.md`: Expanded datasets (`64 / 64`), added `test_mission_iterations_361_to_380_mcp_subconscious_yaml_net_geom_ols_v23`, verified **480 / 480 V23**, and synced `README.md` + tracking docs.
+- **Verification (`task-2923`)**: `compileall` clean; `eval_datasets.py`: **64 / 64** (`34/34` GSM8K, `30/30` HumanEval); `eval_intelligence.py`: **480 / 480 (100.0%)** Dev `234/234` + Val `246/246` (`292,729.7 ms`, RSS `363.7 MB`); `unittest`: **49 / 49 OK (`71.149s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (381–400 & Universal AI Assistant Architecture 401+)
+- **Iterations 381–400 (V24 — 500 Cases / Iteration 400 Universal Assistant Foundation)**: Audit `ultron/skills/edge_browser.py` (`find_edge_executable`, `dump_dom_via_edge`, `read_edge_history` + lines `201–334`), `ultron/core/butler.py` (`register_project`, `project_status`, `chat_with_context` + lines `201–216`), and `ultron/core/memory.py` conversation history management; add **Universal AI Assistant Core** (`UniversalAssistantRouter` / LLM-first context-aware fallback for ANY general conversation, technical/math/CS/science query, creative writing/brainstorming, productivity/scheduling, troubleshooting, ambiguous clarification, reference resolution `"it"`/`"that"`/`"previous"`, conversation compaction for long contexts, adaptive response style formatting, plus Edge/Butler bug fixes & `500`-case verification including all 11 Universal Assistant evaluation categories).
+- **Iterations 401–1,000**: Continuous evolution of ULTRON as a Universal General-Purpose AI Assistant (domain-by-domain depth, multi-turn continuity, tool-augmented problem solving, adaptive formatting, error recovery, and growing validation suite through Iteration 1,000).
 

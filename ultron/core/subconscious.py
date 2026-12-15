@@ -23,6 +23,7 @@ def _looks_like_secret(text: str) -> bool:
         r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{12,}",
         r"\bgh[pousr]_[A-Za-z0-9_]{12,}",
         r"\bgithub_pat_[A-Za-z0-9_]{12,}",
+        r"\bxox[baprs]-[A-Za-z0-9\-]{8,}",
         r"\bAIza[0-9A-Za-z_\-]{20,}",
         r"\bAKIA[0-9A-Z]{16}\b",
         r"-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----",
@@ -51,7 +52,8 @@ class SubconsciousEngine:
 
     def recall_context(self, query: str = "", limit: int = 6) -> str:
         """Build compact subconscious context block for prompts and planning."""
-        mems = self.memory.recall_subconscious(query, limit=limit)
+        safe_limit = max(1, min(50, int(limit)))
+        mems = self.memory.recall_subconscious(query, limit=safe_limit)
         if not mems:
             return ""
         lines = [f"- [{m['kind']}] ({m['topic']}): {m['fact']}" for m in mems]
@@ -79,8 +81,8 @@ class SubconsciousEngine:
         learned: list[dict[str, Any]] = []
         low = text.lower()
 
-        # Skip credential/secret strings cleanly without false-blocking 'task-' phrases
-        if _looks_like_secret(text):
+        # Skip credential/secret strings cleanly and never re-learn or re-log forget requests
+        if _looks_like_secret(text) or str(action_name).startswith("subconscious_forget"):
             return []
 
         # Heuristic preference & identity extraction (always works offline)
@@ -111,7 +113,7 @@ class SubconsciousEngine:
             self.memory.log_subconscious_event(
                 "REFLECTION", f"Noted gap for '{text[:60]}': {reply[:120]}"
             )
-        elif action_name and turn_n % 3 == 0:
+        elif action_name and not str(action_name).startswith("subconscious_forget") and turn_n % 3 == 0:
             self.memory.log_subconscious_event(
                 "HABIT", f"Observed workflow pattern using `{action_name}` for '{text[:60]}'"
             )

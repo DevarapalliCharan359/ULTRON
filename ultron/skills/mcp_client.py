@@ -20,6 +20,9 @@ def _rpc_stdio(
     params: dict[str, Any] | None = None,
     timeout: int = 12,
 ) -> dict[str, Any]:
+    if not str(command or "").strip():
+        return {"error": {"message": "MCP stdio command cannot be empty."}}
+    timeout = max(1, min(60, int(timeout)))
     env = os.environ.copy()
     if env_extra:
         env.update({str(k): str(v) for k, v in env_extra.items()})
@@ -101,7 +104,10 @@ def _rpc_http(
         )
         if not resp.ok:
             return {"error": {"message": f"HTTP {resp.status_code}: {resp.text[:300]}"}}
-        return resp.json()
+        parsed = resp.json()
+        if not isinstance(parsed, dict):
+            return {"error": {"message": "MCP HTTP response must be a JSON object."}}
+        return parsed
     except (requests.RequestException, ValueError) as exc:
         return {"error": {"message": f"MCP HTTP transport error: {exc}"}}
 

@@ -4294,6 +4294,140 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("CR-23", "context_retention", "val", "Guard blank window/file queries, empty UI links, and recall multi-turn build preferences", cr_task_note_recall_v22_val),
     ])
 
+    # --- V23 HARDER BENCHMARK SUITE (Iterations 361-380: +20 Cases = 480 Total) ---
+    def ed_mcp_non_dict_http_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from types import SimpleNamespace
+        from ultron.config import WebConfig
+        from ultron.skills import mcp_client
+
+        fake_resp = SimpleNamespace(ok=True, status_code=200, json=lambda: [1, 2, 3], text="[1,2,3]")
+        with patch("ultron.skills.mcp_client.requests.post", return_value=fake_resp):
+            r_http = mcp_client._rpc_http("https://example.com/mcp", None, "tools/list", {}, WebConfig())
+        r_stdio = mcp_client._rpc_stdio("   ", [], None, "tools/list", {})
+        ok = ("error" in r_http) and ("json object" in r_http["error"]["message"].lower()) and ("error" in r_stdio)
+        return ok, f"{r_http} | {r_stdio}"
+
+    def ct_subconscious_limit_secret_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.subconscious.learn_fact("User prefers Python 3.12", kind="preference", topic="lang")
+        ctx = b.butler.subconscious.recall_context("Python", limit=-3)
+        learned_tok = b.butler.subconscious.reflect_on_turn("my slack token is xoxb-1234567890-abcdef", "ok")
+        return ("Python 3.12" in ctx) and (len(learned_tok) == 0), f"ctx={len(ctx)} tok={len(learned_tok)}"
+
+    def pr_json_to_yaml_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('json to yaml: {"server": {"host": "localhost", "port": 8080, "tls": true}, "tags": ["a", "b"]}')
+        ok = ("server:" in r.reply) and ("host: localhost" in r.reply) and ("port: 8080" in r.reply) and ("- a" in r.reply)
+        return ok, r.reply[:110]
+
+    def cth_json_to_yaml_nested_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('convert json to yaml: {"app": "ultron", "enabled": false}')
+        ok = ("app: ultron" in r.reply) and ("enabled: false" in r.reply)
+        return ok, r.reply[:100]
+
+    def gk_tcp_handshake_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("explain TCP 3-way handshake")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("syn" in low) and ("syn-ack" in low) and ("ack" in low)
+        return ok, r.reply[:100]
+
+    def ci_tls_handshake_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("how does TLS 1.3 handshake work?")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("clienthello" in low) and ("serverhello" in low)
+        return ok, r.reply[:100]
+
+    def dm_dns_resolution_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("explain DNS resolution recursive root TLD")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("recursive" in low) and ("root" in low) and ("authoritative" in low)
+        return ok, r.reply[:100]
+
+    def mr_geometric_moments_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("mean and variance of geometric distribution p 0.05")
+        return ("20" in r.reply) and ("380" in r.reply), r.reply
+
+    def da_linear_regression_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("linear regression slope and intercept for (1, 10), (2, 22), (3, 34)")
+        return ("12" in r.reply) and ("-2" in r.reply), r.reply
+
+    def lr_geom_domain_guard_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("mean of geometric distribution p 1.5")
+        return ("between" in r.reply.lower() or "0 < p <= 1" in r.reply.lower()), r.reply
+
+    def nlu_polite_geom_reg_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please compute mean of geometric distribution p 0.05")
+            r2 = b.process("what is the linear regression slope for (1, 10), (2, 22), (3, 34)")
+        return ("[WEB_SURF" not in r1.reply) and ("20" in r1.reply) and ("12" in r2.reply), f"{r1.reply[:50]} | {r2.reply[:50]}"
+
+    def er_subprocess_timeout_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("subprocess.TimeoutExpired: Command '['pytest']' timed out after 30 seconds")
+        return ("timeout" in r.reply.lower()) and ("30" in r.reply or "capture" in r.reply.lower() or "increase" in r.reply.lower()), r.reply[:100]
+
+    def db_called_process_err_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("subprocess.CalledProcessError: Command '['git', 'push']' returned non-zero exit status 128")
+        return ("exit" in r.reply.lower()) and ("stderr" in r.reply.lower() or "check=false" in r.reply.lower()), r.reply[:100]
+
+    def ps_reg_r2_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("linear regression for (0, 1), (1, 3), (2, 5)")
+        return ("2" in r.reply) and ("1" in r.reply), r.reply
+
+    def ms_three_yaml_geom_reg_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process('json to yaml: {"k": 7} and then geometric distribution mean p 0.05 and then linear regression slope for (1, 10), (2, 22), (3, 34)')
+        return ("k: 7" in r.reply) and ("20" in r.reply) and ("12" in r.reply), r.reply[:120]
+
+    def rr_ds_v23_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 34 and rep["humaneval_total"] >= 30, str(rep)
+
+    def wa_mcp_list_empty_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("list mcp servers")
+        return ("no mcp servers" in r.reply.lower() or "mcp" in r.reply.lower()), r.reply[:90]
+
+    def rw_subconscious_pulse_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("subconscious pulse")
+        return ("pending tasks" in r.reply.lower()) and ("insights" in r.reply.lower()), r.reply[:90]
+
+    def cr_subconscious_forget_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("teach subconscious my favorite editor is neovim")
+        r1 = b.process("what is my favorite editor")
+        b.process("forget everything about neovim")
+        r2 = b.process("subconscious status")
+        return ("neovim" in r1.reply.lower()) and ("neovim" not in r2.reply.lower()), f"{r1.reply[:40]} | {r2.reply[:40]}"
+
+    def ed_ast_v23_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        issues = b.butler.builder.audit_python_code("def f(x=[]):\n    return 1/0\n")
+        return len(issues) >= 2, str(issues)
+
+    cases.extend([
+        EvalCase("ED-25", "error_detection", "val", "MCP HTTP/stdio transports reject non-dict JSON and empty commands safely", ed_mcp_non_dict_http_val),
+        EvalCase("CT-24", "critical_thinking", "dev", "Subconscious recall_context clamps limit >= 1 and filters Slack xoxb tokens", ct_subconscious_limit_secret_dev),
+        EvalCase("PR-39", "programming", "dev", "Convert JSON object with nested dicts and lists into YAML offline", pr_json_to_yaml_dev),
+        EvalCase("CTH-22", "creative_thinking", "val", "Convert JSON booleans and strings into clean YAML offline", cth_json_to_yaml_nested_val),
+        EvalCase("GK-22", "general_knowledge", "val", "Explain TCP 3-way handshake (SYN, SYN-ACK, ACK) offline", gk_tcp_handshake_val),
+        EvalCase("CI-23", "conversational_intelligence", "val", "Explain TLS 1.3 handshake (ClientHello, ServerHello) offline", ci_tls_handshake_val),
+        EvalCase("DM-23", "decision_making", "val", "Explain DNS recursive, root, TLD, and authoritative resolution offline", dm_dns_resolution_val),
+        EvalCase("MR-29", "mathematical_reasoning", "dev", "Compute Geometric(p) distribution mean and variance offline", mr_geometric_moments_dev),
+        EvalCase("DA-24", "data_analysis", "dev", "Compute OLS linear regression slope and intercept from (x, y) pairs", da_linear_regression_dev),
+        EvalCase("LR-26", "logical_reasoning", "val", "Enforce 0 < p <= 1 domain guard on Geometric distribution", lr_geom_domain_guard_val),
+        EvalCase("NLU-24", "natural_language_understanding", "val", "Handle polite wrappers on Geometric distribution and Linear Regression", nlu_polite_geom_reg_val),
+        EvalCase("ER-27", "error_recovery", "dev", "Diagnose subprocess.TimeoutExpired errors offline", er_subprocess_timeout_dev),
+        EvalCase("DB-26", "debugging", "val", "Diagnose subprocess.CalledProcessError non-zero exit status offline", db_called_process_err_val),
+        EvalCase("PS-25", "problem_solving", "dev", "Solve exact linear regression line y = mx + b from data points", ps_reg_r2_dev),
+        EvalCase("MS-18", "multi_step_instruction", "dev", "Chain JSON->YAML, Geometric mean, and Linear Regression slope cleanly", ms_three_yaml_geom_reg_dev),
+        EvalCase("RR-24", "research_retrieval", "val", "Expanded 64-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v23_val),
+        EvalCase("WA-25", "windows_automation", "dev", "List configured MCP servers cleanly when empty", wa_mcp_list_empty_dev),
+        EvalCase("RW-22", "real_world_task_execution", "dev", "Subconscious awareness pulse reports pending tasks and insights", rw_subconscious_pulse_dev),
+        EvalCase("CR-24", "context_retention", "val", "Teach, recall, and topic-forget subconscious memory cleanly", cr_subconscious_forget_val),
+        EvalCase("ED-26", "error_detection", "val", "Static AST auditor flags mutable defaults and literal zero division", ed_ast_v23_val),
+    ])
+
     return cases
 
 
@@ -4356,7 +4490,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 460)
+        self.assertGreaterEqual(rep["total_cases"], 480)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

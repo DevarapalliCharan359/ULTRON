@@ -45,6 +45,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-30", "question": "z score x 85 mean 75 std 5", "answer": "#### 2"},
     {"id": "GSM-31", "question": "mean of uniform distribution a 14 b 32", "answer": "#### 23"},
     {"id": "GSM-32", "question": "exponential distribution mean rate 0.04", "answer": "#### 25"},
+    {"id": "GSM-33", "question": "mean of geometric distribution p 0.05", "answer": "#### 20"},
+    {"id": "GSM-34", "question": "linear regression slope for (1, 10), (2, 22), (3, 34)", "answer": "#### 12"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -209,6 +211,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def merge_sorted_unique(a: list[int], b: list[int]) -> list[int]:\n    return sorted(set(a) | set(b))\n",
         "expect_clean": True,
         "tests": ["assert merge_sorted_unique([3, 1, 2], [2, 4]) == [1, 2, 3, 4]", "assert merge_sorted_unique([], [5, 5]) == [5]"],
+    },
+    {
+        "id": "HE-29",
+        "code": "def flatten_once(nested: list[list[int]]) -> list[int]:\n    return [x for row in nested for x in row]\n",
+        "expect_clean": True,
+        "tests": ["assert flatten_once([[1, 2], [], [3]]) == [1, 2, 3]", "assert flatten_once([]) == []"],
+    },
+    {
+        "id": "HE-30",
+        "code": "def binary_search(nums: list[int], target: int) -> int:\n    lo, hi = 0, len(nums) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if nums[mid] == target:\n            return mid\n        if nums[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n",
+        "expect_clean": True,
+        "tests": ["assert binary_search([1, 3, 5, 7], 5) == 2", "assert binary_search([1, 3, 5], 4) == -1"],
     },
 ]
 

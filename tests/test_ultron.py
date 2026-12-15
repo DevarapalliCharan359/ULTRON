@@ -1932,6 +1932,52 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_361_to_380_mcp_subconscious_yaml_net_geom_ols_v23(self) -> None:
+        from types import SimpleNamespace
+        from ultron.config import WebConfig
+        from ultron.skills import mcp_client
+
+        fake_resp = SimpleNamespace(ok=True, status_code=200, json=lambda: [1, 2, 3], text="[1,2,3]")
+        with patch("ultron.skills.mcp_client.requests.post", return_value=fake_resp):
+            r_http = mcp_client._rpc_http("https://example.com/mcp", None, "tools/list", {}, WebConfig())
+        self.assertIn("json object", r_http["error"]["message"].lower())
+        r_stdio = mcp_client._rpc_stdio("", [], None, "tools/list", {})
+        self.assertIn("empty", r_stdio["error"]["message"].lower())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                brain.butler.subconscious.learn_fact("Use type hints everywhere", kind="preference", topic="py")
+                self.assertIn("type hints", brain.butler.subconscious.recall_context("type", limit=-2))
+                self.assertEqual(brain.butler.subconscious.reflect_on_turn("slack token is xoxb-99999999-abc", "ok"), [])
+
+                y = brain.process('json to yaml: {"srv": {"host": "localhost", "port": 8080}, "tags": ["a", "b"]}').reply
+                self.assertIn("host: localhost", y)
+                self.assertIn("- a", y)
+                self.assertIn("syn-ack", brain.process("explain TCP 3-way handshake").reply.lower())
+                self.assertIn("clienthello", brain.process("how does TLS 1.3 handshake work?").reply.lower())
+                self.assertIn("authoritative", brain.process("explain DNS resolution").reply.lower())
+                self.assertIn("380", brain.process("mean and variance of geometric distribution p 0.05").reply)
+                self.assertIn("between", brain.process("mean of geometric distribution p 1.5").reply.lower())
+                ols = brain.process("linear regression slope and intercept for (1, 10), (2, 22), (3, 34)").reply
+                self.assertIn("12", ols)
+                self.assertIn("-2", ols)
+                self.assertIn("timeout", brain.process("subprocess.TimeoutExpired: Command timed out after 30 seconds").reply.lower())
+                self.assertIn("exit", brain.process("subprocess.CalledProcessError: returned non-zero exit status 128").reply.lower())
+
+                brain.process("teach subconscious my favorite editor is neovim")
+                self.assertIn("neovim", brain.process("what is my favorite editor").reply.lower())
+                brain.process("forget everything about neovim")
+                self.assertNotIn("neovim", brain.process("subconscious status").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
