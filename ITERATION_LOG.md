@@ -721,6 +721,20 @@
 - **Verification (`task-3666`)**: `compileall` clean; `eval_datasets.py`: **112 / 112** (`58/58` GSM8K, `54/54` HumanEval); `eval_intelligence.py`: **720 / 720 (100.0%)** Dev `348/348` + Val `372/372` (`428,637.5 ms`, **RSS `221.8 MB`**); `unittest`: **61 / 61 OK (`80.954s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (621+)
-- **Iterations 621–640 (V36 — 740 Cases; Config/Transformers/LLM Audit & Service Mesh/Idempotency/Dynamic Programming/Cosine-Distance/Frobenius/Catalan)**: Audit `config.py`, `transformers_engine.py`, and `llm_providers.py` edge cases; expand Universal Assistant Service Mesh (`Sidecar`/`mTLS`/`Envoy`), Idempotency Keys & Outbox Pattern, and Dynamic Programming (`0/1 Knapsack` vs `LIS`) guides plus Frobenius Matrix Norm, Catalan Numbers `C_n`, and Binomial Coefficient / Pascal Row calculators; expand `eval_datasets.py` (`112 -> 116`) and `eval_intelligence.py` (`720 -> 740`).
+## Iterations 621–622 — Config Path Audit & V36 Pre-Fix Baseline
+- **Objective**: Audit `config.py` `save_config()` string-path handling, expand Universal Assistant service-mesh/idempotency/DP & matrix/combinatorics tools (`112 -> 116` Datasets, `720 -> 740` Benchmark), and capture Pre-Fix V36 Baseline.
+- **Pre-Fix Baseline (`task-3693`)**: `114 / 116` Datasets (`58/60` GSM8K, `56/56` HumanEval); `700 / 740 (94.6%)` Benchmark (`351/358` Dev, `349/382` Val, `423,214.8 ms`, RSS `218.8 MB`).
+
+## Iterations 623–640 — Config Coercion, Service Mesh/Outbox/DP Guides & Frobenius/Catalan/Pascal Solvers (740 / 740 Verified)
+- **Objective**: Coerce `str` paths safely in `save_config()`, deepen Universal Assistant cloud-native/DP breadth, and verify `740 / 740` + `62 / 62 OK`.
+- **Changes**:
+  - `ultron/config.py`: Coerced `target = Path(path)` in `save_config()` before `.parent.mkdir()` and `.write_text()`.
+  - `ultron/core/universal_assistant.py`: Added Service Mesh (`Sidecar`/`mTLS`), Idempotency Keys & Transactional Outbox, and Dynamic Programming (`0/1 Knapsack` vs `LIS`) guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_frobenius_norm()`, `_eval_catalan_number()`, and `_eval_pascal_row()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`116 / 116`), benchmark (`740 / 740`), added `test_mission_iterations_621_to_640_config_mesh_outbox_dp_frobenius_catalan_pascal_v36`, and verified **740 / 740** (`task-3712`, RSS `166.9 MB`) + **62 / 62 OK (`69.428s`, `task-3717`)**.
+- **Verification (`task-3712` / `task-3717`)**: `compileall` clean; `eval_datasets.py`: **116 / 116** (`60/60` GSM8K, `56/56` HumanEval); `eval_intelligence.py`: **740 / 740 (100.0%)** Dev `358/358` + Val `382/382` (`420,102.9 ms`, **RSS `166.9 MB`**); `unittest`: **62 / 62 OK (`69.428s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (641+)
+- **Iterations 641–660 (V37 — 760 Cases; Web/Email/Launcher Audit & Observability/Zero-Downtime/Tries/KL-Div/Chebyshev-Dist/Fibonacci-Sum)**: Audit `email_skill.py` and `launcher.py` edge cases; expand Universal Assistant Observability (`Logs`, `Metrics`, `Traces` + OpenTelemetry), Zero-Downtime Schema Migrations (Expand-and-Contract), and Trie / Prefix Tree vs Hash Table guides plus KL Divergence, Chebyshev `L_inf` Norm, and Fibonacci Prefix Sum calculators; expand `eval_datasets.py` (`116 -> 120`) and `eval_intelligence.py` (`740 -> 760`).
 

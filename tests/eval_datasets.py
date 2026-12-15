@@ -71,6 +71,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-56", "question": "angle between [1, 0] and [0, 1]", "answer": "#### 90"},
     {"id": "GSM-57", "question": "matrix trace [[1, 2, 3], [4, 5, 6], [7, 8, 9]]", "answer": "#### 15"},
     {"id": "GSM-58", "question": "l2 norm [3, 4]", "answer": "#### 5"},
+    {"id": "GSM-59", "question": "catalan number 5", "answer": "#### 42"},
+    {"id": "GSM-60", "question": "frobenius norm [[3, 0], [0, 4]]", "answer": "#### 5"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -391,6 +393,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def l2_norm(vec: list[float]) -> float:\n    import math\n    return math.sqrt(sum(x * x for x in vec))\n",
         "expect_clean": True,
         "tests": ["assert l2_norm([3, 4]) == 5.0", "assert l2_norm([0, 0]) == 0.0"],
+    },
+    {
+        "id": "HE-55",
+        "code": "def catalan(n: int) -> int:\n    import math\n    return math.comb(2 * n, n) // (n + 1)\n",
+        "expect_clean": True,
+        "tests": ["assert catalan(0) == 1", "assert catalan(5) == 42"],
+    },
+    {
+        "id": "HE-56",
+        "code": "def pascal_row(n: int) -> list[int]:\n    import math\n    return [math.comb(n, k) for k in range(n + 1)]\n",
+        "expect_clean": True,
+        "tests": ["assert pascal_row(0) == [1]", "assert pascal_row(4) == [1, 4, 6, 4, 1]"],
     },
 ]
 

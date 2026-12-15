@@ -94,3 +94,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 601–620 (V35 — 720 Cases)
 - Guarded `None` inputs in `ButlerMemory.add_task()` and `add_note()` (`memory.py`); added Database Sharding & Partitioning, Backpressure & Dead-Letter Queues (DLQ), and Graph DAG & Topological Sort (`Kahn's Algorithm`) guides (`universal_assistant.py`) plus Matrix Trace, Harmonic Number `H_n`, and L2 Euclidean Norm calculators (`brain.py`); expanded `eval_datasets.py` (`112 / 112`) and verified **720 / 720 V35 Pass** (`428,637.5 ms`, **221.8 MB RSS**) + **61 / 61 OK (`80.954s`)**.
+
+### Iterations 621–640 (V36 — 740 Cases)
+- Coerced `Path(path)` in `config.save_config()` (`config.py`); added Service Mesh (`Sidecar`/`mTLS`), Idempotency Keys & Transactional Outbox, and Dynamic Programming (`0/1 Knapsack` vs `LIS`) guides (`universal_assistant.py`) plus Frobenius Matrix Norm, Catalan Number `C_n`, and Pascal Triangle Row calculators (`brain.py`); expanded `eval_datasets.py` (`116 / 116`) and verified **740 / 740 V36 Pass** (`420,102.9 ms`, **166.9 MB RSS**) + **62 / 62 OK (`69.428s`)**.

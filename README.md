@@ -1,8 +1,8 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **620 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-106` resolved, **720 / 720 (100.0%)** across the 20-category intelligence suite, **112 / 112** on the curated GSM8K/HumanEval dataset harness, and **61 / 61 OK** in `unittest`).
+**Mission Progress:** **640 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-107` resolved, **740 / 740 (100.0%)** across the 20-category intelligence suite, **116 / 116** on the curated GSM8K/HumanEval dataset harness, and **62 / 62 OK** in `unittest`).
 
-This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–620**.
+This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–640**.
 
 ---
 
@@ -39,7 +39,7 @@ ULTRON began as a modular Windows 11 desktop assistant written in Python (`~6,50
 | **Speech & Hardware Audio** | **Edge-TTS** (`edge-tts`), **Windows `System.Speech` SSML**, **Whisper ASR** (`faster-whisper` / HF `openai/whisper-tiny.en`), **WinMM (`winmm.dll`)** & **CoreAudio COM (`ctypes`)**. |
 | **Windows 11, Edge & Web** | **PowerShell CIM/WMI & Win32 APIs** (`ctypes`), **Microsoft Edge** (Default Profile launch, Chromium SQLite History, CDP WebSocket/HTTP & Playwright DOM fallback), **requests**, **BeautifulSoup4**, **psutil**. |
 | **Data & Developer Tooling** | **pandas**, **numpy**, **matplotlib**, **openpyxl**, **pypdf**, **Python `ast` static security/bug auditor**, unified diff patching with undo rollback. |
-| **Testing & Benchmarks** | **`unittest`** (61 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 720 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 112 items). |
+| **Testing & Benchmarks** | **`unittest`** (62 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 740 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 116 items). |
 
 ---
 
@@ -143,6 +143,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Iterations 561–580 (V33 — 680 Cases; Edge/Butler Hardening & CQRS/Load-Balancing/GC/Spearman/Det3x3/Projection)**: Baseline **642 / 680 (94.4%)** (`370.0s`, `102/104` Datasets). Clamped `dump_dom_via_edge()` timeout (`5..60s`) (`edge_browser.py`) and guarded `None` in `Butler.project_status()` (`butler.py`); added Event Sourcing & CQRS, L4 vs L7 Load Balancing & Consistent Hashing, and Stack vs Heap & Garbage Collection guides (`universal_assistant.py`), plus Spearman Rank Correlation (with tie-averaging), 3x3 Matrix Determinant, and Orthogonal Vector Projection calculators (`brain.py`). Verified **680 / 680 (100.0%)** (`361.5s`, **RSS `426.1 MB`**) + **104 / 104 Datasets** + **59 / 59 OK (`61.3s`)**.
 - **Iterations 581–600 (V34 / 600-Iteration Milestone — 700 Cases; Win11 Guards & Bloom/Rate-Limiting/Streaming/Cross-Entropy/L1/Angle)**: Baseline **662 / 700 (94.6%)** (`383.9s`, `106/108` Datasets). Guarded `None`/empty `set_clipboard()` and `None` `find_local_files()` (`win11_settings.py`); added Bloom Filters & HyperLogLog, Rate Limiting (`Token Bucket`/`Leaky Bucket`/`Sliding Window`), and Real-Time Streaming (`WebSockets`/`SSE`/`gRPC`) guides (`universal_assistant.py`), plus Categorical Cross-Entropy, L1/Manhattan Norm, and Vector Angle (`degrees`) calculators (`brain.py`). Verified **700 / 700 (100.0%)** (`375.5s`, **RSS `242.1 MB`**) + **108 / 108 Datasets** + **60 / 60 OK (`76.5s`)**.
 - **Iterations 601–620 (V35 — 720 Cases; Memory Guards & Sharding/DLQ/DAG/Trace/Harmonic/L2)**: Baseline **679 / 720 (94.3%)** (`390.8s`, `110/112` Datasets). Guarded `None` inputs in `ButlerMemory.add_task()` and `add_note()` (`memory.py`); added Database Sharding & Partitioning, Backpressure & Dead-Letter Queues (DLQ), and Graph DAG & Topological Sort (`Kahn's Algorithm`) guides (`universal_assistant.py`), plus Matrix Trace, Harmonic Number `H_n`, and L2 Euclidean Norm calculators (`brain.py`). Verified **720 / 720 (100.0%)** (`428.6s`, **RSS `221.8 MB`**) + **112 / 112 Datasets** + **61 / 61 OK (`81.0s`)**.
+- **Iterations 621–640 (V36 — 740 Cases; Config Coercion & Service-Mesh/Outbox/DP/Frobenius/Catalan/Pascal)**: Baseline **700 / 740 (94.6%)** (`423.2s`, `114/116` Datasets). Coerced `Path(path)` in `config.save_config()` (`config.py`); added Service Mesh (`Sidecar`/`mTLS`), Idempotency Keys & Transactional Outbox, and Dynamic Programming (`0/1 Knapsack` vs `LIS`) guides (`universal_assistant.py`), plus Frobenius Matrix Norm, Catalan Number `C_n`, and Pascal Triangle Row calculators (`brain.py`). Verified **740 / 740 (100.0%)** (`420.1s`, **RSS `166.9 MB`**) + **116 / 116 Datasets** + **62 / 62 OK (`69.4s`)**.
 
 ---
 
@@ -186,6 +187,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 | **Iterations 561–580 (V33)** | **680 / 680 (100.0%)** | 328/328 Dev, 352/352 Val | **104 / 104** | **59 / 59 OK (`61.3s`)** | **361.5s** |
 | **Iterations 581–600 (V34 — 600 Milestone)** | **700 / 700 (100.0%)** | 338/338 Dev, 362/362 Val | **108 / 108** | **60 / 60 OK (`76.5s`)** | **375.5s** |
 | **Iterations 601–620 (V35)** | **720 / 720 (100.0%)** | 348/348 Dev, 372/372 Val | **112 / 112** | **61 / 61 OK (`81.0s`)** | **428.6s** |
+| **Iterations 621–640 (V36)** | **740 / 740 (100.0%)** | 358/358 Dev, 382/382 Val | **116 / 116** | **62 / 62 OK (`69.4s`)** | **420.1s** |
 
 *(Detailed logs are maintained in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`ITERATION_LOG.md`](ITERATION_LOG.md), [`BUG_TRACKER.md`](BUG_TRACKER.md), [`IMPROVEMENTS.md`](IMPROVEMENTS.md), [`INTELLIGENCE_BENCHMARK.md`](INTELLIGENCE_BENCHMARK.md), [`DATASETS.md`](DATASETS.md), and [`TEST_RESULTS.md`](TEST_RESULTS.md).)*
 

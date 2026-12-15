@@ -241,6 +241,35 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Service Mesh, Sidecar Proxies & mTLS
+    if re.search(r"\bservice\s+mesh\b", low) or (re.search(r"\bsidecar\b", low) and re.search(r"\bmtls\b|\benvoy\b|\bproxy\b", low)):
+        return (
+            "**Service Mesh Architecture (Sidecar Proxies & mTLS):**\n"
+            "- **Sidecar Data Plane**: Co-locates an L7 proxy (e.g., Envoy) beside each service instance to handle retries, timeouts, and circuit breaking.\n"
+            "- **Zero-Trust mTLS**: Automatically issues and rotates short-lived SPIFFE/X.509 certificates for mutual TLS identity verification.\n"
+            "- **Traffic Control**: Enables weighted canary splitting, fault injection, and uniform distributed tracing without app code changes."
+        )
+
+    # Idempotency Keys & Transactional Outbox Pattern
+    if re.search(r"\bidempotency\b", low) or re.search(r"\btransactional\s+outbox\b|\boutbox\s+pattern\b", low):
+        return (
+            "**Idempotency Keys & Transactional Outbox Pattern:**\n"
+            "- **Idempotency Keys**: Clients attach a unique `Idempotency-Key` header; servers persist key + result atomically to return safe replay responses on retries.\n"
+            "- **Transactional Outbox**: Writes domain state and an outbox event row in the **same local ACID transaction**, eliminating dual-write drift.\n"
+            "- **Relay**: A background poller or CDC stream (Debezium) publishes outbox rows to Kafka/RabbitMQ with at-least-once delivery."
+        )
+
+    # Dynamic Programming: 0/1 Knapsack vs Longest Increasing Subsequence (LIS)
+    if (re.search(r"\bknapsack\b", low) and re.search(r"\b(?:lis|longest\s+increasing)\b", low)) or (
+        re.search(r"\bdynamic\s+programming\b", low) and re.search(r"\b(?:knapsack|lis)\b", low)
+    ):
+        return (
+            "**Dynamic Programming Patterns (0/1 Knapsack vs. LIS):**\n"
+            "- **0/1 Knapsack (`O(N * W)`)**: Chooses include/exclude per item (`dp[w] = max(dp[w], val + dp[w - wt])`); iterate capacity backward for `O(W)` space.\n"
+            "- **Longest Increasing Subsequence (LIS)**: `O(N^2)` DP `dp[i] = 1 + max(dp[j])` or **`O(N log N)`** patience-sorting binary search tails.\n"
+            "- **Core Principle**: Identify optimal substructure, overlapping subproblems, and base-case topological order."
+        )
+
     # Database Sharding & Partitioning Strategies
     if re.search(r"\bsharding\b", low) or (
         re.search(r"\bpartitioning\b", low) and re.search(r"\b(?:range|hash|database)\b", low)

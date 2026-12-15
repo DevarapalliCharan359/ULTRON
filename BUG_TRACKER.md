@@ -112,3 +112,4 @@
 | BUG-104 | Audit + Eval `WA-35`/`ED-42` (`V33`) | `edge_browser.py`, `butler.py` | `dump_dom_via_edge()` lacked `timeout_sec` bounds clamping (`5..60s`), crashing on `timeout_sec=0`; `Butler.project_status(None)` crashed `AttributeError` calling `name.strip()` | Fixed & Verified | Iter 563–580 |
 | BUG-105 | Audit + Eval `WA-36`/`ED-44` (`V34`) | `win11_settings.py` | `set_clipboard(None)` crashed `AttributeError` on `text.replace()`; `find_local_files(None)` crashed `AttributeError` on `query.lower()` | Fixed & Verified | Iter 583–600 |
 | BUG-106 | Audit + Eval `ED-46` (`V35`) | `memory.py` | `ButlerMemory.add_task(None)` and `ButlerMemory.add_note(None)` crashed `AttributeError` calling `.strip()` | Fixed & Verified | Iter 603–620 |
+| BUG-107 | Audit + Eval `WA-38` (`V36`) | `config.py` | `save_config(cfg, str_path)` crashed `AttributeError` calling `.parent` and `.write_text()` on `str` | Fixed & Verified | Iter 623–640 |

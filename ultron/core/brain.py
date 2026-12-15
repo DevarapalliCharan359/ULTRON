@@ -1351,6 +1351,29 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        frob_m = re.search(
+            r"\bfrobenius\s+norm\b.*?\s*(\[\s*\[[^\]]*\](?:\s*,\s*\[[^\]]*\])*\s*\])",
+            cmd_low,
+        )
+        if frob_m:
+            raw_rows = re.findall(r"\[([^\]]*)\]", frob_m.group(1))
+            rows = [[float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", r)] for r in raw_rows]
+            return {"action": "frobenius_norm", "rows": rows}
+
+        cat_m = re.search(
+            r"\bcatalan\s+number\b.*?\s*(-?\d+)\b",
+            cmd_low,
+        )
+        if cat_m:
+            return {"action": "catalan_num", "n": int(cat_m.group(1))}
+
+        pas_m = re.search(
+            r"\bpascal\s+row\b.*?\s*(-?\d+)\b",
+            cmd_low,
+        )
+        if pas_m:
+            return {"action": "pascal_row", "n": int(pas_m.group(1))}
+
         tr_m = re.search(
             r"\b(?:matrix\s+)?trace\b.*?\s*(\[\s*\[[^\]]*\](?:\s*,\s*\[[^\]]*\])*\s*\])",
             cmd_low,
@@ -3358,6 +3381,15 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "frobenius_norm":
+            return BrainResponse(reply=self._eval_frobenius_norm(list(intent.get("rows") or [])))
+
+        if action == "catalan_num":
+            return BrainResponse(reply=self._eval_catalan_number(int(intent.get("n", 0))))
+
+        if action == "pascal_row":
+            return BrainResponse(reply=self._eval_pascal_row(int(intent.get("n", 0))))
 
         if action == "matrix_trace":
             return BrainResponse(reply=self._eval_matrix_trace(list(intent.get("rows") or [])))
@@ -5689,6 +5721,37 @@ class UltronBrain:
         val = math.sqrt(sum(x * x for x in vec))
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**L2 (Euclidean) Norm:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_frobenius_norm(rows: list[list[float]]) -> str:
+        """Compute Frobenius matrix norm sqrt(sum(a_ij^2))."""
+        import math
+
+        if not rows or any(not r for r in rows):
+            return "Frobenius norm requires a non-empty matrix with non-empty rows."
+        val = math.sqrt(sum(x * x for r in rows for x in r))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Frobenius Norm (`||A||_F`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_catalan_number(n: int) -> str:
+        """Compute n-th Catalan number C_n = C(2n, n) // (n + 1)."""
+        import math
+
+        if n < 0 or n > 50:
+            return "Catalan number requires a non-negative integer `0 <= n <= 50`."
+        val = math.comb(2 * n, n) // (n + 1)
+        return f"**Catalan Number (`C_{n}`):** **`{val}`**"
+
+    @staticmethod
+    def _eval_pascal_row(n: int) -> str:
+        """Compute n-th row (0-indexed) of Pascal's triangle."""
+        import math
+
+        if n < 0 or n > 20:
+            return "Pascal row requires a non-negative integer `0 <= n <= 20`."
+        row = [math.comb(n, k) for k in range(n + 1)]
+        return f"**Pascal Row (`n={n}`):** **`{row}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

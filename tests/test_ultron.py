@@ -2499,6 +2499,36 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_621_to_640_config_mesh_outbox_dp_frobenius_catalan_pascal_v36(self) -> None:
+        from ultron.config import UltronConfig, save_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                cfg_p = str(tp / "nested" / "cfg.json")
+                save_config(cfg, cfg_p)  # type: ignore[arg-type]
+                self.assertTrue(Path(cfg_p).is_file())
+
+                mesh = brain.process("Explain Service Mesh, sidecar proxies, and mTLS").reply.lower()
+                self.assertIn("mtls", mesh)
+                outbox = brain.process("Explain Idempotency Keys and the Transactional Outbox pattern").reply.lower()
+                self.assertIn("outbox", outbox)
+                dp = brain.process("Explain Dynamic Programming 0/1 Knapsack vs Longest Increasing Subsequence (LIS)").reply.lower()
+                self.assertIn("knapsack", dp)
+
+                self.assertIn("5", brain.process("frobenius norm [[3, 0], [0, 4]]").reply)
+                self.assertIn("42", brain.process("catalan number 5").reply)
+                self.assertIn("[1, 4, 6, 4, 1]", brain.process("pascal row 4").reply)
+                self.assertIn("non-negative", brain.process("catalan number -1").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

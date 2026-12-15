@@ -212,7 +212,8 @@ def save_config(cfg: UltronConfig, path: Path = CONFIG_PATH) -> None:
     """Persist configuration to JSON with Windows DPAPI protection for API keys & passwords."""
     from ultron.core.secrets import protect_secret
 
-    path.parent.mkdir(parents=True, exist_ok=True)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
     payload = asdict(cfg)
     ai_sec = payload.get("ai")
     if isinstance(ai_sec, dict):
@@ -222,4 +223,4 @@ def save_config(cfg: UltronConfig, path: Path = CONFIG_PATH) -> None:
     email_sec = payload.get("email")
     if isinstance(email_sec, dict) and email_sec.get("app_password"):
         email_sec["app_password"] = protect_secret(str(email_sec["app_password"]))
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
