@@ -1351,6 +1351,39 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        cagr_m = re.search(
+            r"\bcagr\b.*?\bstart\s*=?\s*(-?\d+(?:\.\d+)?).*?\bend\s*=?\s*(-?\d+(?:\.\d+)?).*?\byears\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if cagr_m:
+            return {
+                "action": "cagr_calc",
+                "start": float(cagr_m.group(1)),
+                "end": float(cagr_m.group(2)),
+                "years": float(cagr_m.group(3)),
+            }
+
+        sb_m = re.search(
+            r"\bstars\s+and\s+bars\b.*?\bitems\s*=?\s*(-?\d+).*?\bbins\s*=?\s*(-?\d+)",
+            cmd_low,
+        )
+        if sb_m:
+            return {"action": "stars_bars", "items": int(sb_m.group(1)), "bins": int(sb_m.group(2))}
+
+        npv_m = re.search(
+            r"\bnpv\b.*?\brate\s*=?\s*(-?\d+(?:\.\d+)?).*?\binitial\s*=?\s*(-?\d+(?:\.\d+)?).*?\bcashflows\s*:?\s*([0-9.,\s-]+)$",
+            cmd_low,
+        )
+        if npv_m:
+            cfs = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", npv_m.group(3))]
+            if cfs:
+                return {
+                    "action": "npv_calc",
+                    "rate": float(npv_m.group(1)),
+                    "initial": float(npv_m.group(2)),
+                    "cashflows": cfs,
+                }
+
         mod_m = re.search(
             r"\bmodpow\b\s*(-?\d+)\s*(?:\^|\*\*)\s*(-?\d+)\s+mod\s+(-?\d+)",
             cmd_low,
@@ -3163,6 +3196,23 @@ class UltronBrain:
                     str(intent.get("left", "")),
                     str(intent.get("op", "")),
                     str(intent.get("right", "")),
+                )
+            )
+
+        if action == "cagr_calc":
+            return BrainResponse(
+                reply=self._eval_cagr(float(intent.get("start", 1.0)), float(intent.get("end", 1.0)), float(intent.get("years", 1.0)))
+            )
+
+        if action == "stars_bars":
+            return BrainResponse(reply=self._eval_stars_bars(int(intent.get("items", 0)), int(intent.get("bins", 1))))
+
+        if action == "npv_calc":
+            return BrainResponse(
+                reply=self._eval_npv(
+                    float(intent.get("rate", 0.1)),
+                    float(intent.get("initial", 0.0)),
+                    list(intent.get("cashflows") or []),
                 )
             )
 
@@ -5153,6 +5203,40 @@ class UltronBrain:
         ans = (fp - fm) / (2.0 * h)
         fmt_n = str(int(round(ans))) if abs(ans - round(ans)) < 1e-5 else str(round(ans, 6))
         return f"**Numerical Derivative (`d/dx ({expr})` at `x={x:g}`):** **`{fmt_n}`**"
+
+    @staticmethod
+    def _eval_cagr(start: float, end: float, years: float) -> str:
+        """Compute Compound Annual Growth Rate CAGR = (end/start)^(1/years) - 1."""
+        if start <= 0 or end <= 0 or years <= 0:
+            return f"CAGR requires positive values (`start > 0`, `end > 0`, `years > 0`)."
+        cagr = (end / start) ** (1.0 / years) - 1.0
+        pct = cagr * 100.0
+        fmt_p = str(int(round(pct))) if abs(pct - round(pct)) < 1e-6 else str(round(pct, 4))
+        return f"**Compound Annual Growth Rate (CAGR):** `({end:g}/{start:g})^(1/{years:g}) - 1` = **`{fmt_p}%`** (`{round(cagr, 6):g}`)"
+
+    @staticmethod
+    def _eval_stars_bars(items: int, bins: int) -> str:
+        """Compute non-negative integer combinations C(items + bins - 1, bins - 1)."""
+        import math
+
+        if items < 0 or bins < 1:
+            return f"Stars-and-Bars requires `items >= 0` and at least `bins >= 1` (got `items={items}`, `bins={bins}`)."
+        if items + bins > 1000:
+            return "Bounded Stars-and-Bars supports `items + bins <= 1000`."
+        ways = math.comb(items + bins - 1, bins - 1)
+        return f"**Stars-and-Bars (`{items}` identical items into `{bins}` distinct bins):** `C({items + bins - 1}, {bins - 1})` = **`{ways}`**"
+
+    @staticmethod
+    def _eval_npv(rate: float, initial: float, cashflows: list[float]) -> str:
+        """Compute discounted Net Present Value: sum(CF_t / (1 + r)^t) - initial."""
+        if rate <= -1.0:
+            return f"Discount rate must be greater than -1 (`rate > -1`, got `{rate:g}`)."
+        if not cashflows:
+            return "Provide at least one cashflow amount for NPV calculation."
+        pv = sum(cf / ((1.0 + rate) ** t) for t, cf in enumerate(cashflows, start=1))
+        npv = pv - initial
+        fmt_n = str(int(round(npv))) if abs(npv - round(npv)) < 1e-6 else str(round(npv, 4))
+        return f"**Net Present Value (NPV @ `{rate*100:g}%`):** PV `{round(pv, 4):g}` - `{initial:g}` = **`{fmt_n}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

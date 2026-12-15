@@ -9,11 +9,14 @@ import socket
 def try_activate_existing_instance(port: int = 51789) -> bool:
     """Wake an already-running ULTRON GUI/tray instance via localhost IPC."""
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.4) as sock:
+        port_i = int(port)
+        if not (1 <= port_i <= 65535):
+            return False
+        with socket.create_connection(("127.0.0.1", port_i), timeout=0.4) as sock:
             sock.sendall(b"ACTIVATE\n")
             ack = sock.recv(16)
             return ack.startswith(b"OK")
-    except OSError:
+    except (OSError, TypeError, ValueError, OverflowError):
         return False
 
 

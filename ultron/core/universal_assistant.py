@@ -232,6 +232,24 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Docker Containers vs VMs vs Kubernetes Pods
+    if re.search(r"\b(?:docker|containers?)\b", low) and re.search(r"\b(?:vm|vms|virtual\s+machines?|kubernetes|pods?|k8s)\b", low):
+        return (
+            "**Containers vs. Virtual Machines vs. Kubernetes Pods:**\n"
+            "- **Virtual Machines (VMs)**: Hypervisor virtualizes full guest hardware + guest OS per instance (strong hardware isolation, higher RAM/boot overhead).\n"
+            "- **Docker Containers**: Share the host OS kernel using Linux **namespaces** (isolation) and **cgroups** (resource limits) for sub-second startup and lightweight packaging.\n"
+            "- **Kubernetes Pod**: Smallest deployable Kubernetes unit wrapping one or more tightly coupled containers sharing a network IP (`localhost`) and volumes."
+        )
+
+    # CI/CD Deployment Strategies: Blue-Green vs Canary vs Rolling
+    if len([t for t in ("blue-green", "blue green", "canary", "rolling") if t in low]) >= 2:
+        return (
+            "**CI/CD Deployment Strategies Comparison:**\n"
+            "- **Blue-Green Deployment**: Run two identical production environments (`Blue` live, `Green` staged); switch load balancer instantly after health verification for near-instant rollback.\n"
+            "- **Canary Release**: Shift a small percentage of live traffic (`1% -> 10% -> 50% -> 100%`) to the new version, monitoring error rates and latency for automated rollback.\n"
+            "- **Rolling Update**: Replace instances incrementally in batches with minimal extra infrastructure overhead."
+        )
+
     # OAuth2 / OIDC JWT vs Stateful Session Cookies
     if (re.search(r"\boauth2?\b|\boidc\b", low) or re.search(r"\bjwt\b", low)) and re.search(
         r"\b(?:session|cookies?|csrf|pkce|token)\b", low

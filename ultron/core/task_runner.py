@@ -691,16 +691,28 @@ class AutonomousTaskRunner:
                 tgt = str(args.get("target", ""))
                 if check_command_safety(tgt) == RiskLevel.BLOCKED:
                     return {"ok": False, "observation": f"Blocked destructive target `{tgt}`."}
+            if tool_name == "open_app":
+                tgt = str(args.get("target", "")).strip()
+                if not tgt:
+                    return {"ok": False, "observation": "Specify a non-empty target to open."}
                 res = launcher.open_target(tgt, self.config.web)
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
 
             if tool_name == "set_volume":
-                pct = max(0, min(100, int(args.get("percent", 50))))
+                raw_pct = args.get("percent")
+                try:
+                    pct = max(0, min(100, int(50 if raw_pct is None else raw_pct)))
+                except (TypeError, ValueError):
+                    pct = 50
                 res = audio_devices.set_system_volume(pct)
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
 
             if tool_name == "set_brightness":
-                pct = max(0, min(100, int(args.get("percent", 70))))
+                raw_pct = args.get("percent")
+                try:
+                    pct = max(0, min(100, int(70 if raw_pct is None else raw_pct)))
+                except (TypeError, ValueError):
+                    pct = 70
                 res = win11_settings.set_brightness(pct)
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
 
@@ -717,8 +729,10 @@ class AutonomousTaskRunner:
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
 
             if tool_name == "mcp_call":
-                srv = str(args.get("server", ""))
-                tl = str(args.get("tool", ""))
+                srv = str(args.get("server", "")).strip()
+                tl = str(args.get("tool", "")).strip()
+                if not srv or not tl:
+                    return {"ok": False, "observation": "Specify both MCP server name and tool name."}
                 a = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
                 res = mcp_client.call_mcp_tool(self.config.mcp, srv, tl, a, web_cfg=self.config.web)
                 return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}

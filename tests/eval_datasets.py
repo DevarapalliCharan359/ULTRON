@@ -57,6 +57,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-42", "question": "eigenvalues matrix [[7, 2], [-1, 9]]", "answer": "#### 16"},
     {"id": "GSM-43", "question": "modpow 3^5 mod 100", "answer": "#### 43"},
     {"id": "GSM-44", "question": "derivative of x^3 at x 4", "answer": "#### 48"},
+    {"id": "GSM-45", "question": "cagr start 1000 end 1440 years 2", "answer": "#### 20"},
+    {"id": "GSM-46", "question": "stars and bars items 5 bins 3", "answer": "#### 21"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -293,6 +295,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def rotate_right(nums: list[int], k: int) -> list[int]:\n    if not nums:\n        return []\n    s = k % len(nums)\n    return nums[-s:] + nums[:-s] if s else list(nums)\n",
         "expect_clean": True,
         "tests": ["assert rotate_right([1, 2, 3, 4, 5], 2) == [4, 5, 1, 2, 3]", "assert rotate_right([], 3) == []"],
+    },
+    {
+        "id": "HE-41",
+        "code": "def combinations_count(n: int, k: int) -> int:\n    import math\n    if k < 0 or k > n:\n        return 0\n    return math.comb(n, k)\n",
+        "expect_clean": True,
+        "tests": ["assert combinations_count(7, 2) == 21", "assert combinations_count(5, 7) == 0"],
+    },
+    {
+        "id": "HE-42",
+        "code": "def longest_common_prefix(strs: list[str]) -> str:\n    if not strs:\n        return ''\n    pref = strs[0]\n    for s in strs[1:]:\n        while not s.startswith(pref):\n            pref = pref[:-1]\n            if not pref:\n                return ''\n    return pref\n",
+        "expect_clean": True,
+        "tests": ["assert longest_common_prefix(['flower', 'flow', 'flight']) == 'fl'", "assert longest_common_prefix(['dog', 'car']) == ''"],
     },
 ]
 

@@ -5214,6 +5214,135 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ED-34", "error_detection", "val", "Compute 0.0 RMS amplitude cleanly on empty PCM audio bytes", ed_voice_pcm_empty_val),
     ])
 
+    # --- V29 (500 / 1,000 MILESTONE — 600 CASES): IPC/TASK-RUNNER GUARDS & K8S/CICD/CAGR/NPV/STARS-BARS (Iterations 481-500) ---
+    def ed_main_ipc_and_task_runner_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import main as app_main
+
+        ok_port = (not app_main.try_activate_existing_instance(-1)) and (not app_main.try_activate_existing_instance(99999))
+        r_vol = b.butler.task_runner._execute_tool("set_volume", {"percent": None})
+        r_mcp = b.butler.task_runner._execute_tool("mcp_call", {"server": "", "tool": ""})
+        ok = ok_port and (not r_mcp["ok"]) and ("specify" in r_mcp["observation"].lower()) and ("volume" in r_vol["observation"].lower() or not r_vol["ok"])
+        return ok, f"port={ok_port} mcp={r_mcp}"
+
+    def gk_docker_k8s_vm_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Docker containers vs VMs and Kubernetes Pods")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("namespace" in low or "kernel" in low) and ("hypervisor" in low) and ("pod" in low)
+        return ok, r.reply[:110]
+
+    def dm_cicd_bluegreen_canary_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare blue-green vs canary vs rolling deployments in CI/CD")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("blue-green" in low) and ("canary" in low) and ("rollback" in low)
+        return ok, r.reply[:110]
+
+    def mr_cagr_growth_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cagr start 1000 end 1440 years 2")
+        return "20%" in r.reply or "20" in r.reply, r.reply
+
+    def ps_stars_and_bars_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("stars and bars items 5 bins 3")
+        return "21" in r.reply, r.reply
+
+    def da_npv_cashflows_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("npv rate 0.1 initial 100 cashflows 110, 121")
+        return "100" in r.reply, r.reply
+
+    def lr_cagr_npv_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("cagr start 0 end 100 years 2")
+        r2 = b.process("stars and bars items 5 bins 0")
+        ok = ("positive" in r1.reply.lower() or "start > 0" in r1.reply.lower()) and ("bins >= 1" in r2.reply.lower() or "at least 1" in r2.reply.lower())
+        return ok, f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def nlu_polite_cagr_stars_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("pls compute cagr start 1000 end 1440 years 2")
+            r2 = b.process("can u pls compute stars and bars items 5 bins 3")
+        return ("[WEB_SURF" not in r1.reply) and ("20" in r1.reply) and ("21" in r2.reply), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def ms_three_cagr_stars_npv_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cagr start 1000 end 1440 years 2 and then stars and bars items 5 bins 3 and then npv rate 0.1 initial 100 cashflows 110, 121")
+        return ("20" in r.reply) and ("21" in r.reply) and ("100" in r.reply), r.reply[:120]
+
+    def rr_ds_v29_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 46 and rep["humaneval_total"] >= 42, str(rep)
+
+    def cr_followup_k8s_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare Docker containers vs VMs and Kubernetes Pods")
+        r = b.process("summarize that in bullet points")
+        return ("-" in r.reply) and ("container" in r.reply.lower() or "pod" in r.reply.lower()), r.reply[:100]
+
+    def ci_followup_cicd_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare blue-green vs canary vs rolling deployments")
+        r = b.process("turn that into a checklist")
+        return ("- [ ]" in r.reply) and ("canary" in r.reply.lower() or "blue" in r.reply.lower()), r.reply[:100]
+
+    def cth_followup_example_cicd_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare blue-green vs canary deployments")
+        r = b.process("make that shorter")
+        return ("tl;dr" in r.reply.lower()) and (len(r.reply) < 350), r.reply[:100]
+
+    def ct_npv_neg_rate_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("npv rate -1 initial 100 cashflows 50, 50")
+        return "greater than -1" in r.reply.lower() or "rate > -1" in r.reply.lower(), r.reply
+
+    def wa_task_runner_open_blank_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.task_runner._execute_tool("open_app", {"target": "   "})
+        return (not res["ok"]) and ("specify" in res["observation"].lower()), str(res)
+
+    def pr_lcp_code_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def pref(a: str, b: str) -> bool:\n    return a.startswith(b)\n"
+        return len(b.butler.builder.audit_python_code(code)) == 0, "clean"
+
+    def db_ast_div0_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze this code:\ndef f(a):\n    return a / 0")
+        return ("zero" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def er_audio_zero_sr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices
+
+        res = audio_devices.record_wav_from_device(tp / "a.wav", duration_sec=2.0, sample_rate=100)
+        return (not res["ok"]) and ("sample rate" in res["message"].lower() or "windows" in res["message"].lower()), str(res)
+
+    def rw_butler_tasks_workflow_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("add task finish iteration 500 milestone")
+        r2 = b.process("list my tasks")
+        r3 = b.process("complete it")
+        return ("500 milestone" in r1.reply) and ("500 milestone" in r2.reply) and ("500 milestone" in r3.reply), f"{r3.reply[:60]}"
+
+    def ed_rag_empty_chunk_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.rag.add_text_document("   ", "body")
+        return not res.get("ok"), f"res={res}"
+
+    cases.extend([
+        EvalCase("ED-35", "error_detection", "val", "Guard main.py IPC ports and TaskRunner null/empty args in _execute_tool", ed_main_ipc_and_task_runner_guards_val),
+        EvalCase("GK-28", "general_knowledge", "val", "Compare Docker containers, VMs, and Kubernetes Pods offline", gk_docker_k8s_vm_val),
+        EvalCase("DM-29", "decision_making", "val", "Compare CI/CD blue-green, canary, and rolling deployments offline", dm_cicd_bluegreen_canary_val),
+        EvalCase("MR-35", "mathematical_reasoning", "dev", "Compute Compound Annual Growth Rate (CAGR) offline", mr_cagr_growth_dev),
+        EvalCase("PS-31", "problem_solving", "dev", "Compute combinatorics Stars-and-Bars distribution count offline", ps_stars_and_bars_dev),
+        EvalCase("DA-30", "data_analysis", "dev", "Compute discounted Net Present Value (NPV) from cashflows offline", da_npv_cashflows_dev),
+        EvalCase("LR-32", "logical_reasoning", "val", "Enforce CAGR positive-start and Stars-and-Bars >=1 bin bounds cleanly", lr_cagr_npv_guards_val),
+        EvalCase("NLU-30", "natural_language_understanding", "val", "Handle informal wrappers on CAGR and Stars-and-Bars math prompts", nlu_polite_cagr_stars_val),
+        EvalCase("MS-24", "multi_step_instruction", "dev", "Chain CAGR, Stars-and-Bars combinatorics, and NPV cashflow analysis", ms_three_cagr_stars_npv_dev),
+        EvalCase("RR-30", "research_retrieval", "val", "Expanded 88-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v29_val),
+        EvalCase("CR-31", "context_retention", "val", "Follow-up bullet summary preserves Docker/Kubernetes comparison points", cr_followup_k8s_bullets_val),
+        EvalCase("CI-29", "conversational_intelligence", "val", "Follow-up checklist generation preserves CI/CD deployment strategies", ci_followup_cicd_checklist_val),
+        EvalCase("CTH-28", "creative_thinking", "val", "Follow-up 'make that shorter' summarizes CI/CD tradeoffs concisely", cth_followup_example_cicd_val),
+        EvalCase("CT-30", "critical_thinking", "dev", "Reject invalid discount rate <= -1 in NPV calculator cleanly", ct_npv_neg_rate_dev),
+        EvalCase("WA-31", "windows_automation", "dev", "Reject blank open_app targets inside TaskRunner._execute_tool", wa_task_runner_open_blank_dev),
+        EvalCase("PR-45", "programming", "dev", "Clean string prefix helper passes static AST audit with 0 findings", pr_lcp_code_audit_dev),
+        EvalCase("DB-32", "debugging", "val", "Flag division-by-zero cleanly in universal code analysis", db_ast_div0_val),
+        EvalCase("ER-34", "error_recovery", "dev", "Reject invalid out-of-range sample rate cleanly in audio recorder", er_audio_zero_sr_dev),
+        EvalCase("RW-28", "real_world_task_execution", "dev", "End-to-end Butler task add -> list -> pronoun complete workflow", rw_butler_tasks_workflow_dev),
+        EvalCase("ED-36", "error_detection", "val", "Reject blank document titles in RAGEngine.add_text_document cleanly", ed_rag_empty_chunk_val),
+    ])
+
     return cases
 
 
@@ -5276,7 +5405,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 580)
+        self.assertGreaterEqual(rep["total_cases"], 600)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

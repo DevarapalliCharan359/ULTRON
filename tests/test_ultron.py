@@ -2211,6 +2211,42 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_481_to_500_milestone_main_runner_k8s_cicd_cagr_npv_v29(self) -> None:
+        import main as app_main
+
+        self.assertFalse(app_main.try_activate_existing_instance(-1))
+        self.assertFalse(app_main.try_activate_existing_instance(99999))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertFalse(brain.butler.task_runner._execute_tool("mcp_call", {"server": "", "tool": ""})["ok"])
+                self.assertFalse(brain.butler.task_runner._execute_tool("open_app", {"target": "   "})["ok"])
+                vol_r = brain.butler.task_runner._execute_tool("set_volume", {"percent": None})
+                self.assertIn("volume", vol_r["observation"].lower())
+
+                k8s = brain.process("Compare Docker containers vs VMs and Kubernetes Pods").reply.lower()
+                self.assertIn("hypervisor", k8s)
+                self.assertIn("pod", k8s)
+                cicd = brain.process("Compare blue-green vs canary vs rolling deployments").reply.lower()
+                self.assertIn("canary", cicd)
+                self.assertIn("rollback", cicd)
+
+                self.assertIn("20%", brain.process("cagr start 1000 end 1440 years 2").reply)
+                self.assertIn("positive", brain.process("cagr start 0 end 100 years 2").reply.lower())
+                self.assertIn("21", brain.process("stars and bars items 5 bins 3").reply)
+                self.assertIn("bins >= 1", brain.process("stars and bars items 5 bins 0").reply.lower())
+                self.assertIn("100", brain.process("npv rate 0.1 initial 100 cashflows 110, 121").reply)
+                self.assertIn("rate > -1", brain.process("npv rate -1 initial 100 cashflows 50, 50").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

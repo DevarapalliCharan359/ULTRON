@@ -73,3 +73,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 461–480 (V28 — 580 Cases)
 - Guarded non-`str` DPAPI inputs (`secrets.py`), prevented invalid leading-digit module slugs (`win11_architect.py`), filtered non-dict PnP audio items (`audio_devices.py`), added OAuth2/OIDC vs session cookies & Modular Monolith vs Microservices guides (`universal_assistant.py`), and added modular exponentiation, AST-safe composite Simpson integration, and central-difference derivative estimators (`brain.py`); expanded `eval_datasets.py` (`84 / 84`) and verified **580 / 580 V28 Pass** (`386,187.7 ms`) + **54 / 54 OK (`74.316s`)**.
+
+### Iterations 481–500 (**500 / 1,000 Halfway Milestone** — V29, 600 Cases)
+- Validated IPC port ranges & error handling in `main.try_activate_existing_instance()`, hardened `AutonomousTaskRunner._execute_tool()` against `None` percentages, blank `open_app` targets, and empty `mcp_call` specs (`task_runner.py`), added Docker/VMs/Kubernetes Pods & CI/CD Blue-Green/Canary/Rolling guides (`universal_assistant.py`), and added Compound CAGR, Combinatorics Stars-and-Bars, and discounted Cashflow NPV calculators (`brain.py`); expanded `eval_datasets.py` (`88 / 88`) and reached **600 / 600 V29 Pass** (`344,492.8 ms`) + **55 / 55 OK (`61.750s`)**.

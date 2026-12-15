@@ -619,6 +619,21 @@
 - **Verification (`task-3213`)**: `compileall` clean; `eval_datasets.py`: **84 / 84** (`44/44` GSM8K, `40/40` HumanEval); `eval_intelligence.py`: **580 / 580 (100.0%)** Dev `281/281` + Val `299/299` (`386,187.7 ms`, RSS `607.2 MB`); `unittest`: **54 / 54 OK (`74.316s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (481+)
-- **Iterations 481–500 (**500 / 1,000 Milestone**; V29 — 600 Cases; Cross-Module Polish & Universal Engineering Depth)**: Audit `ultron/skills/win11_settings.py` remaining Win11 control edge cases and `ultron/core/task_runner.py` multi-step recovery/timeout guards; expand Universal Assistant depth with Docker/Kubernetes pods/containers vs VMs guide, CI/CD blue-green vs canary deployment guide, Combinatorics stars-and-bars / multinomial coefficient calculator, Compound CAGR & NPV/ROI financial calculator, and verify **600 / 600 Benchmark Milestone** (`88 / 88` Datasets).
+## Iterations 481–482 — Main IPC / TaskRunner Audit & V29 Pre-Fix Baseline
+- **Objective**: Audit `main.py` IPC activation and `task_runner.py` tool execution bounds, expand `eval_datasets.py` (`84 -> 88`) and `eval_intelligence.py` (`580 -> 600`), and capture Pre-Fix V29 Baseline.
+- **Pre-Fix Baseline (`task-3239`)**: `86 / 88` Datasets (`44/46` GSM8K, `42/42` HumanEval); `566 / 600 (94.3%)` Benchmark (`284/290` Dev, `282/310` Val, `449,894.7 ms`, RSS `606.4 MB`).
+
+## Iterations 483–500 — **500 / 1,000 Halfway Milestone**: IPC/TaskRunner Hardening & K8s/CI-CD/CAGR/Stars-and-Bars/NPV (600 / 600 Verified)
+- **Objective**: Harden `main.py` IPC port handling and `AutonomousTaskRunner._execute_tool()`, deepen Universal Assistant DevOps/Finance/Combinatorics breadth, and hit `600 / 600` + `55 / 55 OK`.
+- **Changes**:
+  - `main.py`: Validated `1 <= port <= 65535` and caught `(OSError, TypeError, ValueError, OverflowError)` in `try_activate_existing_instance()`.
+  - `ultron/core/task_runner.py`: Guarded `None` / non-numeric `percent` arguments in `set_volume`/`set_brightness`, rejected blank `open_app` targets, and rejected missing `server`/`tool` parameters on `mcp_call`.
+  - `ultron/core/universal_assistant.py`: Added Docker Containers vs. VMs vs. Kubernetes Pods guide and CI/CD Blue-Green vs. Canary vs. Rolling deployment comparison inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_cagr()` (`(end/start)^(1/years) - 1`), `_eval_stars_bars()` (`C(items+bins-1, bins-1)` with `items>=0`, `bins>=1` guards), and `_eval_npv()` (discounted cashflows with `rate > -1` guard).
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`88 / 88`), reached **600 benchmark cases**, fixed `ed_rag_empty_chunk_val` truthiness check (`not res.get("ok")`), added `test_mission_iterations_481_to_500_milestone_main_runner_k8s_cicd_cagr_npv_v29`, and verified **600 / 600 OK** (`task-3257`).
+- **Verification (`task-3257`)**: `compileall` clean; `eval_datasets.py`: **88 / 88** (`46/46` GSM8K, `42/42` HumanEval); `eval_intelligence.py`: **600 / 600 (100.0%)** Dev `290/290` + Val `310/310` (`344,492.8 ms`, RSS `607.3 MB`); `unittest`: **55 / 55 OK (`61.750s`)**.
+- **Outcome**: **COMPLETE (500 / 1,000 Halfway Milestone Reached)**.
+
+## Next Planned Iterations (501+)
+- **Iterations 501–520 (V30 — 620 Cases; Universal Engineering, Config/LLM Hardening & Signal/Graph/Finance)**: Audit `ultron/core/llm_providers.py` OpenAI/Claude/Gemini/Ollama edge error-handling (`180–450` remaining nuances) & `ultron/core/rag.py` chunking/metadata bounds; deepen Universal Assistant coverage (Zero-Trust / Defense-in-Depth & OWASP API Top-10 security checklist, Event-Driven / Kafka vs RabbitMQ pub-sub queue guide, Shortest-Path BFS/Dijkstra/Bellman-Ford selection guide, Cosine Similarity / L2 Euclidean vector distance calculator, Simple Moving Average & Exponential Smoothing EMA); expand `eval_datasets.py` (`88 -> 92`) and `eval_intelligence.py` (`600 -> 620`).
 
