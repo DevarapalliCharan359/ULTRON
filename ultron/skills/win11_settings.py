@@ -92,7 +92,7 @@ def set_power_plan(query: str) -> dict[str, Any]:
     code, out, err = _run_cmd(["powercfg", "/list"])
     if code != 0:
         return {"ok": False, "message": err or out}
-    q = query.lower().strip()
+    q = ("" if query is None else str(query)).lower().strip()
     if not q:
         return {"ok": False, "message": "Provide a non-empty power plan name or GUID."}
     guid = ""
@@ -267,7 +267,9 @@ def get_clipboard() -> dict[str, Any]:
 
 def set_clipboard(text: str) -> dict[str, Any]:
     """Write text to the Windows clipboard."""
-    escaped = text.replace("'", "''")
+    if text is None or not str(text):
+        return {"ok": False, "message": "Provide text to copy to clipboard."}
+    escaped = str(text).replace("'", "''")
     code, _, err = _run_ps(f"Set-Clipboard -Value '{escaped}'")
     return {"ok": code == 0, "message": "Copied text to clipboard." if code == 0 else err}
 
@@ -365,7 +367,7 @@ def focus_window(query: str) -> dict[str, Any]:
     """Bring a visible Windows application window matching query to the foreground."""
     if os.name != "nt":
         return {"ok": False, "message": "Windows only."}
-    q = query.lower().strip()
+    q = ("" if query is None else str(query)).lower().strip()
     if not q:
         return {"ok": False, "message": "Provide a non-empty window title or app name to focus."}
     res = list_open_windows(limit=60)
@@ -383,7 +385,7 @@ def find_local_files(
     query: str, extra_dirs: list[str] | None = None, limit: int = 20
 ) -> dict[str, Any]:
     """Search Desktop, Documents, Downloads, and optional project directories for files matching query."""
-    q = query.lower().strip()
+    q = ("" if query is None else str(query)).lower().strip()
     if not q:
         return {"ok": False, "files": [], "message": "Provide a filename or search term."}
     safe_limit = max(1, min(500, int(limit)))

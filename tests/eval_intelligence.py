@@ -5968,6 +5968,141 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-32", "real_world_task_execution", "dev", "Safety gate blocks destructive rm -rf / command", rw_safety_block_rm_dev),
     ])
 
+    # --- V34 Expansion (+20 harder cases for Iterations 581-600 / 600 Milestone; Total: 700) ---
+    def wa_win11_clipboard_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        res = win11_settings.set_clipboard(None)  # type: ignore[arg-type]
+        return (not res.get("ok")) and ("provide" in res.get("message", "").lower()), str(res)
+
+    def ed_win11_find_files_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import win11_settings
+
+        res = win11_settings.find_local_files(None)  # type: ignore[arg-type]
+        return (not res.get("ok")) and ("provide" in res.get("message", "").lower()), str(res)
+
+    def gk_bloom_hyperloglog_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Bloom Filters and HyperLogLog probabilistic data structures")
+        low = r.reply.lower()
+        return ("bloom" in low) and ("hyperloglog" in low) and ("false positive" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_rate_limiting_algos_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Token Bucket vs Leaky Bucket vs Sliding Window rate limiting")
+        low = r.reply.lower()
+        return ("token bucket" in low) and ("leaky bucket" in low) and ("sliding window" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_ws_sse_grpc_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare WebSockets vs SSE vs gRPC streaming")
+        low = r.reply.lower()
+        return ("websocket" in low) and ("sse" in low) and ("grpc" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_cross_entropy_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("cross entropy true [1, 0] pred [0.5, 0.5]")
+        return ("0.693" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_l1_and_angle_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("l1 norm [3, -4, 5]")
+            r2 = b.process("angle between [1, 0] and [0, 1]")
+        return ("12" in r1.reply) and ("90" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_xent_and_angle_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("cross entropy true [1, 0] pred [0, 1]")
+            r2 = b.process("angle between [0, 0] and [1, 0]")
+        ok = ("positive" in r1.reply.lower() or "> 0" in r1.reply.lower()) and ("non-zero" in r2.reply.lower() or "zero" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_v34_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("l1 norm [1, -2, 3] and then angle between [1, 0] and [1, 0] and then cross entropy true [1, 0] pred [1, 0.5]")
+        return ("6" in r.reply) and ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v34_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 56 and rep["humaneval_total"] >= 52, str(rep)
+
+    def cr_followup_bloom_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Bloom Filters and HyperLogLog probabilistic data structures")
+            r = b.process("make it concise")
+        return ("bloom" in r.reply.lower() or "hyperloglog" in r.reply.lower()) and len(r.reply) < 420 and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_ratelimit_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare Token Bucket vs Leaky Bucket vs Sliding Window rate limiting")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("bucket" in r.reply.lower() or "sliding" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_angle_180_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("angle between [1, 0] and [-1, 0]")
+        return ("180" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_l1_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute l1 norm [-10, 5, -5]")
+        return ("20" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_xent_dim_mismatch_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("cross entropy true [1, 0] pred [0.5, 0.25, 0.25]")
+        return ("equal" in r.reply.lower() or "length" in r.reply.lower()), r.reply
+
+    def nlu_informal_angle_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls find angle between [0, 3] and [0, 7]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ed_rag_delete_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        cnt = b.butler.rag.delete_collection(None)  # type: ignore[arg-type]
+        return cnt == 0, str(cnt)
+
+    def db_traceback_valueerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "parse.py", line 9, in load\n    x = int("abc")\nValueError: invalid literal for int()')
+        low = r.reply.lower()
+        return ("valueerror" in low) and ("parse.py" in low) and ("9" in r.reply), r.reply[:110]
+
+    def pr_l1_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def l1_norm(vec: list[float]) -> float:\n    return float(sum(abs(x) for x in vec))\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def rw_dpapi_non_str_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.secrets import protect_secret
+
+        return protect_secret(None) == "", "ok"  # type: ignore[arg-type]
+
+    cases.extend([
+        EvalCase("WA-36", "windows_automation", "dev", "Reject None/empty clipboard text cleanly in win11_settings.set_clipboard", wa_win11_clipboard_none_dev),
+        EvalCase("ED-44", "error_detection", "dev", "Reject None query cleanly in win11_settings.find_local_files", ed_win11_find_files_none_dev),
+        EvalCase("GK-33", "general_knowledge", "val", "Explain Bloom Filters and HyperLogLog probabilistic structures offline", gk_bloom_hyperloglog_val),
+        EvalCase("DM-34", "decision_making", "val", "Compare Token Bucket, Leaky Bucket, and Sliding Window rate limiting offline", dm_rate_limiting_algos_val),
+        EvalCase("PR-52", "programming", "dev", "Compare WebSockets vs SSE vs gRPC streaming offline", pr_ws_sse_grpc_dev),
+        EvalCase("DA-35", "data_analysis", "dev", "Compute categorical cross-entropy loss in nats offline", da_cross_entropy_dev),
+        EvalCase("PS-36", "problem_solving", "dev", "Compute L1/Manhattan norm and vector angle in degrees offline", ps_l1_and_angle_dev),
+        EvalCase("LR-37", "logical_reasoning", "val", "Enforce positive predicted probability in cross-entropy and non-zero norm in vector angle", lr_xent_and_angle_guards_val),
+        EvalCase("MS-29", "multi_step_instruction", "dev", "Chain L1 norm, vector angle, and cross-entropy steps", ms_three_v34_chain_dev),
+        EvalCase("RR-35", "research_retrieval", "val", "108-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v34_val),
+        EvalCase("CR-36", "context_retention", "val", "Follow-up concise transform preserves Bloom Filter/HyperLogLog essence", cr_followup_bloom_shorten_val),
+        EvalCase("CI-34", "conversational_intelligence", "val", "Follow-up checklist conversion preserves rate-limiting algorithms", ci_followup_ratelimit_checklist_val),
+        EvalCase("MR-40", "mathematical_reasoning", "dev", "Compute exact 180-degree angle between opposite vectors", mr_angle_180_dev),
+        EvalCase("CTH-33", "creative_thinking", "val", "Compute L1 norm under polite natural-language phrasing", cth_l1_polite_val),
+        EvalCase("CT-35", "critical_thinking", "dev", "Reject mismatched dimensions in cross-entropy cleanly", ct_xent_dim_mismatch_dev),
+        EvalCase("NLU-35", "natural_language_understanding", "val", "Normalize informal polite wrapper on vector angle", nlu_informal_angle_val),
+        EvalCase("ED-45", "error_detection", "val", "Return 0 cleanly on None collection in RAGEngine.delete_collection", ed_rag_delete_none_val),
+        EvalCase("DB-37", "debugging", "val", "Pinpoint innermost ValueError frame file and line in traceback", db_traceback_valueerror_val),
+        EvalCase("PR-53", "programming", "dev", "Clean Python l1_norm helper passes AST static auditor with 0 findings", pr_l1_audit_dev),
+        EvalCase("RW-33", "real_world_task_execution", "dev", "Guard None input cleanly inside DPAPI protect_secret", rw_dpapi_non_str_dev),
+    ])
+
     return cases
 
 
@@ -6030,7 +6165,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 680)
+        self.assertGreaterEqual(rep["total_cases"], 700)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

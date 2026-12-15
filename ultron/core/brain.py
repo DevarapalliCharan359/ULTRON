@@ -1351,6 +1351,35 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        xent_m = re.search(
+            r"\bcross\s+entropy\b.*?\btrue\s*\[([^\]]+)\].*?\bpred\s*\[([^\]]+)\]",
+            cmd_low,
+        )
+        if xent_m:
+            yt = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", xent_m.group(1))]
+            yp = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", xent_m.group(2))]
+            if yt or yp:
+                return {"action": "cross_entropy", "y_true": yt, "y_pred": yp}
+
+        l1_m = re.search(
+            r"\bl1\s+norm\b.*?\s*\[([^\]]+)\]",
+            cmd_low,
+        )
+        if l1_m:
+            vec = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", l1_m.group(1))]
+            if vec:
+                return {"action": "l1_norm", "vec": vec}
+
+        ang_m = re.search(
+            r"\bangle\s+between\b.*?\s*\[([^\]]+)\]\s*(?:and|,)\s*\[([^\]]+)\]",
+            cmd_low,
+        )
+        if ang_m:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", ang_m.group(1))]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", ang_m.group(2))]
+            if va or vb:
+                return {"action": "vector_angle_deg", "a": va, "b": vb}
+
         spe_m = re.search(
             r"\bspearman\s+(?:rank\s+)?correlation\b.*?\s*\[([^\]]+)\].*?\[([^\]]+)\]",
             cmd_low,
@@ -3304,6 +3333,17 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "cross_entropy":
+            return BrainResponse(
+                reply=self._eval_cross_entropy(list(intent.get("y_true") or []), list(intent.get("y_pred") or []))
+            )
+
+        if action == "l1_norm":
+            return BrainResponse(reply=self._eval_l1_norm(list(intent.get("vec") or [])))
+
+        if action == "vector_angle_deg":
+            return BrainResponse(reply=self._eval_vector_angle_deg(list(intent.get("a") or []), list(intent.get("b") or [])))
 
         if action == "spearman_corr":
             return BrainResponse(reply=self._eval_spearman_corr(list(intent.get("x") or []), list(intent.get("y") or [])))
@@ -5546,6 +5586,44 @@ class UltronBrain:
         proj = [scale * y for y in b]
         fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-6 else str(round(v, 6))
         return f"**Vector Projection (`proj_b(a)`):** **`[{', '.join(fmt(v) for v in proj)}]`**"
+
+    @staticmethod
+    def _eval_cross_entropy(y_true: list[float], y_pred: list[float]) -> str:
+        """Compute categorical cross-entropy loss H(y_true, y_pred) = -sum(y_i * ln(p_i)) in nats."""
+        import math
+
+        if not y_true or len(y_true) != len(y_pred):
+            return f"Cross-entropy requires non-empty equal-length vectors (`len(true)={len(y_true)}`, `len(pred)={len(y_pred)}`)."
+        if any(p <= 0 for p in y_pred):
+            return "Cross-entropy requires strictly positive predicted probabilities (`p > 0`)."
+        loss = -sum(yt * math.log(yp) for yt, yp in zip(y_true, y_pred))
+        fmt_l = str(int(round(loss))) if abs(loss - round(loss)) < 1e-6 else str(round(loss, 6))
+        return f"**Categorical Cross-Entropy:** **`{fmt_l}`** nats"
+
+    @staticmethod
+    def _eval_l1_norm(vec: list[float]) -> str:
+        """Compute L1 (Manhattan) vector norm sum(|x_i|)."""
+        if not vec:
+            return "L1 norm requires a non-empty numeric vector."
+        val = sum(abs(x) for x in vec)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**L1 (Manhattan) Norm:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_vector_angle_deg(a: list[float], b: list[float]) -> str:
+        """Compute angle in degrees between two non-zero equal-dimension vectors."""
+        import math
+
+        if not a or len(a) != len(b):
+            return f"Vector angle requires non-empty equal-dimension vectors (`dim(a)={len(a)}`, `dim(b)={len(b)}`)."
+        na = math.sqrt(sum(x * x for x in a))
+        nb = math.sqrt(sum(y * y for y in b))
+        if na == 0.0 or nb == 0.0:
+            return "Vector angle requires non-zero vectors (`||a|| > 0` and `||b|| > 0`)."
+        cos_t = max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / (na * nb)))
+        deg = math.degrees(math.acos(cos_t))
+        fmt_d = str(int(round(deg))) if abs(deg - round(deg)) < 1e-6 else str(round(deg, 6))
+        return f"**Vector Angle:** **`{fmt_d}°`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

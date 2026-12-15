@@ -693,6 +693,20 @@
 - **Verification (`task-3573`)**: `compileall` clean; `eval_datasets.py`: **104 / 104** (`54/54` GSM8K, `50/50` HumanEval); `eval_intelligence.py`: **680 / 680 (100.0%)** Dev `328/328` + Val `352/352` (`361,518.2 ms`, RSS `426.1 MB`); `unittest`: **59 / 59 OK (`61.255s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (581+)
-- **Iterations 581–600 (V34 — 700 Cases / 600-Iteration Milestone; Win11/Audio/Verifier Audit & Bloom Filters/Rate Limiting/gRPC-vs-WebSockets/Cross-Entropy/L1-Norm/Geometric-Mean)**: Audit `win11_settings.py`, `audio_devices.py`, and `app_verifier.py` edge cases; expand Universal Assistant Bloom Filters & HyperLogLog, Rate Limiting (Token Bucket vs Leaky Bucket vs Sliding Window), and WebSockets vs SSE vs gRPC streaming guides plus Categorical Cross-Entropy, L1/Manhattan Norm, and Vector Angle (`arccos`) calculators; expand `eval_datasets.py` (`104 -> 108`) and `eval_intelligence.py` (`680 -> 700`).
+## Iterations 581–582 — Win11 Clipboard/Search Audit & V34 Pre-Fix Baseline
+- **Objective**: Audit `win11_settings.py` `set_clipboard(None)` and `find_local_files(None)`, expand Universal Assistant probabilistic structures/rate-limiting/streaming & ML/vector tools (`104 -> 108` Datasets, `680 -> 700` Benchmark), and capture Pre-Fix V34 Baseline.
+- **Pre-Fix Baseline (`task-3598`)**: `106 / 108` Datasets (`54/56` GSM8K, `52/52` HumanEval); `662 / 700 (94.6%)` Benchmark (`330/338` Dev, `332/362` Val, `383,949.6 ms`, RSS `253.4 MB`).
+
+## Iterations 583–600 — **600 / 1,000 Milestone**: Win11 Guards, Bloom/Rate-Limit/Streaming Guides & Cross-Entropy/L1/Angle (700 / 700 Verified)
+- **Objective**: Eliminate `None` crashes in `win11_settings.py`, deepen Universal Assistant systems/streaming/ML breadth, and reach **700 / 700** + **60 / 60 OK**.
+- **Changes**:
+  - `ultron/skills/win11_settings.py`: Guarded `None`/empty text in `set_clipboard()` and `None` queries in `find_local_files()`.
+  - `ultron/core/universal_assistant.py`: Added Bloom Filters & HyperLogLog, Rate Limiting (`Token Bucket` vs `Leaky Bucket` vs `Sliding Window`), and Real-Time Streaming (`WebSockets` vs `SSE` vs `gRPC`) guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_cross_entropy()`, `_eval_l1_norm()`, and `_eval_vector_angle_deg()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`108 / 108`), reached **700 benchmark cases**, added `test_mission_iterations_581_to_600_milestone_win11_bloom_ratelimit_ws_xent_l1_angle_v34`, and verified **700 / 700 OK** (`task-3622`).
+- **Verification (`task-3622`)**: `compileall` clean; `eval_datasets.py`: **108 / 108** (`56/56` GSM8K, `52/52` HumanEval); `eval_intelligence.py`: **700 / 700 (100.0%)** Dev `338/338` + Val `362/362` (`375,537.5 ms`, **RSS `242.1 MB`**); `unittest`: **60 / 60 OK (`76.494s`)**.
+- **Outcome**: **COMPLETE (600 / 1,000 Milestone Reached)**.
+
+## Next Planned Iterations (601+)
+- **Iterations 601–620 (V35 — 720 Cases; Memory/Subconscious/TaskRunner Audit & MapReduce/Sharding/Backpressure/Harmonic-Std/Matrix-Trace/R2)**: Audit `memory.py`, `subconscious.py`, and `task_runner.py` edge cases; expand Universal Assistant Sharding & Partitioning (Range vs Hash vs Directory), Backpressure & Dead-Letter Queues, and Graph DAG/Topological Sort guides plus 2x2/3x3 Matrix Trace, Harmonic Number `H_n`, and Euclidean Norm `L2` calculators; expand `eval_datasets.py` (`108 -> 112`) and `eval_intelligence.py` (`700 -> 720`).
 

@@ -88,3 +88,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 561–580 (V33 — 680 Cases)
 - Clamped `dump_dom_via_edge()` timeout (`5..60s`) (`edge_browser.py`) and guarded `None` project names in `Butler.project_status()` (`butler.py`); added Event Sourcing & CQRS, L4 vs L7 Load Balancing & Consistent Hashing, and Stack vs Heap & Garbage Collection guides (`universal_assistant.py`) plus Spearman Rank Correlation (with tie-averaging), 3x3 Matrix Determinant, and Orthogonal Vector Projection calculators (`brain.py`); expanded `eval_datasets.py` (`104 / 104`) and verified **680 / 680 V33 Pass** (`361,518.2 ms`, **426.1 MB RSS**) + **59 / 59 OK (`61.255s`)**.
+
+### Iterations 581–600 (**600 / 1,000 Milestone** — V34, 700 Cases)
+- Guarded `None`/empty `set_clipboard()` and `None` `find_local_files()` (`win11_settings.py`); added Bloom Filters & HyperLogLog, Rate Limiting (`Token Bucket`/`Leaky Bucket`/`Sliding Window`), and Real-Time Streaming (`WebSockets`/`SSE`/`gRPC`) guides (`universal_assistant.py`) plus Categorical Cross-Entropy, L1/Manhattan Norm, and Vector Angle (`degrees`) calculators (`brain.py`); expanded `eval_datasets.py` (`108 / 108`) and reached **700 / 700 V34 Pass** (`375,537.5 ms`, **242.1 MB RSS**) + **60 / 60 OK (`76.494s`)**.

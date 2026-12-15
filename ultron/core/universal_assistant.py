@@ -241,6 +241,35 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Probabilistic Data Structures: Bloom Filters & HyperLogLog
+    if re.search(r"\bbloom\s+filters?\b", low) or re.search(r"\bhyperloglog\b", low):
+        return (
+            "**Probabilistic Data Structures (Bloom Filters & HyperLogLog):**\n"
+            "- **Bloom Filter**: Uses a compact bit array + `k` independent hashes for **`O(1)`** set membership with **zero false negatives** and tunable false positive rate.\n"
+            "- **HyperLogLog (HLL)**: Estimates massive stream cardinality (distinct count) in **`O(1)`** memory by tracking max leading-zero bit runs across registers.\n"
+            "- **Use Cases**: Pre-filtering missing cache/SSTable keys (`Bloom`) and real-time unique-visitor/telemetry counting (`HyperLogLog`)."
+        )
+
+    # Rate Limiting Algorithms: Token Bucket vs Leaky Bucket vs Sliding Window
+    if re.search(r"\btoken\s+bucket\b", low) or re.search(r"\bleaky\s+bucket\b", low) or (
+        re.search(r"\brate\s+limit", low) and re.search(r"\bsliding\s+window\b", low)
+    ):
+        return (
+            "**Rate Limiting Algorithms (Token Bucket vs. Leaky Bucket vs. Sliding Window):**\n"
+            "- **Token Bucket**: Refills tokens at a steady rate up to bucket capacity; allows controlled short bursts while enforcing average throughput.\n"
+            "- **Leaky Bucket**: Queues requests and drains at a strictly constant output rate, smoothing downstream traffic spikes.\n"
+            "- **Sliding Window**: Tracks timestamps or weighted sub-window counters (e.g., in Redis) to eliminate fixed-window boundary bursts."
+        )
+
+    # Real-Time Communication: WebSockets vs SSE vs gRPC Streaming
+    if re.search(r"\bwebsockets?\b", low) and (re.search(r"\bsse\b", low) or re.search(r"\bgrpc\b", low)):
+        return (
+            "**Real-Time Streaming Comparison (WebSockets vs. SSE vs. gRPC):**\n"
+            "- **WebSockets**: Full-duplex persistent TCP/TLS connection for low-latency bidirectional chat, gaming, and collaborative editing.\n"
+            "- **SSE (Server-Sent Events)**: Lightweight unidirectional HTTP server-to-client text/event stream with automatic browser reconnect (`EventSource`).\n"
+            "- **gRPC Streaming**: HTTP/2 multiplexed binary Protobuf streams supporting unary, client, server, and bidirectional service-to-service RPCs."
+        )
+
     # Event Sourcing & CQRS Architecture
     if re.search(r"\bevent\s+sourcing\b", low) or re.search(r"\bcqrs\b", low):
         return (

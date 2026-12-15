@@ -1,8 +1,8 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **580 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-104` resolved, **680 / 680 (100.0%)** across the 20-category intelligence suite, **104 / 104** on the curated GSM8K/HumanEval dataset harness, and **59 / 59 OK** in `unittest`).
+**Mission Progress:** **600 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-105` resolved, **700 / 700 (100.0%)** across the 20-category intelligence suite, **108 / 108** on the curated GSM8K/HumanEval dataset harness, and **60 / 60 OK** in `unittest`).
 
-This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–580**.
+This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–600**.
 
 ---
 
@@ -39,7 +39,7 @@ ULTRON began as a modular Windows 11 desktop assistant written in Python (`~6,50
 | **Speech & Hardware Audio** | **Edge-TTS** (`edge-tts`), **Windows `System.Speech` SSML**, **Whisper ASR** (`faster-whisper` / HF `openai/whisper-tiny.en`), **WinMM (`winmm.dll`)** & **CoreAudio COM (`ctypes`)**. |
 | **Windows 11, Edge & Web** | **PowerShell CIM/WMI & Win32 APIs** (`ctypes`), **Microsoft Edge** (Default Profile launch, Chromium SQLite History, CDP WebSocket/HTTP & Playwright DOM fallback), **requests**, **BeautifulSoup4**, **psutil**. |
 | **Data & Developer Tooling** | **pandas**, **numpy**, **matplotlib**, **openpyxl**, **pypdf**, **Python `ast` static security/bug auditor**, unified diff patching with undo rollback. |
-| **Testing & Benchmarks** | **`unittest`** (59 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 680 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 104 items). |
+| **Testing & Benchmarks** | **`unittest`** (60 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 700 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 108 items). |
 
 ---
 
@@ -141,6 +141,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Iterations 521–540 (V31 — 640 Cases; Edge/URL/Hamming Hardening & Circuit Breaker/Cache Eviction/Pearson/Edit Distance)**: Baseline **606 / 640 (94.7%)** (`1,091.0s`, `94/96` Datasets). Normalized URL/download/fetch matching via `cmd_text`, guarded blank `open_in_edge` targets, prefixed bare `fetch_url` hosts with `https://`, and accepted/unquoted quoted strings in `ham_m`/`hamming_dist` (`brain.py`); added Circuit Breaker / Bulkhead / Retry with Jitter and Cache Eviction Policies (`LRU`/`LFU`/`FIFO`) guides (`universal_assistant.py`), plus Pearson Sample Correlation `r` and `O(min(m,n))` Levenshtein Edit Distance calculators (`brain.py`). Verified **640 / 640 (100.0%)** (`346.4s`) + **96 / 96 Datasets** + **57 / 57 OK (`75.6s`)**.
 - **Iterations 541–560 (V32 — 660 Cases / 100-Dataset Milestone; RAG/Voice/Web Hardening & Raft/B-Tree/SOLID/Jaccard/Entropy/Gini)**: Baseline **622 / 660 (94.2%)** (`461.3s`, `98/100` Datasets). Clamped `_chunk_text()`, added `timeout=15.0` to `RAGEngine._connect()`, and guarded `None` inputs (`rag.py`); guarded `None` & greeting punctuation (`"Hey, Ultron, ..."`) in `voice.py`; clamped HTTP timeout/hops/max_chars and added `LookupError` UTF-8 fallback (`web_agent.py`); added Raft/Paxos/2PC vs Saga, B-Tree vs LSM-Tree & SQL Isolation Levels, and SOLID Principles guides plus `"give me a checklist"` / `"make it concise"` follow-ups (`universal_assistant.py`); added Jaccard Similarity, Shannon Entropy, and Gini Impurity calculators (`brain.py`). Verified **660 / 660 (100.0%)** (`361.0s`, **RSS `486.8 MB`**) + **100 / 100 Datasets** + **58 / 58 OK (`63.9s`)**.
 - **Iterations 561–580 (V33 — 680 Cases; Edge/Butler Hardening & CQRS/Load-Balancing/GC/Spearman/Det3x3/Projection)**: Baseline **642 / 680 (94.4%)** (`370.0s`, `102/104` Datasets). Clamped `dump_dom_via_edge()` timeout (`5..60s`) (`edge_browser.py`) and guarded `None` in `Butler.project_status()` (`butler.py`); added Event Sourcing & CQRS, L4 vs L7 Load Balancing & Consistent Hashing, and Stack vs Heap & Garbage Collection guides (`universal_assistant.py`), plus Spearman Rank Correlation (with tie-averaging), 3x3 Matrix Determinant, and Orthogonal Vector Projection calculators (`brain.py`). Verified **680 / 680 (100.0%)** (`361.5s`, **RSS `426.1 MB`**) + **104 / 104 Datasets** + **59 / 59 OK (`61.3s`)**.
+- **Iterations 581–600 (V34 / 600-Iteration Milestone — 700 Cases; Win11 Guards & Bloom/Rate-Limiting/Streaming/Cross-Entropy/L1/Angle)**: Baseline **662 / 700 (94.6%)** (`383.9s`, `106/108` Datasets). Guarded `None`/empty `set_clipboard()` and `None` `find_local_files()` (`win11_settings.py`); added Bloom Filters & HyperLogLog, Rate Limiting (`Token Bucket`/`Leaky Bucket`/`Sliding Window`), and Real-Time Streaming (`WebSockets`/`SSE`/`gRPC`) guides (`universal_assistant.py`), plus Categorical Cross-Entropy, L1/Manhattan Norm, and Vector Angle (`degrees`) calculators (`brain.py`). Verified **700 / 700 (100.0%)** (`375.5s`, **RSS `242.1 MB`**) + **108 / 108 Datasets** + **60 / 60 OK (`76.5s`)**.
 
 ---
 
@@ -182,6 +183,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 | **Iterations 521–540 (V31)** | **640 / 640 (100.0%)** | 308/308 Dev, 332/332 Val | **96 / 96** | **57 / 57 OK (`75.6s`)** | **346.4s** |
 | **Iterations 541–560 (V32)** | **660 / 660 (100.0%)** | 318/318 Dev, 342/342 Val | **100 / 100** | **58 / 58 OK (`63.9s`)** | **361.0s** |
 | **Iterations 561–580 (V33)** | **680 / 680 (100.0%)** | 328/328 Dev, 352/352 Val | **104 / 104** | **59 / 59 OK (`61.3s`)** | **361.5s** |
+| **Iterations 581–600 (V34 — 600 Milestone)** | **700 / 700 (100.0%)** | 338/338 Dev, 362/362 Val | **108 / 108** | **60 / 60 OK (`76.5s`)** | **375.5s** |
 
 *(Detailed logs are maintained in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`ITERATION_LOG.md`](ITERATION_LOG.md), [`BUG_TRACKER.md`](BUG_TRACKER.md), [`IMPROVEMENTS.md`](IMPROVEMENTS.md), [`INTELLIGENCE_BENCHMARK.md`](INTELLIGENCE_BENCHMARK.md), [`DATASETS.md`](DATASETS.md), and [`TEST_RESULTS.md`](TEST_RESULTS.md).)*
 

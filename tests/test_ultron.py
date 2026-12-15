@@ -2441,6 +2441,36 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_581_to_600_milestone_win11_bloom_ratelimit_ws_xent_l1_angle_v34(self) -> None:
+        from ultron.skills import win11_settings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertFalse(win11_settings.set_clipboard(None).get("ok"))  # type: ignore[arg-type]
+                self.assertFalse(win11_settings.find_local_files(None).get("ok"))  # type: ignore[arg-type]
+
+                bloom = brain.process("Explain Bloom Filters and HyperLogLog probabilistic data structures").reply.lower()
+                self.assertIn("hyperloglog", bloom)
+                rl = brain.process("Compare Token Bucket vs Leaky Bucket vs Sliding Window rate limiting").reply.lower()
+                self.assertIn("token bucket", rl)
+                ws = brain.process("Compare WebSockets vs SSE vs gRPC streaming").reply.lower()
+                self.assertIn("grpc", ws)
+
+                self.assertIn("0.693", brain.process("cross entropy true [1, 0] pred [0.5, 0.5]").reply)
+                self.assertIn("positive", brain.process("cross entropy true [1, 0] pred [0, 1]").reply.lower())
+                self.assertIn("12", brain.process("l1 norm [3, -4, 5]").reply)
+                self.assertIn("90", brain.process("angle between [1, 0] and [0, 1]").reply)
+                self.assertIn("180", brain.process("angle between [1, 0] and [-1, 0]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

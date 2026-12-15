@@ -67,6 +67,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-52", "question": "gini impurity [0.5, 0.5]", "answer": "#### 0.5"},
     {"id": "GSM-53", "question": "spearman correlation [1, 2, 3, 4] and [4, 3, 2, 1]", "answer": "#### -1"},
     {"id": "GSM-54", "question": "3x3 determinant [[1, 2, 3], [0, 1, 4], [5, 6, 0]]", "answer": "#### 1"},
+    {"id": "GSM-55", "question": "l1 norm [3, -4, 5]", "answer": "#### 12"},
+    {"id": "GSM-56", "question": "angle between [1, 0] and [0, 1]", "answer": "#### 90"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -363,6 +365,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def vector_proj_scalar(a: list[float], b: list[float]) -> float:\n    import math\n    nb = math.sqrt(sum(x * x for x in b))\n    return sum(x * y for x, y in zip(a, b)) / nb if nb else 0.0\n",
         "expect_clean": True,
         "tests": ["assert vector_proj_scalar([3, 4], [1, 0]) == 3.0", "assert vector_proj_scalar([0, 5], [0, 1]) == 5.0"],
+    },
+    {
+        "id": "HE-51",
+        "code": "def l1_norm(vec: list[float]) -> float:\n    return float(sum(abs(x) for x in vec))\n",
+        "expect_clean": True,
+        "tests": ["assert l1_norm([3, -4, 5]) == 12.0", "assert l1_norm([]) == 0.0"],
+    },
+    {
+        "id": "HE-52",
+        "code": "def vector_angle_deg(a: list[float], b: list[float]) -> float:\n    import math\n    na = math.sqrt(sum(x * x for x in a))\n    nb = math.sqrt(sum(y * y for y in b))\n    if na == 0 or nb == 0:\n        return 0.0\n    cos_t = max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / (na * nb)))\n    return math.degrees(math.acos(cos_t))\n",
+        "expect_clean": True,
+        "tests": ["assert abs(vector_angle_deg([1, 0], [0, 1]) - 90.0) < 1e-9", "assert abs(vector_angle_deg([2, 0], [5, 0]) - 0.0) < 1e-9"],
     },
 ]
 
