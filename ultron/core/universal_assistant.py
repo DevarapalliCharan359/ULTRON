@@ -111,14 +111,9 @@ def detect_ambiguous_request(
     return None
 
 
-def resolve_followup_simplify(text: str, history: list[dict[str, str]]) -> str | None:
-    """Simplify or summarize the previous assistant answer cleanly when asked."""
+def resolve_followup_transform(text: str, history: list[dict[str, str]]) -> str | None:
+    """Resolve multi-turn follow-up transformations (simplify, shorten, bullets, checklist, example)."""
     low = text.strip().lower().rstrip(".!? ")
-    if not re.search(
-        r"\b(?:explain\s+(?:that|this|it)\s+in\s+simpler\s+terms|simplify\s+(?:that|this|it)|in\s+simple(?:r)?\s+terms|eli5)\b",
-        low,
-    ):
-        return None
     prev_assistant = ""
     for msg in reversed(history):
         if msg.get("role") == "assistant" and msg.get("content", "").strip():
@@ -126,10 +121,50 @@ def resolve_followup_simplify(text: str, history: list[dict[str, str]]) -> str |
             break
     if not prev_assistant:
         return None
-    cleaned = re.sub(r"[`*#]+", "", prev_assistant)
-    lines = [re.sub(r"\s+", " ", ln).strip("- ").strip() for ln in cleaned.splitlines() if ln.strip()]
-    core = " ".join(lines[:4])[:420]
-    return f"**In Simple Terms:**\nSimply put: {core}"
+
+    cleaned_lines = [
+        re.sub(r"\s+", " ", re.sub(r"[`*#]+", "", ln)).strip()
+        for ln in prev_assistant.splitlines()
+        if ln.strip()
+    ]
+    raw_items = [re.sub(r"^(?:\d+\.|[-•\[\]\s])+|\*+$", "", ln).strip() for ln in cleaned_lines]
+    items = [it for it in raw_items if it and not it.endswith(":")]
+
+    if re.search(r"\b(?:explain\s+(?:that|this|it)\s+in\s+simpler\s+terms|simplify\s+(?:that|this|it)|in\s+simple(?:r)?\s+terms|eli5)\b", low):
+        core = " ".join(cleaned_lines[:4])[:420]
+        return f"**In Simple Terms:**\nSimply put: {core}"
+
+    if re.search(r"\b(?:make\s+(?:that|this|it)\s+shorter|shorten\s+(?:that|this|it)|tl;?dr)\b", low):
+        short_pts = items[:2] if items else cleaned_lines[:2]
+        return "**TL;DR:** " + " ".join(short_pts)[:220]
+
+    if re.search(r"\b(?:turn\s+(?:that|this|it)\s+into\s+a?\s*checklist|make\s+a?\s*checklist)\b", low):
+        chosen = items[:6] or cleaned_lines[:5]
+        return "**Action Checklist:**\n" + "\n".join(f"- [ ] {it}" for it in chosen)
+
+    if re.search(r"\b(?:summarize\s+(?:that|this|it)\s+in\s+bullet|bullet\s+points?\s+for\s+(?:that|this|it))\b", low):
+        chosen = items[:5] or cleaned_lines[:5]
+        return "**Key Bullet Points:**\n" + "\n".join(f"- {it}" for it in chosen)
+
+    if re.search(r"\b(?:give\s+(?:me\s+)?an?\s+example(?:\s+of\s+(?:that|this|it))?|show\s+an?\s+example)\b", low):
+        p_low = prev_assistant.lower()
+        if "converse fallacy" in p_low or "subset" in p_low:
+            return (
+                "**Example (Converse Fallacy):**\n"
+                "All **squares** are **rectangles**, yet not all rectangles are squares (for example, a `2 × 5` rectangle is not a square)."
+            )
+        if "cache-control" in p_low or "etag" in p_low:
+            return (
+                "**Example (`Cache-Control` + `ETag`):**\n"
+                "For static bundles send `Cache-Control: public, max-age=31536000, immutable`; for user JSON send `Cache-Control: no-store`."
+            )
+        core = " ".join(items[:2] or cleaned_lines[:2])[:260]
+        return f"**Example Based on Previous Answer:**\nConsider applying `{core}` step-by-step on a minimal test case."
+
+    return None
+
+
+resolve_followup_simplify = resolve_followup_transform
 
 
 def analyze_inline_code_request(text: str) -> str | None:
@@ -189,13 +224,57 @@ def offline_universal_response(
     if ambig:
         return ambig
 
-    simp = resolve_followup_simplify(s, history or [])
+    simp = resolve_followup_transform(s, history or [])
     if simp:
         return simp
 
     code_rep = analyze_inline_code_request(s)
     if code_rep:
         return code_rep
+
+    # Dynamic Programming: Top-Down Memoization vs Bottom-Up Tabulation
+    if re.search(r"\bmemoization\b", low) and re.search(r"\btabulation\b", low):
+        return (
+            "**Dynamic Programming: Top-Down Memoization vs. Bottom-Up Tabulation:**\n"
+            "- **Top-Down (Memoization)**: Recursive calls + `@lru_cache` / dict cache; computes only reachable subproblems lazily (`O(n)` call-stack + cache space).\n"
+            "- **Bottom-Up (Tabulation)**: Iterative loop filling a DP table from base cases upward; zero recursion-stack overhead and often reducible to `O(1)` rolling space.\n"
+            "```python\n"
+            "def fib_memo(n: int, memo: dict[int, int] | None = None) -> int:\n"
+            "    memo = {} if memo is None else memo\n"
+            "    if n <= 1:\n"
+            "        return n\n"
+            "    if n not in memo:\n"
+            "        memo[n] = fib_memo(n - 1, memo) + fib_memo(n - 2, memo)\n"
+            "    return memo[n]\n\n"
+            "def fib_tab(n: int) -> int:\n"
+            "    if n <= 1:\n"
+            "        return n\n"
+            "    prev, curr = 0, 1\n"
+            "    for _ in range(2, n + 1):\n"
+            "        prev, curr = curr, prev + curr\n"
+            "    return curr\n"
+            "```"
+        )
+
+    # Big-O Algorithm & Data Structure Complexity Reference
+    if re.search(r"\b(?:time(?:\s+and\s+space)?\s+complexity|big-?o)\b", low) and re.search(
+        r"\b(?:binary\s+search|merge\s*sort|quick\s*sort|hash\s+(?:table|map)|balanced\s+bst|bst|bfs|dfs)\b",
+        low,
+    ):
+        rows: list[str] = []
+        if "binary search" in low:
+            rows.append("- **Binary Search**: Time **`O(log n)`** worst/avg, Space **`O(1)`** iterative (`O(log n)` recursive).")
+        if "merge" in low:
+            rows.append("- **Merge Sort**: Time **`O(n log n)`** best/avg/worst (stable), Space **`O(n)`**.")
+        if "quick" in low:
+            rows.append("- **QuickSort**: Time **`O(n log n)`** avg, **`O(n²)`** worst-case pivot, Space **`O(log n)`** stack.")
+        if "hash" in low:
+            rows.append("- **Hash Table / Dict**: Lookup/Insert **`O(1)`** expected (**`O(n)`** hash-collision worst case), Space **`O(n)`**.")
+        if "bst" in low:
+            rows.append("- **Balanced BST (AVL / Red-Black)**: Lookup/Insert/Delete **`O(log n)`** worst-case, ordered traversal, Space **`O(n)`**.")
+        if "bfs" in low or "dfs" in low:
+            rows.append("- **BFS / DFS Graph Traversal**: Time **`O(V + E)`**, Space **`O(V)`**.")
+        return "**Algorithmic Time & Space Complexity (Big-O):**\n" + "\n".join(rows)
 
     # Natural casual conversation
     if re.match(

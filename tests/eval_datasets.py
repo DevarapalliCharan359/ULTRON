@@ -49,6 +49,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-34", "question": "linear regression slope for (1, 10), (2, 22), (3, 34)", "answer": "#### 12"},
     {"id": "GSM-35", "question": "standard error of mean std 70 sample size 25", "answer": "#### 14"},
     {"id": "GSM-36", "question": "percent variance explained correlation r 0.6", "answer": "#### 36"},
+    {"id": "GSM-37", "question": "chebyshev minimum percent k 5", "answer": "#### 96"},
+    {"id": "GSM-38", "question": "bayes posterior percent prior 0.2 likelihood ratio 16", "answer": "#### 80"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -237,6 +239,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def two_sum_pair(nums: list[int], target: int) -> tuple[int, int]:\n    seen: dict[int, int] = {}\n    for i, val in enumerate(nums):\n        comp = target - val\n        if comp in seen:\n            return (seen[comp], i)\n        seen[val] = i\n    return (-1, -1)\n",
         "expect_clean": True,
         "tests": ["assert two_sum_pair([2, 7, 11, 15], 9) == (0, 1)", "assert two_sum_pair([1, 2], 10) == (-1, -1)"],
+    },
+    {
+        "id": "HE-33",
+        "code": "def max_subarray_kadane(nums: list[int]) -> int:\n    if not nums:\n        return 0\n    best = cur = nums[0]\n    for v in nums[1:]:\n        cur = max(v, cur + v)\n        best = max(best, cur)\n    return best\n",
+        "expect_clean": True,
+        "tests": ["assert max_subarray_kadane([-2, 1, -3, 4, -1, 2, 1, -5, 4]) == 6", "assert max_subarray_kadane([]) == 0"],
+    },
+    {
+        "id": "HE-34",
+        "code": "def is_anagram(a: str, b: str) -> bool:\n    clean_a = sorted(c.lower() for c in a if c.isalnum())\n    clean_b = sorted(c.lower() for c in b if c.isalnum())\n    return clean_a == clean_b\n",
+        "expect_clean": True,
+        "tests": ["assert is_anagram('Listen', 'Silent') is True", "assert is_anagram('abc', 'abd') is False"],
     },
 ]
 

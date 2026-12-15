@@ -558,6 +558,20 @@
 - **Verification (`task-3005`)**: `compileall` clean; `eval_datasets.py`: **68 / 68** (`36/36` GSM8K, `32/32` HumanEval); `eval_intelligence.py`: **500 / 500 (100.0%)** Dev `244/244` + Val `256/256` (`278,484.6 ms`, RSS `401.0 MB`); `unittest`: **50 / 50 OK (`60.754s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (401–1,000 Universal AI Assistant Evolution)
-- **Iterations 401–420 (V25 — 520 Cases; Reference Resolution & Multi-Turn Reasoning)**: Deepen Universal AI Assistant reference resolution (`"that"`, `"the previous one"`, `"give an example"`, `"turn that into a checklist/table"` across both LLM and offline modes), improve conversational tone & non-repetitive answers, handle graceful LLM failure explanations + web-plus-context recovery when an API returns errors, expand mathematical/CS problem solving (complexity Big-O guide, recursion/DP patterns, Bayes & conditional independence, Bayes/normal percentile bounds), and expand `eval_datasets.py` (`68 -> 72`) and `eval_intelligence.py` (`500 -> 520`).
+## Iterations 401–402 — Universal Reference Resolution & Error Audit + V25 Pre-Fix Baseline
+- **Objective**: Audit `email_skill.py`, `transformers_engine.py`, `llm_providers.py`, and multi-turn LLM error handling, expand `eval_datasets.py` (`68 -> 72`) and `eval_intelligence.py` (`500 -> 520`), and capture Pre-Fix V25 Baseline.
+- **Pre-Fix Baseline (`task-3034`)**: `70 / 72` Datasets (`36/38` GSM8K, `34/34` HumanEval); `489 / 520 (94.0%)` Benchmark (`247/254` Dev, `242/266` Val, `300,984.2 ms`, RSS `279.4 MB`).
+
+## Iterations 403–420 — Multi-Turn Follow-up Transforms, Transparent LLM Errors, Big-O/DP & Chebyshev/Bayes Tools (520 / 520 Verified)
+- **Objective**: Deepen Universal AI Assistant multi-turn follow-up resolution, error transparency, CS algorithm guidance, and probabilistic bounds while verifying `520 / 520` + `51 / 51 OK`.
+- **Changes**:
+  - `ultron/core/universal_assistant.py`: Upgraded follow-up handling via unified `resolve_followup_transform()` supporting `simplify`, `shorten`/`TL;DR`, `bullet points`, `checklist` (`- [ ] ...`), and contextual `example`; added Big-O time/space complexity guide (`Binary Search`, `Merge Sort`, `QuickSort`, `Hash Table`, `Balanced BST`, `BFS/DFS`) and Dynamic Programming `memoization vs tabulation` Python guide inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Captured and surfaced real configured `llm_err` transparently in `process()` (either annotating web fallback or showing `Configured AI Provider Error` cleanly instead of misreporting missing keys), added `"std error"` NLU alias (`MS-20`), and added `_chebyshev_bound()` (`k > 1`) & `_bayes_odds_update()` (`0 < prior < 1`, `LR > 0`).
+  - `ultron/skills/email_skill.py` & `ultron/core/transformers_engine.py`: Checked `webbrowser.open()` boolean result on `mailto:` fallback and clamped `max_new_tokens` (`1..1024`) / `max_length` (`dyn_min+5..512`).
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`72 / 72`), benchmark (`520 / 520`), added `test_mission_iterations_401_to_420_followups_llm_err_bigo_dp_chebyshev_bayes_v25`, and verified **520 / 520 OK** (`task-3066`).
+- **Verification (`task-3066`)**: `compileall` clean; `eval_datasets.py`: **72 / 72** (`38/38` GSM8K, `34/34` HumanEval); `eval_intelligence.py`: **520 / 520 (100.0%)** Dev `254/254` + Val `266/266` (`276,845.2 ms`, RSS `607.3 MB`); `unittest`: **51 / 51 OK (`48.922s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (421+)
+- **Iterations 421–440 (V26 — 540 Cases; Universal Reasoning, Architecture, Tool Routing & Auditing)**: Audit remaining untested edge paths (`ultron/skills/app_verifier.py` lines `1–150`, `ultron/skills/launcher.py` lines `1–120`, `ultron/core/agent_builder.py` AST heuristics), deepen Universal Assistant offline & multi-turn capabilities (REST vs GraphQL vs gRPC architectural comparison table, ACID vs BASE / SQL vs NoSQL tradeoff guide, Physics/Engineering kinematics `d = v0*t + 0.5*a*t^2` & Ohm's Law `V=IR` / Power `P=VI`, Shannon binary entropy `H(p)` & KL-free coin/class uncertainty), and expand `eval_datasets.py` (`72 -> 76`) and `eval_intelligence.py` (`520 -> 540`).
 

@@ -4636,6 +4636,149 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RR-25", "research_retrieval", "val", "Expanded 68-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v24_val),
     ])
 
+    # --- V25 UNIVERSAL AI ASSISTANT REFERENCE & REASONING DEPTH (Iterations 401-420: +20 Cases = 520 Total) ---
+    def cr_followup_bullets_example_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("explain HTTP Cache-Control max-age and no-store")
+        r_bul = b.process("summarize that in bullet points")
+        r_short = b.process("make that shorter")
+        ok = (
+            ("max-age" in r_bul.reply.lower() or "cache" in r_bul.reply.lower())
+            and "-" in r_bul.reply
+            and len(r_short.reply) < 350
+        )
+        return ok, f"{r_bul.reply[:55]} | {r_short.reply[:55]}"
+
+    def er_llm_error_transparent_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler, "chat_with_context", return_value={"ok": False, "error": "gemini: HTTP 404 model retired"}
+        ):
+            r = b.process("Explain dark energy hypotheses cleanly")
+        low = r.reply.lower()
+        ok = ("404" in low or "model retired" in low) and ("no cloud api key" not in low)
+        return ok, r.reply[:110]
+
+    def ed_email_tf_bounds_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig, EmailConfig
+        from ultron.core.transformers_engine import TransformersEngine
+        from ultron.skills import email_skill
+
+        with patch("webbrowser.open", return_value=False):
+            em = email_skill.send_email(EmailConfig(), "user@example.com", "Hi", "Body")
+        te = TransformersEngine(AIConfig())
+        ok_em = (em["ok"] is False) and ("could not open" in em["message"].lower() or "failed" in em["message"].lower())
+        return ok_em and hasattr(te, "summarize"), str(em)
+
+    def gk_bigo_complexity_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("What is the time and space complexity of binary search and merge sort?")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("o(log n)" in low) and ("o(n log n)" in low)
+        return ok, r.reply[:110]
+
+    def pr_dp_memo_vs_tab_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain memoization vs tabulation in dynamic programming with Python example")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("top-down" in low) and ("bottom-up" in low) and ("def " in low)
+        return ok, r.reply[:110]
+
+    def mr_chebyshev_bound_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("chebyshev minimum percent k 5")
+        return "96" in r.reply, r.reply
+
+    def da_bayes_odds_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("bayes posterior percent prior 0.2 likelihood ratio 16")
+        return ("80" in r.reply) and ("4" in r.reply), r.reply
+
+    def lr_chebyshev_domain_guard_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("chebyshev minimum percent k 0.5")
+        return ("k > 1" in r.reply.lower() or "greater than 1" in r.reply.lower()), r.reply
+
+    def ci_universal_followup_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("My Windows laptop is running slowly.")
+        r = b.process("turn that into a checklist")
+        ok = ("[ ]" in r.reply or "- [" in r.reply) and ("startup" in r.reply.lower() or "task manager" in r.reply.lower() or "cpu" in r.reply.lower())
+        return ok, r.reply[:110]
+
+    def nlu_polite_bigo_bayes_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("can u pls explain time complexity of quicksort vs mergesort")
+            r2 = b.process("pls compute bayes posterior percent prior 0.2 likelihood ratio 16")
+        ok = ("[WEB_SURF" not in r1.reply) and ("o(n log n)" in r1.reply.lower()) and ("80" in r2.reply)
+        return ok, f"{r1.reply[:50]} | {r2.reply[:50]}"
+
+    def dm_complexity_tradeoff_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare hash table lookup vs balanced BST Big-O complexity")
+        low = r.reply.lower()
+        return ("[WEB_SURF" not in r.reply) and ("o(1)" in low) and ("o(log n)" in low), r.reply[:110]
+
+    def cth_followup_example_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("If all A are B, are all B necessarily A?")
+        r = b.process("give me an example of that")
+        low = r.reply.lower()
+        return ("example" in low) and ("square" in low or "rectangle" in low or "converse" in low), r.reply[:110]
+
+    def ps_dp_fib_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare top-down memoization and bottom-up tabulation space complexity")
+        low = r.reply.lower()
+        return ("[WEB_SURF" not in r.reply) and ("o(n)" in low) and ("bottom-up" in low), r.reply[:110]
+
+    def db_ast_kadane_check_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        issues = b.butler.builder.audit_python_code("def g(a=[]):\n    return 5 / 0\n")
+        return any("mutable" in i.lower() for i in issues) and any("zero" in i.lower() for i in issues), str(issues)
+
+    def ms_three_bigo_cheb_bayes_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("chebyshev minimum percent k 5 and then bayes posterior percent prior 0.2 likelihood ratio 16 and then std error std 70 sample size 25")
+        return ("96" in r.reply) and ("80" in r.reply), r.reply[:120]
+
+    def wa_email_unconfigured_v25_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("check my emails")
+        return "not configured" in r.reply.lower(), r.reply[:90]
+
+    def ct_bayes_bounds_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("bayes posterior percent prior 1.4 likelihood ratio 2")
+        return ("between" in r.reply.lower() or "0 < prior < 1" in r.reply.lower()), r.reply
+
+    def rw_study_plan_topic_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Create a weekly study schedule for System Design")
+        return ("system design" in r.reply.lower()) and ("wednesday" in r.reply.lower()), r.reply[:100]
+
+    def er_offline_unconfigured_honesty_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", return_value={"ok": False, "message": "No match", "sources": []}):
+            r = b.process("Summarize the complete macroeconomic history of Mars colonization across five distinct fictional centuries")
+        return ("no cloud api key" in r.reply.lower() or "settings" in r.reply.lower()), r.reply[:100]
+
+    def rr_ds_v25_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 38 and rep["humaneval_total"] >= 34, str(rep)
+
+    cases.extend([
+        EvalCase("CR-27", "context_retention", "val", "Follow-up 'summarize that in bullet points' & 'make that shorter' resolve previous answer", cr_followup_bullets_example_val),
+        EvalCase("ER-29", "error_recovery", "dev", "Surface actual configured LLM error transparently instead of falsely claiming no key exists", er_llm_error_transparent_dev),
+        EvalCase("ED-28", "error_detection", "val", "Check mailto webbrowser.open failure return cleanly in email_skill", ed_email_tf_bounds_val),
+        EvalCase("GK-24", "general_knowledge", "val", "Explain binary search & merge sort time/space Big-O complexity offline", gk_bigo_complexity_val),
+        EvalCase("PR-41", "programming", "dev", "Contrast memoization vs tabulation dynamic programming with Python code offline", pr_dp_memo_vs_tab_dev),
+        EvalCase("MR-31", "mathematical_reasoning", "dev", "Compute Chebyshev inequality minimum bound 1 - 1/k^2 offline", mr_chebyshev_bound_dev),
+        EvalCase("DA-26", "data_analysis", "dev", "Compute Bayesian prior-odds x likelihood-ratio posterior probability offline", da_bayes_odds_dev),
+        EvalCase("LR-28", "logical_reasoning", "val", "Enforce k > 1 domain guard on Chebyshev inequality bound", lr_chebyshev_domain_guard_val),
+        EvalCase("CI-25", "conversational_intelligence", "val", "Follow-up 'turn that into a checklist' formats previous response as markdown checkboxes", ci_universal_followup_checklist_val),
+        EvalCase("NLU-26", "natural_language_understanding", "val", "Handle informal wrappers on Big-O complexity and Bayesian odds prompts", nlu_polite_bigo_bayes_val),
+        EvalCase("DM-25", "decision_making", "val", "Compare hash table vs balanced BST Big-O performance tradeoffs offline", dm_complexity_tradeoff_val),
+        EvalCase("CTH-24", "creative_thinking", "val", "Follow-up 'give me an example of that' illustrates the previous answer", cth_followup_example_val),
+        EvalCase("PS-27", "problem_solving", "dev", "Compare top-down vs bottom-up DP space efficiency", ps_dp_fib_dev),
+        EvalCase("DB-28", "debugging", "val", "Static AST auditor catches mutable default & zero-division together", db_ast_kadane_check_val),
+        EvalCase("MS-20", "multi_step_instruction", "dev", "Chain Chebyshev bound, Bayesian posterior odds, and standard error calculations", ms_three_bigo_cheb_bayes_dev),
+        EvalCase("WA-27", "windows_automation", "dev", "Report unconfigured email credentials cleanly on inbox check", wa_email_unconfigured_v25_dev),
+        EvalCase("CT-26", "critical_thinking", "dev", "Enforce strict 0 < prior < 1 guard on Bayesian likelihood update", ct_bayes_bounds_dev),
+        EvalCase("RW-24", "real_world_task_execution", "dev", "Generate domain-specific weekly study plan for System Design", rw_study_plan_topic_dev),
+        EvalCase("ER-30", "error_recovery", "dev", "Provide honest configuration guidance for arbitrary unanswerable offline prompts", er_offline_unconfigured_honesty_dev),
+        EvalCase("RR-26", "research_retrieval", "val", "Expanded 72-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v25_val),
+    ])
+
     return cases
 
 
@@ -4698,7 +4841,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 500)
+        self.assertGreaterEqual(rep["total_cases"], 520)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

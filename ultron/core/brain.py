@@ -254,6 +254,7 @@ class UltronBrain:
                     action_name="web_surf",
                 )
 
+        llm_err = ""
         if self.butler.llm.has_fast_llm():
             if on_stream_chunk is not None:
                 sub_ctx = self.butler.subconscious.recall_context(text, limit=4)
@@ -278,6 +279,7 @@ class UltronBrain:
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
                 return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="llm_chat")
+            llm_err = str(chat_res.get("error") or "").strip()
 
         if self.config.web.enabled and not use_web_first:
             web_res = web_agent.answer_with_web_surf(
@@ -289,15 +291,31 @@ class UltronBrain:
                 history=self.history[:-1],
             )
             if web_res.get("ok"):
+                msg_out = str(web_res["message"])
+                if llm_err:
+                    msg_out = f"*(Note: active LLM error `{llm_err}` — answering via web instead)*\n\n{msg_out}"
                 return self._finalize(
                     BrainResponse(
-                        reply=str(web_res["message"]),
+                        reply=msg_out,
                         speak_text=str(web_res.get("speak_text", "")),
                         sources=list(web_res.get("sources") or []),
                     ),
                     user_text=text,
                     action_name="web_surf",
                 )
+
+        if llm_err:
+            prov_name = (self.config.ai.provider or "auto").strip()
+            err_reply = (
+                f"**Configured AI Provider Error (`{prov_name}`):** `{llm_err}`\n"
+                "Verify your API key/model identifier in **Settings → AI & RAG** or switch providers."
+            )
+            return self._finalize(
+                BrainResponse(reply=err_reply, speak_text=f"AI provider error: {llm_err}"),
+                user_text=text,
+                action_name="llm_error",
+                ok=False,
+            )
 
         if llm_intent is not None and llm_intent.get("action") == "chat":
             reply = str(llm_intent.get("reply", "Ready for your command."))
@@ -1333,8 +1351,26 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        cheb_m = re.search(
+            r"\bchebyshev\b.*?\bk\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if cheb_m:
+            return {"action": "chebyshev_bound", "k": float(cheb_m.group(1))}
+
+        bayes_lr_m = re.search(
+            r"\bbayes\b.*?\bprior(?:\s+prob(?:ability)?)?\s*=?\s*(-?\d+(?:\.\d+)?).*?\blikelihood\s+ratio\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if bayes_lr_m:
+            return {
+                "action": "bayes_odds_update",
+                "prior": float(bayes_lr_m.group(1)),
+                "lr": float(bayes_lr_m.group(2)),
+            }
+
         sem_m = re.search(
-            r"\bstandard\s+error(?:\s+of(?:\s+the)?\s+mean)?\b.*?\bstd\s*=?\s*(-?\d+(?:\.\d+)?).*?\b(?:sample\s+size|n)\s*=?\s*(-?\d+(?:\.\d+)?)",
+            r"\b(?:standard|std)\s+error(?:\s+of(?:\s+the)?\s+mean)?\b.*?\bstd\s*=?\s*(-?\d+(?:\.\d+)?).*?\b(?:sample\s+size|n)\s*=?\s*(-?\d+(?:\.\d+)?)",
             low,
         )
         if sem_m:
@@ -3036,6 +3072,12 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "chebyshev_bound":
+            return BrainResponse(reply=self._chebyshev_bound(float(intent.get("k", 2.0))))
+
+        if action == "bayes_odds_update":
+            return BrainResponse(reply=self._bayes_odds_update(float(intent.get("prior", 0.5)), float(intent.get("lr", 1.0))))
 
         if action == "std_error_mean":
             return BrainResponse(reply=self._std_error_mean(float(intent.get("std", 0.0)), float(intent.get("n", 1.0))))
@@ -4761,6 +4803,35 @@ class UltronBrain:
         pct = r2 * 100.0
         fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
         return f"**Variance Explained (`R²`):** `({r:g})² = {fmt_n(r2)}` (**`{fmt_n(pct)}%`**)"
+
+    @staticmethod
+    def _chebyshev_bound(k: float) -> str:
+        """Compute minimum probability mass within k std devs using Chebyshev's inequality."""
+        if k <= 1.0:
+            return f"Chebyshev's inequality requires `k > 1` (greater than 1 standard deviation; got `k={k:g}`)."
+        frac = 1.0 - (1.0 / (k * k))
+        pct = frac * 100.0
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return f"**Chebyshev Minimum Bound (`k={k:g}`):** `1 - 1/{k:g}² = {fmt_n(frac)}` (at least **`{fmt_n(pct)}%`** within `{k:g}σ`)"
+
+    @staticmethod
+    def _bayes_odds_update(prior: float, lr: float) -> str:
+        """Update prior probability with likelihood ratio via Bayes odds form."""
+        if not (0.0 < prior < 1.0):
+            return f"Bayesian prior probability must be strictly between `0 < prior < 1` (got `{prior:g}`)."
+        if lr <= 0.0:
+            return f"Likelihood ratio must be positive `LR > 0` (got `{lr:g}`)."
+        prior_odds = prior / (1.0 - prior)
+        post_odds = prior_odds * lr
+        post_prob = post_odds / (1.0 + post_odds)
+        pct = post_prob * 100.0
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return (
+            f"**Bayesian Odds Update:**\n"
+            f"- **Prior Odds**: `{fmt_n(prior_odds)}`\n"
+            f"- **Posterior Odds**: `{fmt_n(post_odds)}`\n"
+            f"- **Posterior Probability**: `{fmt_n(post_prob)}` (**`{fmt_n(pct)}%`**)"
+        )
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

@@ -50,7 +50,16 @@ def send_email(
     if not is_email_configured(cfg):
         params = urllib.parse.urlencode({"subject": subject, "body": body})
         mailto_url = f"mailto:{urllib.parse.quote(to_clean)}?{params}"
-        webbrowser.open(mailto_url)
+        opened = bool(webbrowser.open(mailto_url))
+        if not opened:
+            return {
+                "ok": False,
+                "mode": "mailto",
+                "message": (
+                    f"SMTP credentials are not configured and could not open default mail client for {to_clean}. "
+                    "Add your Email + App Password in Settings to send directly from ULTRON."
+                ),
+            }
         return {
             "ok": True,
             "mode": "mailto",

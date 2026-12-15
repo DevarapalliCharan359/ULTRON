@@ -88,9 +88,10 @@ class TransformersEngine:
             self._gen_model_name = target_model
 
         full_prompt = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
+        safe_tokens = max(1, min(1024, int(max_new_tokens)))
         outputs = self._gen_pipe(
             full_prompt,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=safe_tokens,
             do_sample=True,
             temperature=0.3,
             return_full_text=False,
@@ -112,8 +113,9 @@ class TransformersEngine:
             self._sum_pipe = pipeline("summarization")
         word_count = len(trimmed.split())
         dyn_min = min(30, max(5, word_count // 3))
+        safe_max = max(dyn_min + 5, min(512, int(max_length)))
         res = self._sum_pipe(
-            trimmed, max_length=max(dyn_min + 5, max_length), min_length=dyn_min, do_sample=False
+            trimmed, max_length=safe_max, min_length=dyn_min, do_sample=False
         )
         if res and isinstance(res, list):
             return str(res[0].get("summary_text", "")).strip()

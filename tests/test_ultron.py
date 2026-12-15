@@ -2033,6 +2033,53 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_401_to_420_followups_llm_err_bigo_dp_chebyshev_bayes_v25(self) -> None:
+        from ultron.config import EmailConfig
+        from ultron.skills import email_skill
+
+        with patch("webbrowser.open", return_value=False):
+            em = email_skill.send_email(EmailConfig(), "a@b.com", "Test", "Hi")
+        self.assertFalse(em["ok"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                brain.process("explain HTTP Cache-Control max-age and no-store")
+                bul = brain.process("summarize that in bullet points").reply
+                self.assertIn("max-age", bul.lower())
+                self.assertIn("-", bul)
+                self.assertLess(len(brain.process("make that shorter").reply), 350)
+
+                brain.process("My Windows laptop is running slowly.")
+                self.assertIn("- [ ]", brain.process("turn that into a checklist").reply)
+
+                brain.process("If all A are B, are all B necessarily A?")
+                self.assertIn("square", brain.process("give me an example of that").reply.lower())
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                    brain.butler, "chat_with_context", return_value={"ok": False, "error": "HTTP 404 model retired"}
+                ):
+                    err_r = brain.process("Explain dark energy cleanly")
+                self.assertIn("404", err_r.reply)
+                self.assertNotIn("no cloud api key", err_r.reply.lower())
+
+                self.assertIn("o(log n)", brain.process("What is the time complexity of binary search and merge sort?").reply.lower())
+                dp = brain.process("Explain memoization vs tabulation dynamic programming").reply.lower()
+                self.assertIn("top-down", dp)
+                self.assertIn("bottom-up", dp)
+                self.assertIn("96", brain.process("chebyshev minimum percent k 5").reply)
+                self.assertIn("k > 1", brain.process("chebyshev minimum percent k 0.5").reply.lower())
+                self.assertIn("80", brain.process("bayes posterior percent prior 0.2 likelihood ratio 16").reply)
+                self.assertIn("between", brain.process("bayes posterior percent prior 1.4 likelihood ratio 2").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
