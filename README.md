@@ -1,8 +1,8 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **340 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-090` resolved, **440 / 440 (100.0%)** across the 20-category intelligence suite, **56 / 56** on the curated GSM8K/HumanEval dataset harness, and **48 / 48 OK** in `unittest`).
+**Mission Progress:** **540 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-102` resolved, **640 / 640 (100.0%)** across the 20-category intelligence suite, **96 / 96** on the curated GSM8K/HumanEval dataset harness, and **57 / 57 OK** in `unittest`).
 
-This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–340**.
+This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–540**.
 
 ---
 
@@ -33,13 +33,13 @@ ULTRON began as a modular Windows 11 desktop assistant written in Python (`~6,50
 | Layer | Technologies Used |
 | --- | --- |
 | **Desktop GUI & Hotkeys** | **PySide6 (Qt 6.12+)**, 3-column Neural HUD, compact Spotlight mode, Windows tray persistence, AutoHotkey v1/v2 (`Ctrl+Alt+U`), Win32 `RegisterHotKey` + localhost IPC wake thread, embedded base64 avatar (`avatar_data.py`), WinRT/RapidOCR (`ocr_image`). |
-| **Core Brain & Safety** | **Python 3.14 / 3.15**, `ast`-safe mathematical/boolean expression evaluators, regex + natural-language hybrid intent router, DPAPI `CryptProtectData` encrypted secret store (`secrets.py`), Windows `CONFIRM` / `BLOCKED` gate (`safety.py`). |
+| **Core Brain, Universal AI & Safety** | **Python 3.14 / 3.15**, `universal_assistant.py` (adaptive styles, conversation compaction, multi-turn reference transforms, ambiguity clarification, inline code auditing, CS/math/engineering knowledge), `ast`-safe mathematical/boolean expression evaluators, regex + natural-language hybrid intent router, DPAPI `CryptProtectData` encrypted secret store (`secrets.py`), Windows `CONFIRM` / `BLOCKED` gate (`safety.py`). |
 | **Memory, Subconscious & RAG** | **SQLite3** (per-session chat history, notes with belief revision, `episodic_memory`, `subconscious_memory`, `subconscious_feed`, `schedules`, `goal_runs`, `audit_log`), **Hybrid RAG** (cached `sentence-transformers/all-MiniLM-L6-v2` + pure-Python TF-IDF cosine + source diversity). |
 | **AI & LLM Integrations** | **Anthropic Claude** (`anthropic`), **Google Gemini** (`google-genai` + header-authenticated REST/SSE streaming + `404` model fallback), **OpenAI-compatible** (`openai`), **Local Ollama**, **HuggingFace Transformers / PyTorch** (`torch`, `transformers`, `accelerate`, `sentencepiece`), **Model Context Protocol (MCP)** JSON-RPC over stdio & HTTP. |
 | **Speech & Hardware Audio** | **Edge-TTS** (`edge-tts`), **Windows `System.Speech` SSML**, **Whisper ASR** (`faster-whisper` / HF `openai/whisper-tiny.en`), **WinMM (`winmm.dll`)** & **CoreAudio COM (`ctypes`)**. |
 | **Windows 11, Edge & Web** | **PowerShell CIM/WMI & Win32 APIs** (`ctypes`), **Microsoft Edge** (Default Profile launch, Chromium SQLite History, CDP WebSocket/HTTP & Playwright DOM fallback), **requests**, **BeautifulSoup4**, **psutil**. |
 | **Data & Developer Tooling** | **pandas**, **numpy**, **matplotlib**, **openpyxl**, **pypdf**, **Python `ast` static security/bug auditor**, unified diff patching with undo rollback. |
-| **Testing & Benchmarks** | **`unittest`** (48 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 440 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 56 items). |
+| **Testing & Benchmarks** | **`unittest`** (57 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 640 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 96 items). |
 
 ---
 
@@ -138,6 +138,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Iterations 461–480 (V28 — 580 Cases; Secrets/Architect/Audio Hardening & OAuth2, Monolith, ModPow & Numerical Calculus)**: Baseline **550 / 580 (94.8%)** (`436.2s`, `82/84` Datasets). Guarded non-`str` inputs in `secrets.py`, sanitized leading-digit/hyphen scaffold slugs (`win11_architect.py`), guarded non-dict PnP items (`audio_devices.py`), added OAuth2/OIDC vs stateful sessions and Modular Monolith vs Microservices guides (`universal_assistant.py`), and added modular exponentiation, AST-safe composite Simpson definite integration, and central-difference derivative calculators (`brain.py`). Verified **580 / 580 (100.0%)** (`386.2s`) + **84 / 84 Datasets** + **54 / 54 OK (`74.3s`)**.
 - **Iterations 481–500 (V29 / 500-Iteration Milestone — 600 Cases; IPC/TaskRunner Guards & K8s/CI-CD/CAGR/Stars-and-Bars/NPV)**: Baseline **566 / 600 (94.3%)** (`449.9s`, `86/88` Datasets). Validated IPC ports in `main.try_activate_existing_instance()`, hardened `TaskRunner._execute_tool()` against `None` volume/brightness percents & blank `open_app`/`mcp_call` inputs (`task_runner.py`), added Docker/VMs/Kubernetes Pods & CI/CD Blue-Green/Canary/Rolling guides (`universal_assistant.py`), and added Compound CAGR, Stars-and-Bars combinatorics, and discounted NPV calculators (`brain.py`). Verified **600 / 600 (100.0%)** (`344.5s`) + **88 / 88 Datasets** + **55 / 55 OK (`61.8s`)**.
 - **Iterations 501–520 (V30 — 620 Cases; Stream/SQLite Hardening & Zero-Trust/Kafka/Shortest-Path/Vector/SMA/EMA)**: Baseline **584 / 620 (94.2%)** (`387.3s`, `90/92` Datasets). Guarded non-dict JSON heartbeats inside `LLMRouter.generate_stream()` (`llm_providers.py`), configured `timeout=15.0` inside `ButlerMemory._connect()` (`memory.py`), added Zero-Trust & OWASP API security, Kafka vs RabbitMQ, and BFS/Dijkstra/Bellman-Ford guides (`universal_assistant.py`), and added Cosine Similarity/L2 Distance, SMA, and EMA calculators (`brain.py`). Verified **620 / 620 (100.0%)** (`344.1s`) + **92 / 92 Datasets** + **56 / 56 OK (`61.6s`)**.
+- **Iterations 521–540 (V31 — 640 Cases; Edge/URL/Hamming Hardening & Circuit Breaker/Cache Eviction/Pearson/Edit Distance)**: Baseline **606 / 640 (94.7%)** (`1,091.0s`, `94/96` Datasets). Normalized URL/download/fetch matching via `cmd_text`, guarded blank `open_in_edge` targets, prefixed bare `fetch_url` hosts with `https://`, and accepted/unquoted quoted strings in `ham_m`/`hamming_dist` (`brain.py`); added Circuit Breaker / Bulkhead / Retry with Jitter and Cache Eviction Policies (`LRU`/`LFU`/`FIFO`) guides (`universal_assistant.py`), plus Pearson Sample Correlation `r` and `O(min(m,n))` Levenshtein Edit Distance calculators (`brain.py`). Verified **640 / 640 (100.0%)** (`346.4s`) + **96 / 96 Datasets** + **57 / 57 OK (`75.6s`)**.
 
 ---
 
@@ -176,6 +177,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 | **Iterations 461–480 (V28)** | **580 / 580 (100.0%)** | 281/281 Dev, 299/299 Val | **84 / 84** | **54 / 54 OK (`74.3s`)** | **386.2s** |
 | **Iterations 481–500 (V29 — 500 Milestone)** | **600 / 600 (100.0%)** | 290/290 Dev, 310/310 Val | **88 / 88** | **55 / 55 OK (`61.8s`)** | **344.5s** |
 | **Iterations 501–520 (V30)** | **620 / 620 (100.0%)** | 299/299 Dev, 321/321 Val | **92 / 92** | **56 / 56 OK (`61.6s`)** | **344.1s** |
+| **Iterations 521–540 (V31)** | **640 / 640 (100.0%)** | 308/308 Dev, 332/332 Val | **96 / 96** | **57 / 57 OK (`75.6s`)** | **346.4s** |
 
 *(Detailed logs are maintained in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`ITERATION_LOG.md`](ITERATION_LOG.md), [`BUG_TRACKER.md`](BUG_TRACKER.md), [`IMPROVEMENTS.md`](IMPROVEMENTS.md), [`INTELLIGENCE_BENCHMARK.md`](INTELLIGENCE_BENCHMARK.md), [`DATASETS.md`](DATASETS.md), and [`TEST_RESULTS.md`](TEST_RESULTS.md).)*
 

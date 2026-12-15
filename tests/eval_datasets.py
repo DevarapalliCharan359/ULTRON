@@ -61,6 +61,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-46", "question": "stars and bars items 5 bins 3", "answer": "#### 21"},
     {"id": "GSM-47", "question": "cosine similarity [3, 4] and [4, 3]", "answer": "#### 0.96"},
     {"id": "GSM-48", "question": "moving average window 3 of 10, 14, 18, 22", "answer": "#### 18"},
+    {"id": "GSM-49", "question": "edit distance 'aaaaaaaa' and 'bbbbbaaa'", "answer": "#### 5"},
+    {"id": "GSM-50", "question": "pearson correlation [1, 2, 3] and [2, 4, 6]", "answer": "#### 1"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -321,6 +323,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def sliding_window_max(nums: list[int], k: int) -> list[int]:\n    if k <= 0 or k > len(nums):\n        return []\n    return [max(nums[i:i + k]) for i in range(len(nums) - k + 1)]\n",
         "expect_clean": True,
         "tests": ["assert sliding_window_max([1, 3, -1, -3, 5, 3], 3) == [3, 3, 5, 5]", "assert sliding_window_max([1], 2) == []"],
+    },
+    {
+        "id": "HE-45",
+        "code": "def edit_distance(a: str, b: str) -> int:\n    dp = list(range(len(b) + 1))\n    for i, ca in enumerate(a, 1):\n        nxt = [i]\n        for j, cb in enumerate(b, 1):\n            cost = 0 if ca == cb else 1\n            nxt.append(min(nxt[-1] + 1, dp[j] + 1, dp[j - 1] + cost))\n        dp = nxt\n    return dp[-1]\n",
+        "expect_clean": True,
+        "tests": ["assert edit_distance('kitten', 'sitting') == 3", "assert edit_distance('', 'abc') == 3"],
+    },
+    {
+        "id": "HE-46",
+        "code": "def is_power_of_two(n: int) -> bool:\n    return n > 0 and (n & (n - 1)) == 0\n",
+        "expect_clean": True,
+        "tests": ["assert is_power_of_two(16) is True", "assert is_power_of_two(0) is False", "assert is_power_of_two(12) is False"],
     },
 ]
 

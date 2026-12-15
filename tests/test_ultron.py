@@ -2294,6 +2294,43 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_521_to_540_edge_url_circuit_cache_pearson_edit_v31(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                with patch("ultron.skills.edge_browser.open_url_in_edge", return_value={"ok": True, "message": "Opened in Edge"}) as mk:
+                    r_edge = brain.process("can u pls open python.org in edge")
+                self.assertTrue(mk.called)
+                self.assertIn("opened", r_edge.reply.lower())
+
+                p_fetch = brain._route_offline_intent("pls fetch docs.python.org/3/")
+                self.assertEqual(p_fetch["action"], "fetch_url")
+                pa_fetch = brain._execute_intent({"action": "fetch_url", "url": "example.com"}, "fetch example.com")
+                self.assertIn("https://example.com", pa_fetch.pending_action.title)
+                self.assertIn("specify", brain._execute_intent({"action": "open_in_edge", "target": "   "}, "open in edge").reply.lower())
+
+                cb = brain.process("Explain Circuit Breaker, Bulkhead, and Retry with Jitter").reply.lower()
+                self.assertIn("half-open", cb)
+                self.assertIn("bulkhead", cb)
+                ce = brain.process("Compare LRU vs LFU vs FIFO cache eviction policies").reply.lower()
+                self.assertIn("lfu", ce)
+
+                self.assertIn("1", brain.process("pearson correlation [1, 2, 3] and [2, 4, 6]").reply)
+                self.assertIn("-1", brain.process("pearson correlation [1, 2, 3] and [6, 4, 2]").reply)
+                self.assertIn("zero variance", brain.process("pearson correlation [1, 1, 1] and [2, 3, 4]").reply.lower())
+
+                self.assertIn("3", brain.process("edit distance 'kitten' and 'sitting'").reply)
+                self.assertIn("0", brain.process("edit distance 'ultron' and 'ultron'").reply)
+                self.assertIn("3", brain.process("hamming distance 'karolin' and 'kathrin'").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -597,7 +597,7 @@ class UltronBrain:
         if div_m:
             return {"action": "divisors", "n": int(div_m.group(1))}
         ham_m = re.match(
-            r"^(?:what\s+is\s+(?:the\s+)?)?hamming\s+distance\s+(?:between\s+)?([^\s]+)\s+(?:and|,)\s+([^\s]+)\??$",
+            r"^(?:what\s+is\s+(?:the\s+)?)?hamming\s+distance\s+(?:between\s+)?(['\"][^'\"]*['\"]|[^\s]+)\s+(?:and|,)\s+(['\"][^'\"]*['\"]|[^\s]+)\??$",
             cmd_text,
             re.IGNORECASE,
         )
@@ -1351,6 +1351,24 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        pea_m = re.search(
+            r"\bpearson\s+correlation\b.*?\s*\[([^\]]+)\].*?\[([^\]]+)\]",
+            cmd_low,
+        )
+        if pea_m:
+            vx = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", pea_m.group(1))]
+            vy = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", pea_m.group(2))]
+            if vx or vy:
+                return {"action": "pearson_corr", "x": vx, "y": vy}
+
+        edt_m = re.search(
+            r"\bedit\s+distance\b\s*['\"]([^'\"]*)['\"]\s*(?:,|and|to)\s*['\"]([^'\"]*)['\"]",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if edt_m:
+            return {"action": "edit_distance", "a": edt_m.group(1), "b": edt_m.group(2)}
+
         cos_m = re.search(
             r"\bcosine\s+similarity\b.*?\s*\[([^\]]+)\].*?\[([^\]]+)\]",
             cmd_low,
@@ -1937,24 +1955,24 @@ class UltronBrain:
             }
 
         open_edge_m = re.search(
-            r"^(?:please\s+)?(?:open|launch|browse|visit)\s+(.+?)\s+(?:in|with|via|through)\s+(?:microsoft\s+)?edge$",
-            text,
+            r"^(?:open|launch|browse|visit)\s+(.+?)\s+(?:in|with|via|through)\s+(?:microsoft\s+)?edge$",
+            cmd_text,
             re.IGNORECASE,
         )
         if open_edge_m:
             return {"action": "open_in_edge", "target": open_edge_m.group(1).strip()}
         open_edge_nav = re.search(
-            r"^(?:please\s+)?(?:open|launch|start)\s+(?:microsoft\s+)?edge\s+(?:and\s+)?(?:go\s+to|open|visit|navigate\s+to)\s+(.+)$",
-            text,
+            r"^(?:open|launch|start)\s+(?:microsoft\s+)?edge\s+(?:and\s+)?(?:go\s+to|open|visit|navigate\s+to)\s+(.+)$",
+            cmd_text,
             re.IGNORECASE,
         )
         if open_edge_nav:
             return {"action": "open_in_edge", "target": open_edge_nav.group(1).strip()}
-        dl_match = re.search(r"^download\s+(https?://\S+)(?:\s+as\s+([^\s]+))?$", text, re.IGNORECASE)
+        dl_match = re.search(r"^download\s+(https?://\S+)(?:\s+as\s+([^\s]+))?$", cmd_text, re.IGNORECASE)
         if dl_match:
             return {"action": "download_url", "url": dl_match.group(1), "filename": dl_match.group(2) or ""}
 
-        fetch_match = re.search(r"^(?:fetch|read|browse|scrape)\s+(https?://\S+|[a-z0-9.-]+\.[a-z]{2,}(?:/\S*)?)$", text, re.IGNORECASE)
+        fetch_match = re.search(r"^(?:fetch|read|browse|scrape)\s+(https?://\S+|[a-z0-9.-]+\.[a-z]{2,}(?:/\S*)?)$", cmd_text, re.IGNORECASE)
         if fetch_match:
             return {"action": "fetch_url", "url": fetch_match.group(1)}
 
@@ -2442,6 +2460,10 @@ class UltronBrain:
         if action == "hamming_dist":
             a_s = str(intent.get("a", ""))
             b_s = str(intent.get("b", ""))
+            if len(a_s) >= 2 and a_s[0] == a_s[-1] and a_s[0] in ("'", '"'):
+                a_s = a_s[1:-1]
+            if len(b_s) >= 2 and b_s[0] == b_s[-1] and b_s[0] in ("'", '"'):
+                b_s = b_s[1:-1]
             if len(a_s) != len(b_s):
                 return BrainResponse(reply=f"Hamming distance requires equal-length strings (`{len(a_s)}` vs `{len(b_s)}`).")
             dist = sum(1 for c1, c2 in zip(a_s, b_s) if c1 != c2)
@@ -3227,6 +3249,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "pearson_corr":
+            return BrainResponse(reply=self._eval_pearson_corr(list(intent.get("x") or []), list(intent.get("y") or [])))
+
+        if action == "edit_distance":
+            return BrainResponse(reply=self._eval_edit_distance(str(intent.get("a", "")), str(intent.get("b", ""))))
+
         if action == "cosine_sim":
             return BrainResponse(reply=self._eval_cosine_sim(list(intent.get("a") or []), list(intent.get("b") or [])))
 
@@ -3383,6 +3411,8 @@ class UltronBrain:
             import urllib.parse
 
             raw_t = str(intent.get("target", "")).strip()
+            if not raw_t:
+                return BrainResponse(reply="Specify a URL or target to open in Microsoft Edge.")
             kind, resolved_val = launcher.resolve_target(raw_t)
             if kind == "blocked":
                 return BrainResponse(reply=f"Blocked unsafe protocol target: `{raw_t}`.")
@@ -3406,7 +3436,9 @@ class UltronBrain:
             return self._confirm_or_run(pending)
 
         if action == "fetch_url":
-            url = str(intent.get("url", ""))
+            url = str(intent.get("url", "")).strip()
+            if url and "://" not in url:
+                url = f"https://{url}"
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
                 title=f"Fetch webpage '{url}'",
@@ -5310,6 +5342,37 @@ class UltronBrain:
             out.append(alpha * x + (1.0 - alpha) * out[-1])
         fmt = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-6 else str(round(x, 4))
         return f"**Exponential Moving Average (α={alpha:g}):** `[" + ", ".join(fmt(v) for v in out) + "]`"
+
+    @staticmethod
+    def _eval_pearson_corr(x: list[float], y: list[float]) -> str:
+        """Compute Pearson sample correlation r for equal-length vectors (n >= 2)."""
+        import math
+
+        if len(x) < 2 or len(x) != len(y):
+            return f"Pearson correlation requires equal-length vectors of length >= 2 (`len(x)={len(x)}`, `len(y)={len(y)}`)."
+        n = len(x)
+        mx = sum(x) / n
+        my = sum(y) / n
+        sxx = sum((xi - mx) ** 2 for xi in x)
+        syy = sum((yi - my) ** 2 for yi in y)
+        if sxx == 0.0 or syy == 0.0:
+            return "Zero variance constant vector; Pearson correlation `r` is undefined."
+        sxy = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
+        r = sxy / math.sqrt(sxx * syy)
+        fmt_r = str(int(round(r))) if abs(r - round(r)) < 1e-6 else str(round(r, 6))
+        return f"**Pearson Correlation (`r`):** **`{fmt_r}`**"
+
+    @staticmethod
+    def _eval_edit_distance(a: str, b: str) -> str:
+        """Compute Levenshtein edit distance via O(min(m, n))-space dynamic programming."""
+        dp = list(range(len(b) + 1))
+        for i, ca in enumerate(a, 1):
+            nxt = [i]
+            for j, cb in enumerate(b, 1):
+                cost = 0 if ca == cb else 1
+                nxt.append(min(nxt[-1] + 1, dp[j] + 1, dp[j - 1] + cost))
+            dp = nxt
+        return f"**Levenshtein Edit Distance (`{a!r}` → `{b!r}`):** **`{dp[-1]}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

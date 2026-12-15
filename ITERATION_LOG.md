@@ -649,6 +649,19 @@
 - **Verification (`task-3300`)**: `compileall` clean; `eval_datasets.py`: **92 / 92** (`48/48` GSM8K, `44/44` HumanEval); `eval_intelligence.py`: **620 / 620 (100.0%)** Dev `299/299` + Val `321/321` (`344,082.0 ms`, RSS `604.6 MB`); `unittest`: **56 / 56 OK (`61.597s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (521+)
-- **Iterations 521–540 (V31 — 640 Cases; Voice/TTS Hardening & Circuit Breaker/Cache Eviction/Hamming/Pearson Tools)**: Audit `ultron/core/voice.py` edge cases (`strip_wake_word`, `compose_spoken_response` SSML escaping, empty transcript guards) and `ultron/skills/edge_browser.py` automation timeouts; expand Universal Assistant software reliability intelligence (Circuit Breaker / Bulkhead / Retry with Jitter pattern, Cache Eviction Policies `LRU` vs `LFU` vs `FIFO`, Pearson Sample Correlation `r`, Hamming & Levenshtein Edit Distance calculators); expand `eval_datasets.py` (`92 -> 96`) and `eval_intelligence.py` (`620 -> 640`).
+## Iterations 521–522 — Edge/URL Normalization Audit & V31 Pre-Fix Baseline
+- **Objective**: Audit `brain.py` Edge/download/fetch URL routing (`open_in_edge`, `fetch_url`, `hamming_dist`), expand Universal Assistant reliability/cache policies & correlation/string-distance math (`92 -> 96` Datasets, `620 -> 640` Benchmark), and capture Pre-Fix V31 Baseline.
+- **Pre-Fix Baseline (`task-3325`)**: `94 / 96` Datasets (`48/50` GSM8K, `46/46` HumanEval); `606 / 640 (94.7%)` Benchmark (`303/308` Dev, `303/332` Val, `1,091,026.9 ms`, RSS `607.7 MB`).
+
+## Iterations 523–540 — Edge/Fetch/Hamming Hardening, Circuit/Cache Guides & Pearson/Edit Calculators (640 / 640 Verified)
+- **Objective**: Eliminate Edge/fetch/Hamming edge-case defects and deepen Universal Assistant fault-tolerance, caching, statistics, and DP string algorithms through `640 / 640`.
+- **Changes**:
+  - `ultron/core/brain.py`: Routed `open_edge_m`, `open_edge_nav`, `dl_match`, and `fetch_match` over `cmd_text`, rejected blank `open_in_edge` targets cleanly, normalized bare `fetch_url` hosts to `https://`, unquoted and accepted quoted strings in `ham_m`/`hamming_dist`, and added `_eval_pearson_corr()` (Pearson sample `r` with variance/length guards) and `_eval_edit_distance()` (`O(min(m, n))`-space Levenshtein DP).
+  - `ultron/core/universal_assistant.py`: Added Circuit Breaker / Bulkhead / Exponential Backoff Retry with Jitter guide and Cache Eviction Policies (`LRU` vs `LFU` vs `FIFO`) guide inside `offline_universal_response()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`96 / 96`), benchmark (`640 / 640`), added `test_mission_iterations_521_to_540_edge_url_circuit_cache_pearson_edit_v31`, and verified **640 / 640 OK** (`task-3380`).
+- **Verification (`task-3380`)**: `compileall` clean; `eval_datasets.py`: **96 / 96** (`50/50` GSM8K, `46/46` HumanEval); `eval_intelligence.py`: **640 / 640 (100.0%)** Dev `308/308` + Val `332/332` (`346,399.6 ms`, RSS `607.8 MB`); `unittest`: **57 / 57 OK (`75.583s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (541+)
+- **Iterations 541–560 (V32 — 660 Cases; RAG/Web Agent Timeout Hardening & Consensus/Indexing/Bayes-Update/Jaccard)**: Audit `ultron/core/rag.py` and `ultron/skills/web_agent.py` boundary handling, add Universal Assistant Distributed Consensus (Raft/Paxos/2PC vs Saga) and Database B-Tree/LSM-Tree Indexing & Isolation Levels guides, plus Bayes Discrete Posterior & Jaccard Set Similarity / Spearman-like rank or Matrix Determinant/Trace tools; expand `eval_datasets.py` (`96 -> 100`) and `eval_intelligence.py` (`640 -> 660`).
 

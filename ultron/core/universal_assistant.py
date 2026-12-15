@@ -232,6 +232,26 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Circuit Breaker, Bulkhead & Exponential Backoff Retry Patterns
+    if re.search(r"\b(?:circuit\s+breaker|bulkhead)\b", low) or (
+        re.search(r"\bexponential\s+backoff\b", low) and re.search(r"\bjitter\b", low)
+    ):
+        return (
+            "**Distributed Resilience Patterns (Circuit Breaker, Bulkhead & Jitter Retries):**\n"
+            "- **Circuit Breaker (`CLOSED` -> `OPEN` -> `HALF-OPEN`)**: Trips `OPEN` when failure rate/threshold exceeds bounds to fail fast; probes cautiously in `HALF-OPEN` before closing.\n"
+            "- **Bulkhead Isolation**: Partition thread/connection pools per downstream dependency so one slow service cannot exhaust all resources.\n"
+            "- **Exponential Backoff + Jitter**: Wait `base * 2^attempt + random_jitter` on transient failures to prevent synchronized thundering-herd retry spikes."
+        )
+
+    # Cache Eviction Policies: LRU vs LFU vs FIFO
+    if len([t for t in ("lru", "lfu", "fifo") if re.search(rf"\b{t}\b", low)]) >= 2:
+        return (
+            "**Cache Eviction Policies Comparison (LRU vs. LFU vs. FIFO):**\n"
+            "- **LRU (Least Recently Used)**: Evicts item oldest in recency via `OrderedDict` / HashMap + doubly-linked list in **`O(1)`**; great for temporal locality, sensitive to sequential scans.\n"
+            "- **LFU (Least Frequently Used)**: Tracks hit counts to keep globally hot keys; strong for skewed Zipf workloads, slower to adapt if popularity shifts.\n"
+            "- **FIFO (First-In, First-Out)**: Simple ring-queue eviction ignoring access recency/frequency; lowest metadata overhead, lower hit rate on hot items."
+        )
+
     # Zero-Trust Security & OWASP API Top-10 Checklist
     if re.search(r"\bzero[- ]?trust\b", low) or (re.search(r"\bowasp\b", low) and re.search(r"\bapi\b|\bsecurity\b", low)):
         return (

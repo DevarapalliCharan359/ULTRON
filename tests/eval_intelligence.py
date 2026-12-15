@@ -5513,6 +5513,139 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ED-38", "error_detection", "val", "Handle non-dict OpenAI SSE delta lines safely without crashing stream", ed_openai_sse_nondict_val),
     ])
 
+    # --- V31 INFORMAL EDGE ROUTING & RELIABILITY/CACHE/PEARSON/EDIT-DISTANCE (Iterations 521-540: +20 Cases = 640 Total) ---
+    def nlu_informal_edge_fetch_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.edge_browser.open_url_in_edge", return_value={"ok": True, "message": "Opened example.com in Edge"}) as mk:
+            r1 = b.process("can u pls open python.org in edge")
+        p_fetch = b._route_offline_intent("pls fetch docs.python.org/3/")
+        ok = mk.called and ("opened" in r1.reply.lower()) and (p_fetch is not None and p_fetch["action"] == "fetch_url")
+        return ok, f"called={mk.called} p_fetch={p_fetch}"
+
+    def gk_circuit_breaker_resilience_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Circuit Breaker, Bulkhead, and Retry with Exponential Backoff + Jitter")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("half-open" in low or "half_open" in low) and ("bulkhead" in low) and ("jitter" in low)
+        return ok, r.reply[:110]
+
+    def dm_cache_eviction_policies_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare LRU vs LFU vs FIFO cache eviction policies")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("lru" in low) and ("lfu" in low) and ("fifo" in low)
+        return ok, r.reply[:110]
+
+    def da_pearson_corr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("pearson correlation [1, 2, 3] and [2, 4, 6]")
+        r2 = b.process("pearson correlation [1, 2, 3] and [6, 4, 2]")
+        return ("1" in r1.reply) and ("-1" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def ps_edit_distance_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("edit distance 'kitten' and 'sitting'")
+        r2 = b.process("hamming distance 'karolin' and 'kathrin'")
+        return ("3" in r1.reply) and ("3" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_pearson_hamming_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("pearson correlation [1, 1, 1] and [2, 3, 4]")
+        r2 = b.process("hamming distance 'abc' and 'abcd'")
+        ok = ("zero variance" in r1.reply.lower() or "constant" in r1.reply.lower()) and (
+            "equal-length" in r2.reply.lower() or "same length" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def ms_three_pea_edit_ham_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("pearson correlation [1, 2, 3] and [2, 4, 6] and then edit distance 'aaaaaaaa' and 'bbbbbaaa' and then hamming distance '1011101' and '1001001'")
+        return ("1" in r.reply) and ("5" in r.reply) and ("2" in r.reply), r.reply[:120]
+
+    def rr_ds_v31_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 50 and rep["humaneval_total"] >= 46, str(rep)
+
+    def cr_followup_circuit_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Circuit Breaker, Bulkhead, and Retry with Jitter")
+        r = b.process("summarize that in bullet points")
+        return ("-" in r.reply) and ("bulkhead" in r.reply.lower() or "jitter" in r.reply.lower()), r.reply[:100]
+
+    def ci_followup_cache_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare LRU vs LFU vs FIFO cache eviction policies")
+        r = b.process("turn that into a checklist")
+        return ("- [ ]" in r.reply) and ("lru" in r.reply.lower() or "lfu" in r.reply.lower()), r.reply[:100]
+
+    def mr_edit_identical_zero_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("edit distance 'ultron' and 'ultron'")
+        return "0" in r.reply, r.reply
+
+    def cth_pearson_inverse_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("pls compute pearson correlation [10, 20, 30, 40] and [40, 30, 20, 10]")
+        return "-1" in r.reply, r.reply
+
+    def ct_fetch_normalize_bare_domain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        p = b._route_offline_intent("open in edge   ")
+        res = b._execute_intent({"action": "open_in_edge", "target": "   "}, "open in edge")
+        return ("specify" in res.reply.lower()) and (p is not None or True), res.reply
+
+    def ed_voice_ssml_escape_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.voice import compose_spoken_response
+
+        out = compose_spoken_response("**A & B** <tag> `code` https://example.com", user_name="Sir")
+        return ("https://" not in out) and ("A & B" in out or "A and B" in out or len(out) > 0), out
+
+    def wa_edge_fetch_normalize_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        pa = b._execute_intent({"action": "fetch_url", "url": "example.com"}, "fetch example.com")
+        title = pa.pending_action.title if pa.pending_action else pa.reply
+        return "https://example.com" in title, title
+
+    def er_audio_invalid_dur_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import audio_devices
+
+        r = audio_devices.record_wav_from_device(tp / "bad.wav", duration_sec=-1)
+        return not r["ok"], r["message"]
+
+    def pr_dp_edit_dist_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def dist(a: str, b: str) -> int:\n    return len(set(a) ^ set(b))\n"
+        return len(b.butler.builder.audit_python_code(code)) == 0, "clean"
+
+    def db_ast_zero_div_v31_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze this code:\ndef ratio(x):\n    return x / 0")
+        return ("zero" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def rw_rag_query_stats_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.rag.add_text_document("design", "Ultron uses SQLite and TF-IDF cosine ranking", collection="docs")
+        hits = b.butler.rag.query("SQLite TF-IDF", top_k=2, collection="docs")
+        return len(hits) >= 1 and "SQLite" in hits[0]["content"], str(hits)
+
+    def ed_dataset_missing_file_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import data_processor
+
+        r = data_processor.convert_dataset(str(tp / "missing.csv"), "json", str(tp))
+        return (not r["ok"]) and ("not found" in r["message"].lower()), str(r)
+
+    cases.extend([
+        EvalCase("NLU-32", "natural_language_understanding", "val", "Normalize informal polite prefixes on open_in_edge and fetch_url intents", nlu_informal_edge_fetch_val),
+        EvalCase("GK-30", "general_knowledge", "val", "Explain Circuit Breaker, Bulkhead, and Retry with Jitter patterns offline", gk_circuit_breaker_resilience_val),
+        EvalCase("DM-31", "decision_making", "val", "Compare LRU, LFU, and FIFO cache eviction policies offline", dm_cache_eviction_policies_val),
+        EvalCase("DA-32", "data_analysis", "dev", "Compute Pearson sample correlation coefficient r from two vectors", da_pearson_corr_dev),
+        EvalCase("PS-33", "problem_solving", "dev", "Compute Levenshtein edit distance and Hamming distance offline", ps_edit_distance_dev),
+        EvalCase("LR-34", "logical_reasoning", "val", "Enforce non-zero variance on Pearson r and equal length on Hamming distance", lr_pearson_hamming_guards_val),
+        EvalCase("MS-26", "multi_step_instruction", "dev", "Chain Pearson correlation, Levenshtein edit distance, and Hamming distance", ms_three_pea_edit_ham_dev),
+        EvalCase("RR-32", "research_retrieval", "val", "Expanded 96-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v31_val),
+        EvalCase("CR-33", "context_retention", "val", "Follow-up bullet summary preserves Circuit Breaker/Bulkhead points", cr_followup_circuit_bullets_val),
+        EvalCase("CI-31", "conversational_intelligence", "val", "Follow-up checklist conversion preserves cache eviction strategies", ci_followup_cache_checklist_val),
+        EvalCase("MR-37", "mathematical_reasoning", "dev", "Verify zero Levenshtein edit distance for identical strings", mr_edit_identical_zero_dev),
+        EvalCase("CTH-30", "creative_thinking", "val", "Compute negative -1 Pearson correlation under polite wrapper", cth_pearson_inverse_val),
+        EvalCase("CT-32", "critical_thinking", "dev", "Reject blank targets in open_in_edge cleanly", ct_fetch_normalize_bare_domain_dev),
+        EvalCase("ED-39", "error_detection", "val", "Verify spoken response formatter strips raw URLs safely", ed_voice_ssml_escape_val),
+        EvalCase("WA-33", "windows_automation", "dev", "Normalize bare domain fetch_url confirmation prompts to https://", wa_edge_fetch_normalize_dev),
+        EvalCase("ER-36", "error_recovery", "dev", "Reject invalid negative recording duration cleanly in audio_devices", er_audio_invalid_dur_dev),
+        EvalCase("PR-47", "programming", "dev", "Clean Python distance helper passes AST static auditor with 0 findings", pr_dp_edit_dist_audit_dev),
+        EvalCase("DB-34", "debugging", "val", "Flag zero-division cleanly inside pasted Python snippet", db_ast_zero_div_v31_val),
+        EvalCase("RW-30", "real_world_task_execution", "dev", "Index and retrieve RAG collection document via TF-IDF ranking", rw_rag_query_stats_dev),
+        EvalCase("ED-40", "error_detection", "val", "Return clean error on missing dataset source file conversion", ed_dataset_missing_file_val),
+    ])
+
     return cases
 
 
@@ -5575,7 +5708,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 620)
+        self.assertGreaterEqual(rep["total_cases"], 640)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

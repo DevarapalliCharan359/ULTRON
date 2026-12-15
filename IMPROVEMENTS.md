@@ -79,3 +79,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 501–520 (V30 — 620 Cases)
 - Guarded OpenAI/Ollama `generate_stream()` against non-dict JSON chunks & heartbeats (`llm_providers.py`), configured `timeout=15.0` on `ButlerMemory._connect()` (`memory.py`), added Zero-Trust & OWASP API security, Kafka vs RabbitMQ, and BFS/Dijkstra/Bellman-Ford guides (`universal_assistant.py`), and added vector Cosine Similarity/L2 Distance, Simple Moving Average (SMA), and Exponential Moving Average (EMA) calculators (`brain.py`); expanded `eval_datasets.py` (`92 / 92`) and verified **620 / 620 V30 Pass** (`344,082.0 ms`) + **56 / 56 OK (`61.597s`)**.
+
+### Iterations 521–540 (V31 — 640 Cases)
+- Preserved URL casing in `open_edge*`/`dl_match`/`fetch_match`, guarded blank `open_in_edge` targets, normalized bare hosts to `https://` in `fetch_url`, and stripped quotes cleanly in `ham_m`/`hamming_dist` (`brain.py`); added Circuit Breaker / Bulkhead / Retry with Jitter and LRU/LFU/FIFO Cache Eviction guides (`universal_assistant.py`) plus Pearson Correlation `r` and `O(min(m,n))` Levenshtein Edit Distance calculators (`brain.py`); expanded `eval_datasets.py` (`96 / 96`) and verified **640 / 640 V31 Pass** (`346,399.6 ms`) + **57 / 57 OK (`75.583s`)**.
