@@ -2331,6 +2331,71 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_541_to_560_rag_voice_web_consensus_db_solid_jaccard_entropy_v32(self) -> None:
+        from ultron.config import WebConfig
+        from ultron.core.rag import _chunk_text
+        from ultron.core.voice import compose_spoken_response, strip_wake_word
+        from ultron.skills import web_agent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                chunks = _chunk_text("abcdef " * 40, chunk_size=0, overlap=-5)
+                self.assertGreaterEqual(len(chunks), 1)
+                self.assertLessEqual(len(chunks), 5)
+
+                hit, rem = strip_wake_word("Hey, Ultron, set volume to 50%")
+                self.assertTrue(hit)
+                self.assertEqual(rem, "set volume to 50%")
+                self.assertEqual(strip_wake_word(None), (False, ""))  # type: ignore[arg-type]
+                self.assertEqual(compose_spoken_response(None), "")  # type: ignore[arg-type]
+
+                class _FakeResp:
+                    ok = True
+                    status_code = 200
+                    url = "https://example.com/guide"
+                    encoding = "bogus-unknown-charset-999"
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        return None
+
+                    def iter_content(self, chunk_size=16384):
+                        return [b"<html><title>Guide</title><body><p>Resilient UTF8 fallback content is healthy and readable for users.</p></body></html>"]
+
+                    def close(self):
+                        return None
+
+                fake_resp = _FakeResp()
+                with patch("ultron.skills.web_agent._safe_http_get", return_value=(fake_resp, "https://example.com/guide", "")):
+                    fw = web_agent.fetch_webpage("https://example.com/guide", WebConfig(use_edge_profile=False), max_chars=0)
+                self.assertTrue(fw.get("ok"))
+
+                raft_rep = brain.process("Explain Raft consensus, 2PC, and Saga distributed transactions").reply.lower()
+                self.assertIn("raft", raft_rep)
+                self.assertIn("saga", raft_rep)
+                db_rep = brain.process("Compare B-Tree vs LSM-Tree storage engines and SQL isolation levels").reply.lower()
+                self.assertIn("lsm", db_rep)
+                self.assertIn("serializable", db_rep)
+                solid_rep = brain.process("Explain SOLID software design principles").reply.lower()
+                self.assertIn("single responsibility", solid_rep)
+
+                self.assertIn("0.5", brain.process("jaccard similarity [1, 2, 3] and [2, 3, 4]").reply)
+                self.assertIn("1", brain.process("jaccard similarity [] and []").reply)
+                self.assertIn("1.5", brain.process("shannon entropy [0.5, 0.25, 0.25]").reply)
+                self.assertIn("0.32", brain.process("gini impurity [0.2, 0.8]").reply)
+                self.assertIn("non-negative", brain.process("gini impurity [-1, 2]").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -134,15 +134,24 @@ def resolve_followup_transform(text: str, history: list[dict[str, str]]) -> str 
         core = " ".join(cleaned_lines[:4])[:420]
         return f"**In Simple Terms:**\nSimply put: {core}"
 
-    if re.search(r"\b(?:make\s+(?:that|this|it)\s+shorter|shorten\s+(?:that|this|it)|tl;?dr)\b", low):
+    if re.search(
+        r"\b(?:make\s+(?:that|this|it)\s+(?:shorter|more\s+concise|concise)|shorten\s+(?:that|this|it)|(?:give\s+(?:me\s+)?a\s+)?tl;?dr)\b",
+        low,
+    ):
         short_pts = items[:2] if items else cleaned_lines[:2]
         return "**TL;DR:** " + " ".join(short_pts)[:220]
 
-    if re.search(r"\b(?:turn\s+(?:that|this|it)\s+into\s+a?\s*checklist|make\s+a?\s*checklist)\b", low):
+    if re.search(
+        r"\b(?:(?:turn|convert)\s+(?:that|this|it)\s+into\s+(?:a\s+)?checklist|(?:give|show|make|create)\s+(?:me\s+)?(?:a\s+)?checklist(?:\s+(?:of|for)\s+(?:that|this|it))?|as\s+a\s+checklist)\b",
+        low,
+    ):
         chosen = items[:6] or cleaned_lines[:5]
         return "**Action Checklist:**\n" + "\n".join(f"- [ ] {it}" for it in chosen)
 
-    if re.search(r"\b(?:summarize\s+(?:that|this|it)\s+in\s+bullet|bullet\s+points?\s+for\s+(?:that|this|it))\b", low):
+    if re.search(
+        r"\b(?:summarize\s+(?:that|this|it)\s+in\s+bullet(?:s|\s+points?)?|bullet\s+points?\s+for\s+(?:that|this|it)|(?:give|show)\s+(?:me\s+)?bullet\s+points?|as\s+bullet\s+points?)\b",
+        low,
+    ):
         chosen = items[:5] or cleaned_lines[:5]
         return "**Key Bullet Points:**\n" + "\n".join(f"- {it}" for it in chosen)
 
@@ -231,6 +240,39 @@ def offline_universal_response(
     code_rep = analyze_inline_code_request(s)
     if code_rep:
         return code_rep
+
+    # Distributed Consensus (Raft / Paxos) & Transactions (2PC vs Saga)
+    if re.search(r"\b(?:raft|paxos)\b", low) or (
+        (re.search(r"\b(?:2pc|two[- ]?phase\s+commit)\b", low) and re.search(r"\bsaga\b", low))
+        or (re.search(r"\bdistributed\s+transaction", low) and re.search(r"\b(?:2pc|saga)\b", low))
+    ):
+        return (
+            "**Distributed Consensus & Transaction Patterns (Raft, Paxos, 2PC vs. Saga):**\n"
+            "- **Raft & Paxos Consensus**: Elect a single leader via randomized election timeouts and require a **majority quorum (`N/2 + 1`)** to replicate committed log entries.\n"
+            "- **Two-Phase Commit (2PC)**: Provides strong atomicity via Prepare + Commit phases, but blocks and holds locks if the coordinator crashes mid-protocol.\n"
+            "- **Saga Pattern**: Splits distributed workflows into local ACID transactions paired with idempotent **compensating actions** (choreography or orchestration) for high availability."
+        )
+
+    # Database Storage Engines (B-Tree vs LSM-Tree) & SQL Isolation Levels
+    if (re.search(r"\bb-?tree\b", low) and re.search(r"\blsm\b", low)) or (
+        re.search(r"\bisolation\s+levels?\b", low) and re.search(r"\b(?:sql|database|serializable|repeatable|lsm|b-?tree)\b", low)
+    ):
+        return (
+            "**Database Storage Engines (B-Tree vs. LSM-Tree) & SQL Isolation Levels:**\n"
+            "- **B-Tree / B+Tree**: Updates fixed-size disk pages in place with balanced **`O(log N)`** point/range reads; higher random write amplification.\n"
+            "- **LSM-Tree (Log-Structured Merge)**: Buffers writes sequentially in an in-memory **MemTable** + WAL and flushes sorted **SSTables** compacted asynchronously for high write throughput.\n"
+            "- **SQL Isolation Levels**: Progress from **Read Uncommitted** -> **Read Committed** (no dirty reads) -> **Repeatable Read** (MVCC snapshots) -> **Serializable** (strict conflict freedom)."
+        )
+
+    # SOLID Object-Oriented Design Principles
+    if re.search(r"\bsolid\b", low) and re.search(r"\b(?:principles?|design|software|oop|architecture)\b", low):
+        return (
+            "**SOLID Software Design Principles:**\n"
+            "- **S — Single Responsibility Principle**: Give each class or module one cohesive reason to change.\n"
+            "- **O — Open/Closed Principle**: Extend behavior via clean abstractions/plugins without rewriting stable core logic.\n"
+            "- **L — Liskov Substitution Principle**: Ensure subtypes honor base contracts, invariants, and expected return types.\n"
+            "- **I — Interface Segregation & D — Dependency Inversion**: Prefer small focused interfaces and depend on abstractions rather than concrete implementations."
+        )
 
     # Circuit Breaker, Bulkhead & Exponential Backoff Retry Patterns
     if re.search(r"\b(?:circuit\s+breaker|bulkhead)\b", low) or (

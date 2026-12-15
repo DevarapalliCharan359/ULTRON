@@ -53,15 +53,18 @@ def extract_document_text(path: Path, raw_bytes: bytes) -> str:
     return raw_bytes.decode("utf-8", errors="replace")
 
 
-def _tokenize(text: str) -> list[str]:
-    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text).replace("_", " ")
+def _tokenize(text: Any) -> list[str]:
+    raw = "" if text is None else str(text)
+    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", raw).replace("_", " ")
     return re.findall(r"[a-zA-Z0-9]{2,}", expanded.lower())
 
 
-def _chunk_text(text: str, chunk_size: int = 1100, overlap: int = 160) -> list[str]:
-    clean = text.strip()
+def _chunk_text(text: Any, chunk_size: int = 1100, overlap: int = 160) -> list[str]:
+    clean = ("" if text is None else str(text)).strip()
     if not clean:
         return []
+    chunk_size = max(120, int(1100 if chunk_size is None else chunk_size))
+    overlap = max(0, min(chunk_size // 2, int(0 if overlap is None else overlap)))
     if len(clean) <= chunk_size:
         return [clean]
     chunks: list[str] = []
@@ -107,7 +110,7 @@ class RAGEngine:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        conn = sqlite3.connect(str(self.db_path), timeout=15.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         try:
             with conn:
@@ -263,7 +266,7 @@ class RAGEngine:
 
     def delete_collection(self, collection: str) -> int:
         """Delete all indexed chunks belonging to a collection and clear cache."""
-        coll = collection.strip()
+        coll = ("" if collection is None else str(collection)).strip()
         if not coll:
             return 0
         with self._connect() as conn:
@@ -287,17 +290,18 @@ class RAGEngine:
         self, query_text: str, top_k: int = 4, collection: str = ""
     ) -> list[dict[str, Any]]:
         """Retrieve top-K relevant chunks using dense cosine (if present) + TF-IDF cosine."""
-        top_k = max(1, min(100, int(top_k)))
+        top_k = max(1, min(100, int(4 if top_k is None else top_k)))
         q_tokens = _tokenize(query_text)
         if not q_tokens:
             return []
 
-        coll_key = collection.strip().lower()
+        coll_str = "" if collection is None else str(collection)
+        coll_key = coll_str.strip().lower()
         with self._connect() as conn:
-            if collection:
+            if coll_str.strip():
                 stat = conn.execute(
                     "SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS mx FROM rag_chunks WHERE lower(collection) = lower(?)",
-                    (collection.strip(),),
+                    (coll_str.strip(),),
                 ).fetchone()
             else:
                 stat = conn.execute("SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS mx FROM rag_chunks").fetchone()
@@ -306,10 +310,10 @@ class RAGEngine:
             if cached and cached[0] == sig:
                 rows, doc_tokens, df = cached[1], cached[2], cached[3]
             else:
-                if collection:
+                if coll_str.strip():
                     rows = conn.execute(
                         "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks WHERE lower(collection) = lower(?)",
-                        (collection.strip(),),
+                        (coll_str.strip(),),
                     ).fetchall()
                 else:
                     rows = conn.execute(

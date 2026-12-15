@@ -1351,6 +1351,32 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        jac_m = re.search(
+            r"\bjaccard\s+(?:similarity|index)\b.*?\s*[\[\{]([^\]\}]*)[\]\}].*?[\[\{]([^\]\}]*)[\]\}]",
+            cmd_text,
+            re.IGNORECASE,
+        )
+        if jac_m:
+            raw_a = [t.strip() for t in re.split(r"[\s,]+", jac_m.group(1).strip()) if t.strip()]
+            raw_b = [t.strip() for t in re.split(r"[\s,]+", jac_m.group(2).strip()) if t.strip()]
+            return {"action": "jaccard_sim", "a": raw_a, "b": raw_b}
+
+        ent_vec_m = re.search(
+            r"\b(?:shannon\s+)?entropy\b\s*(?:of\s+)?\[([^\]]*)\]",
+            cmd_low,
+        )
+        if ent_vec_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", ent_vec_m.group(1))]
+            return {"action": "shannon_entropy_dist", "vals": vals}
+
+        gini_m = re.search(
+            r"\bgini\s+impurity\b\s*(?:of\s+)?\[([^\]]*)\]",
+            cmd_low,
+        )
+        if gini_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", gini_m.group(1))]
+            return {"action": "gini_impurity", "vals": vals}
+
         pea_m = re.search(
             r"\bpearson\s+correlation\b.*?\s*\[([^\]]+)\].*?\[([^\]]+)\]",
             cmd_low,
@@ -3248,6 +3274,15 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "jaccard_sim":
+            return BrainResponse(reply=self._eval_jaccard_sim(list(intent.get("a") or []), list(intent.get("b") or [])))
+
+        if action == "shannon_entropy_dist":
+            return BrainResponse(reply=self._eval_shannon_entropy_dist(list(intent.get("vals") or [])))
+
+        if action == "gini_impurity":
+            return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
         if action == "pearson_corr":
             return BrainResponse(reply=self._eval_pearson_corr(list(intent.get("x") or []), list(intent.get("y") or [])))
@@ -5373,6 +5408,53 @@ class UltronBrain:
                 nxt.append(min(nxt[-1] + 1, dp[j] + 1, dp[j - 1] + cost))
             dp = nxt
         return f"**Levenshtein Edit Distance (`{a!r}` → `{b!r}`):** **`{dp[-1]}`**"
+
+    @staticmethod
+    def _eval_jaccard_sim(a: list[str], b: list[str]) -> str:
+        """Compute Jaccard set similarity |A ∩ B| / |A ∪ B|."""
+        sa = set(str(x) for x in a if str(x) != "")
+        sb = set(str(x) for x in b if str(x) != "")
+        if not sa and not sb:
+            return "**Jaccard Similarity:** **`1`** (two empty sets define unit similarity)"
+        inter = sorted(sa & sb)
+        union = sa | sb
+        sim = len(inter) / len(union)
+        fmt_s = str(int(round(sim))) if abs(sim - round(sim)) < 1e-6 else str(round(sim, 6))
+        return f"**Jaccard Similarity:** **`{fmt_s}`** (`{len(inter)}/{len(union)}`, intersection={inter})"
+
+    @staticmethod
+    def _normalize_distribution(vals: list[float], metric_name: str) -> tuple[list[float] | None, str]:
+        """Validate non-empty non-negative weights and normalize to a probability vector."""
+        if not vals:
+            return None, f"{metric_name} requires a non-empty list of non-negative probabilities or positive weights."
+        if any(v < 0 for v in vals):
+            return None, f"{metric_name} requires non-negative values."
+        total = sum(vals)
+        if total <= 0:
+            return None, f"{metric_name} requires positive total weight (> 0) for normalization."
+        return [v / total for v in vals], ""
+
+    @staticmethod
+    def _eval_shannon_entropy_dist(vals: list[float]) -> str:
+        """Compute multi-class Shannon entropy H(p) in bits (auto-normalizing non-negative weights)."""
+        import math
+
+        probs, err = UltronBrain._normalize_distribution(vals, "Shannon entropy")
+        if probs is None:
+            return err
+        h = -sum(p * math.log2(p) for p in probs if p > 0)
+        fmt_h = str(int(round(h))) if abs(h - round(h)) < 1e-6 else str(round(h, 6))
+        return f"**Shannon Entropy:** **`{fmt_h}`** bits (normalized from {len(probs)} classes)"
+
+    @staticmethod
+    def _eval_gini_impurity(vals: list[float]) -> str:
+        """Compute CART Gini impurity G = 1 - sum(p_i^2) with automatic weight normalization."""
+        probs, err = UltronBrain._normalize_distribution(vals, "Gini impurity")
+        if probs is None:
+            return err
+        g = 1.0 - sum(p ** 2 for p in probs)
+        fmt_g = str(int(round(g))) if abs(g - round(g)) < 1e-6 else str(round(g, 6))
+        return f"**Gini Impurity:** **`{fmt_g}`** (normalized across {len(probs)} classes)"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

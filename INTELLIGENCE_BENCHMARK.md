@@ -102,3 +102,7 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 ### V31 Expansion (Iterations 521–540 — 640 Cases)
 - **Pre-Fix V31 Baseline (`task-3325`)**: `606 / 640 (94.7%)` (`303/308` Dev `98.4%`, `303/332` Val `91.3%`, `1,091,026.9 ms`, RSS `607.7 MB`, `94/96` Datasets).
 - **Post-Fix V31 Verified (`task-3380`)**: **640 / 640 (100.0%)** (`308/308` Dev `100.0%`, `332/332` Val `100.0%`, `346,399.6 ms`, RSS `607.8 MB`, `96/96` Datasets).
+
+### V32 Expansion (Iterations 541–560 — 660 Cases / 100-Dataset Milestone)
+- **Pre-Fix V32 Baseline (`task-3449`)**: `622 / 660 (94.2%)` (`310/318` Dev `97.5%`, `312/342` Val `91.2%`, `461,343.6 ms`, RSS `601.9 MB`, `98/100` Datasets).
+- **Post-Fix V32 Verified (`task-3521`)**: **660 / 660 (100.0%)** (`318/318` Dev `100.0%`, `342/342` Val `100.0%`, `360,971.1 ms`, **RSS `486.8 MB`**, **`100/100` Datasets**).

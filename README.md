@@ -1,8 +1,8 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **540 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-102` resolved, **640 / 640 (100.0%)** across the 20-category intelligence suite, **96 / 96** on the curated GSM8K/HumanEval dataset harness, and **57 / 57 OK** in `unittest`).
+**Mission Progress:** **560 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-103` resolved, **660 / 660 (100.0%)** across the 20-category intelligence suite, **100 / 100** on the curated GSM8K/HumanEval dataset harness, and **58 / 58 OK** in `unittest`).
 
-This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–540**.
+This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–560**.
 
 ---
 
@@ -39,7 +39,7 @@ ULTRON began as a modular Windows 11 desktop assistant written in Python (`~6,50
 | **Speech & Hardware Audio** | **Edge-TTS** (`edge-tts`), **Windows `System.Speech` SSML**, **Whisper ASR** (`faster-whisper` / HF `openai/whisper-tiny.en`), **WinMM (`winmm.dll`)** & **CoreAudio COM (`ctypes`)**. |
 | **Windows 11, Edge & Web** | **PowerShell CIM/WMI & Win32 APIs** (`ctypes`), **Microsoft Edge** (Default Profile launch, Chromium SQLite History, CDP WebSocket/HTTP & Playwright DOM fallback), **requests**, **BeautifulSoup4**, **psutil**. |
 | **Data & Developer Tooling** | **pandas**, **numpy**, **matplotlib**, **openpyxl**, **pypdf**, **Python `ast` static security/bug auditor**, unified diff patching with undo rollback. |
-| **Testing & Benchmarks** | **`unittest`** (57 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 640 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 96 items). |
+| **Testing & Benchmarks** | **`unittest`** (58 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 660 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 100 items). |
 
 ---
 
@@ -139,6 +139,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Iterations 481–500 (V29 / 500-Iteration Milestone — 600 Cases; IPC/TaskRunner Guards & K8s/CI-CD/CAGR/Stars-and-Bars/NPV)**: Baseline **566 / 600 (94.3%)** (`449.9s`, `86/88` Datasets). Validated IPC ports in `main.try_activate_existing_instance()`, hardened `TaskRunner._execute_tool()` against `None` volume/brightness percents & blank `open_app`/`mcp_call` inputs (`task_runner.py`), added Docker/VMs/Kubernetes Pods & CI/CD Blue-Green/Canary/Rolling guides (`universal_assistant.py`), and added Compound CAGR, Stars-and-Bars combinatorics, and discounted NPV calculators (`brain.py`). Verified **600 / 600 (100.0%)** (`344.5s`) + **88 / 88 Datasets** + **55 / 55 OK (`61.8s`)**.
 - **Iterations 501–520 (V30 — 620 Cases; Stream/SQLite Hardening & Zero-Trust/Kafka/Shortest-Path/Vector/SMA/EMA)**: Baseline **584 / 620 (94.2%)** (`387.3s`, `90/92` Datasets). Guarded non-dict JSON heartbeats inside `LLMRouter.generate_stream()` (`llm_providers.py`), configured `timeout=15.0` inside `ButlerMemory._connect()` (`memory.py`), added Zero-Trust & OWASP API security, Kafka vs RabbitMQ, and BFS/Dijkstra/Bellman-Ford guides (`universal_assistant.py`), and added Cosine Similarity/L2 Distance, SMA, and EMA calculators (`brain.py`). Verified **620 / 620 (100.0%)** (`344.1s`) + **92 / 92 Datasets** + **56 / 56 OK (`61.6s`)**.
 - **Iterations 521–540 (V31 — 640 Cases; Edge/URL/Hamming Hardening & Circuit Breaker/Cache Eviction/Pearson/Edit Distance)**: Baseline **606 / 640 (94.7%)** (`1,091.0s`, `94/96` Datasets). Normalized URL/download/fetch matching via `cmd_text`, guarded blank `open_in_edge` targets, prefixed bare `fetch_url` hosts with `https://`, and accepted/unquoted quoted strings in `ham_m`/`hamming_dist` (`brain.py`); added Circuit Breaker / Bulkhead / Retry with Jitter and Cache Eviction Policies (`LRU`/`LFU`/`FIFO`) guides (`universal_assistant.py`), plus Pearson Sample Correlation `r` and `O(min(m,n))` Levenshtein Edit Distance calculators (`brain.py`). Verified **640 / 640 (100.0%)** (`346.4s`) + **96 / 96 Datasets** + **57 / 57 OK (`75.6s`)**.
+- **Iterations 541–560 (V32 — 660 Cases / 100-Dataset Milestone; RAG/Voice/Web Hardening & Raft/B-Tree/SOLID/Jaccard/Entropy/Gini)**: Baseline **622 / 660 (94.2%)** (`461.3s`, `98/100` Datasets). Clamped `_chunk_text()`, added `timeout=15.0` to `RAGEngine._connect()`, and guarded `None` inputs (`rag.py`); guarded `None` & greeting punctuation (`"Hey, Ultron, ..."`) in `voice.py`; clamped HTTP timeout/hops/max_chars and added `LookupError` UTF-8 fallback (`web_agent.py`); added Raft/Paxos/2PC vs Saga, B-Tree vs LSM-Tree & SQL Isolation Levels, and SOLID Principles guides plus `"give me a checklist"` / `"make it concise"` follow-ups (`universal_assistant.py`); added Jaccard Similarity, Shannon Entropy, and Gini Impurity calculators (`brain.py`). Verified **660 / 660 (100.0%)** (`361.0s`, **RSS `486.8 MB`**) + **100 / 100 Datasets** + **58 / 58 OK (`63.9s`)**.
 
 ---
 
@@ -178,6 +179,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 | **Iterations 481–500 (V29 — 500 Milestone)** | **600 / 600 (100.0%)** | 290/290 Dev, 310/310 Val | **88 / 88** | **55 / 55 OK (`61.8s`)** | **344.5s** |
 | **Iterations 501–520 (V30)** | **620 / 620 (100.0%)** | 299/299 Dev, 321/321 Val | **92 / 92** | **56 / 56 OK (`61.6s`)** | **344.1s** |
 | **Iterations 521–540 (V31)** | **640 / 640 (100.0%)** | 308/308 Dev, 332/332 Val | **96 / 96** | **57 / 57 OK (`75.6s`)** | **346.4s** |
+| **Iterations 541–560 (V32)** | **660 / 660 (100.0%)** | 318/318 Dev, 342/342 Val | **100 / 100** | **58 / 58 OK (`63.9s`)** | **361.0s** |
 
 *(Detailed logs are maintained in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`ITERATION_LOG.md`](ITERATION_LOG.md), [`BUG_TRACKER.md`](BUG_TRACKER.md), [`IMPROVEMENTS.md`](IMPROVEMENTS.md), [`INTELLIGENCE_BENCHMARK.md`](INTELLIGENCE_BENCHMARK.md), [`DATASETS.md`](DATASETS.md), and [`TEST_RESULTS.md`](TEST_RESULTS.md).)*
 

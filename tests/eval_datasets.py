@@ -63,6 +63,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-48", "question": "moving average window 3 of 10, 14, 18, 22", "answer": "#### 18"},
     {"id": "GSM-49", "question": "edit distance 'aaaaaaaa' and 'bbbbbaaa'", "answer": "#### 5"},
     {"id": "GSM-50", "question": "pearson correlation [1, 2, 3] and [2, 4, 6]", "answer": "#### 1"},
+    {"id": "GSM-51", "question": "jaccard similarity [1, 2, 3] and [2, 3, 4]", "answer": "#### 0.5"},
+    {"id": "GSM-52", "question": "gini impurity [0.5, 0.5]", "answer": "#### 0.5"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -335,6 +337,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def is_power_of_two(n: int) -> bool:\n    return n > 0 and (n & (n - 1)) == 0\n",
         "expect_clean": True,
         "tests": ["assert is_power_of_two(16) is True", "assert is_power_of_two(0) is False", "assert is_power_of_two(12) is False"],
+    },
+    {
+        "id": "HE-47",
+        "code": "def jaccard_similarity(a: list[int], b: list[int]) -> float:\n    sa, sb = set(a), set(b)\n    if not sa and not sb:\n        return 1.0\n    return len(sa & sb) / len(sa | sb)\n",
+        "expect_clean": True,
+        "tests": ["assert jaccard_similarity([1, 2, 3], [2, 3, 4]) == 0.5", "assert jaccard_similarity([], []) == 1.0"],
+    },
+    {
+        "id": "HE-48",
+        "code": "def gini_impurity(counts: list[float]) -> float:\n    total = sum(counts)\n    if total <= 0:\n        return 0.0\n    return 1.0 - sum((c / total) ** 2 for c in counts)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(gini_impurity([5, 5]) - 0.5) < 1e-9", "assert abs(gini_impurity([0.2, 0.8]) - 0.32) < 1e-9"],
     },
 ]
 

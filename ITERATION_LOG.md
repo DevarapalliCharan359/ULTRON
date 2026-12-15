@@ -662,6 +662,22 @@
 - **Verification (`task-3380`)**: `compileall` clean; `eval_datasets.py`: **96 / 96** (`50/50` GSM8K, `46/46` HumanEval); `eval_intelligence.py`: **640 / 640 (100.0%)** Dev `308/308` + Val `332/332` (`346,399.6 ms`, RSS `607.8 MB`); `unittest`: **57 / 57 OK (`75.583s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (541+)
-- **Iterations 541–560 (V32 — 660 Cases; RAG/Web Agent Timeout Hardening & Consensus/Indexing/Bayes-Update/Jaccard)**: Audit `ultron/core/rag.py` and `ultron/skills/web_agent.py` boundary handling, add Universal Assistant Distributed Consensus (Raft/Paxos/2PC vs Saga) and Database B-Tree/LSM-Tree Indexing & Isolation Levels guides, plus Bayes Discrete Posterior & Jaccard Set Similarity / Spearman-like rank or Matrix Determinant/Trace tools; expand `eval_datasets.py` (`96 -> 100`) and `eval_intelligence.py` (`640 -> 660`).
+## Iterations 541–542 — RAG/Voice/Web Audit & V32 Pre-Fix Baseline
+- **Objective**: Audit `rag.py`, `voice.py`, and `web_agent.py` boundary/None/encoding handling, expand Universal Assistant distributed systems/DB/SOLID & ML metric intelligence (`96 -> 100` Datasets, `640 -> 660` Benchmark), and capture Pre-Fix V32 Baseline.
+- **Pre-Fix Baseline (`task-3449`)**: `98 / 100` Datasets (`50/52` GSM8K, `48/48` HumanEval); `622 / 660 (94.2%)` Benchmark (`310/318` Dev, `312/342` Val, `461,343.6 ms`, RSS `601.9 MB`).
+
+## Iterations 543–560 — RAG/Voice/Web Hardening, Raft/B-Tree/SOLID Guides & Jaccard/Entropy/Gini Solvers (660 / 660 Verified)
+- **Objective**: Eliminate RAG chunk/None/SQLite-timeout, voice wake/None, and web charset `LookupError`/bounds defects while hitting the `100 / 100` Dataset Milestone and `660 / 660` Benchmark.
+- **Changes**:
+  - `ultron/core/rag.py`: Clamped `_chunk_text()` `chunk_size >= 120` & `overlap <= chunk_size // 2`, added `timeout=15.0` to `RAGEngine._connect()`, and guarded `None` inputs in `_tokenize()`, `query()`, and `delete_collection()`.
+  - `ultron/core/voice.py`: Guarded `None`/non-`str` inputs in `compose_spoken_response()` and `strip_wake_word()` and supported optional greeting punctuation (`"Hey, Ultron, ..."`) before the wake word.
+  - `ultron/skills/web_agent.py`: Clamped `timeout` (`1..60s`), `max_hops` (`0..10`), and `max_chars` (`200..50000`) and added `LookupError` UTF-8 fallback in `fetch_webpage()`.
+  - `ultron/core/universal_assistant.py`: Added Distributed Consensus (`Raft`/`Paxos`/`2PC` vs `Saga`), Storage Engines (`B-Tree` vs `LSM-Tree` & SQL Isolation Levels), and `SOLID` Design Principles guides, plus expanded `resolve_followup_transform()` for `"give me a checklist"`, `"as a checklist"`, `"give me bullet points"`, and `"make it concise"`.
+  - `ultron/core/brain.py`: Added `_eval_jaccard_sim()`, shared `_normalize_distribution()`, `_eval_shannon_entropy_dist()`, and `_eval_gini_impurity()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Reached **100 / 100 Datasets** (`52` GSM8K + `48` HumanEval), **660 / 660 Benchmark**, added `test_mission_iterations_541_to_560_rag_voice_web_consensus_db_solid_jaccard_entropy_v32`, and verified **660 / 660 OK** (`task-3521`).
+- **Verification (`task-3521`)**: `compileall` clean; `eval_datasets.py`: **100 / 100** (`52/52` GSM8K, `48/48` HumanEval); `eval_intelligence.py`: **660 / 660 (100.0%)** Dev `318/318` + Val `342/342` (`360,971.1 ms`, RSS `486.8 MB`); `unittest`: **58 / 58 OK (`63.883s`)**.
+- **Outcome**: **COMPLETE (100 / 100 Dataset Milestone Reached)**.
+
+## Next Planned Iterations (561+)
+- **Iterations 561–580 (V33 — 680 Cases; Edge/Safety/Butler Audit & Event Sourcing/CQRS/Load Balancing/Spearman/Tf-Idf)**: Audit `ultron/skills/edge_browser.py`, `ultron/core/safety.py`, and `ultron/core/butler.py` edge cases; expand Universal Assistant Event Sourcing & CQRS, L4/L7 Load Balancing & Consistent Hashing, and Spearman Rank Correlation / Determinant / Cross-Entropy or Vector Projection calculators; expand `eval_datasets.py` (`100 -> 104`) and `eval_intelligence.py` (`660 -> 680`).
 

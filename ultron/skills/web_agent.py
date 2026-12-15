@@ -393,15 +393,17 @@ def _safe_http_get(
     url: str, cfg: WebConfig, timeout: int, *, stream: bool = True, max_hops: int = 4
 ) -> tuple[requests.Response | None, str, str]:
     """Perform SSRF-safe HTTP GET by validating every redirect Location hop prior to connecting."""
+    req_timeout = max(1, min(60, int(12 if timeout is None else timeout)))
+    hop_limit = max(0, min(10, int(4 if max_hops is None else max_hops)))
     cur_url = url
-    for _ in range(max_hops + 1):
+    for _ in range(hop_limit + 1):
         ok, safe_url, err = validate_url(cur_url, cfg)
         if not ok:
             return None, "", err
         resp = requests.get(
             safe_url,
             headers=DEFAULT_HEADERS,
-            timeout=timeout,
+            timeout=req_timeout,
             verify=True,
             stream=stream,
             allow_redirects=False,
@@ -417,6 +419,7 @@ def _safe_http_get(
 
 def fetch_webpage(url: str, cfg: WebConfig, max_chars: int = 4500) -> dict[str, Any]:
     """Fetch a webpage securely over HTTPS, falling back to Edge headless DOM for JS/protected pages."""
+    max_chars = max(200, min(50000, int(4500 if max_chars is None else max_chars)))
     ok, safe_url, err = validate_url(url, cfg)
     if not ok:
         return {"ok": False, "message": err}
@@ -438,7 +441,11 @@ def fetch_webpage(url: str, cfg: WebConfig, max_chars: int = 4500) -> dict[str, 
                     if total > cfg.max_response_bytes:
                         break
                     chunks.append(chunk)
-                raw_html = b"".join(chunks).decode(resp.encoding or "utf-8", errors="replace")
+                raw_bytes = b"".join(chunks)
+                try:
+                    raw_html = raw_bytes.decode(resp.encoding or "utf-8", errors="replace")
+                except LookupError:
+                    raw_html = raw_bytes.decode("utf-8", errors="replace")
             else:
                 fetch_err = f"HTTP {resp.status_code}"
     except Exception as exc:

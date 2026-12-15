@@ -62,20 +62,22 @@ def _clean_for_speech(text: str, max_chars: int = 520) -> str:
 
 
 def compose_spoken_response(
-    reply_text: str,
-    speak_hint: str = "",
+    reply_text: Any,
+    speak_hint: Any = "",
     llm_router: Any = None,
     user_name: str = "Sir",
 ) -> str:
     """Generate concise, natural butler speech from a detailed Markdown reply."""
-    if speak_hint.strip():
-        return _clean_for_speech(speak_hint, max_chars=420)
-    cleaned = _clean_for_speech(reply_text, max_chars=480)
-    if len(reply_text) > 700 and llm_router is not None:
+    raw_hint = "" if speak_hint is None else str(speak_hint)
+    if raw_hint.strip():
+        return _clean_for_speech(raw_hint, max_chars=420)
+    raw_reply = "" if reply_text is None else str(reply_text)
+    cleaned = _clean_for_speech(raw_reply, max_chars=480)
+    if len(raw_reply) > 700 and llm_router is not None:
         try:
             res = llm_router.generate(
                 f"Convert this assistant reply into 1-2 short natural spoken sentences addressed to {user_name}. "
-                f"Do not include markdown, URLs, or code:\n\n{reply_text[:1800]}",
+                f"Do not include markdown, URLs, or code:\n\n{raw_reply[:1800]}",
                 system_prompt="You are ULTRON, a calm, concise AI butler.",
                 temperature=0.2,
                 max_tokens=120,
@@ -103,11 +105,15 @@ def build_ssml(text: str, rate: int = 1, voice_name: str = "") -> str:
     )
 
 
-def strip_wake_word(text: str, wake_word: str = "ultron") -> tuple[bool, str]:
+def strip_wake_word(text: Any, wake_word: str = "ultron") -> tuple[bool, str]:
     """Check if text starts with or contains wake word and return remaining command."""
-    ww = re.escape(wake_word.strip().lower() or "ultron")
-    pattern = rf"^(?:hey|ok|okay|hi|hello)?\s*{ww}[\s,.:!?-]*(.*)$"
-    m = re.match(pattern, text.strip(), re.IGNORECASE)
+    raw_text = "" if text is None else str(text).strip()
+    if not raw_text:
+        return False, ""
+    raw_ww = "" if wake_word is None else str(wake_word).strip().lower()
+    ww = re.escape(raw_ww or "ultron")
+    pattern = rf"^(?:(?:hey|ok|okay|hi|hello)[\s,.:!?-]+)?{ww}[\s,.:!?-]*(.*)$"
+    m = re.match(pattern, raw_text, re.IGNORECASE)
     if not m:
         return False, ""
     return True, m.group(1).strip()

@@ -5646,6 +5646,183 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ED-40", "error_detection", "val", "Return clean error on missing dataset source file conversion", ed_dataset_missing_file_val),
     ])
 
+    # --- V32 Expansion (+20 harder cases for Iterations 541-560; Total: 660) ---
+    def ed_rag_chunk_bounds_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.rag import _chunk_text
+
+        chunks = _chunk_text("abcdef " * 40, chunk_size=0, overlap=-5)
+        return (1 <= len(chunks) <= 5) and ("abcdef" in chunks[0]), f"chunks={len(chunks)}"
+
+    def nlu_wake_and_voice_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.voice import compose_spoken_response, strip_wake_word
+
+        hit, rem = strip_wake_word("Hey, Ultron, set volume to 50%")
+        miss_none = strip_wake_word(None)  # type: ignore[arg-type]
+        sp_none = compose_spoken_response(None)  # type: ignore[arg-type]
+        return hit and rem == "set volume to 50%" and miss_none == (False, "") and sp_none == "", f"{hit}|{rem}|{sp_none!r}"
+
+    def er_web_bad_charset_fallback_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import web_agent
+        from ultron.config import WebConfig
+
+        cfg = WebConfig(use_edge_profile=False)
+
+        class _FakeResp:
+            ok = True
+            status_code = 200
+            url = "https://example.com/guide"
+            encoding = "bogus-unknown-charset-999"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return None
+
+            def iter_content(self, chunk_size=16384):
+                return [b"<html><title>Guide</title><body><p>Resilient UTF8 fallback content is healthy and readable for users.</p></body></html>"]
+
+            def close(self):
+                return None
+
+        fake_resp = _FakeResp()
+        with patch("ultron.skills.web_agent._safe_http_get", return_value=(fake_resp, "https://example.com/guide", "")):
+            res = web_agent.fetch_webpage("https://example.com/guide", cfg, max_chars=0)
+        return res.get("ok") and ("resilient utf8 fallback" in res.get("text", "").lower()), str(res)[:100]
+
+    def gk_raft_2pc_saga_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Raft consensus, 2PC, and Saga distributed transactions")
+        low = r.reply.lower()
+        return ("raft" in low) and ("2pc" in low or "two-phase" in low) and ("saga" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_btree_lsm_isolation_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare B-Tree vs LSM-Tree storage engines and SQL isolation levels")
+        low = r.reply.lower()
+        return ("b-tree" in low or "btree" in low) and ("lsm" in low) and ("serializable" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_solid_principles_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain SOLID software design principles")
+        low = r.reply.lower()
+        return ("single responsibility" in low) and ("open/closed" in low or "open-closed" in low) and ("dependency inversion" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_jaccard_similarity_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("jaccard similarity [10, 20, 30, 40] and [30, 40, 50, 60]")
+        return ("0.333" in r.reply or "1/3" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_entropy_and_gini_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("shannon entropy [0.5, 0.5]")
+            r2 = b.process("gini impurity [5, 5]")
+        return ("1" in r1.reply) and ("0.5" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_jaccard_empty_and_gini_neg_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("jaccard similarity [] and []")
+            r2 = b.process("gini impurity [-1, 2]")
+        return ("1" in r1.reply) and ("non-negative" in r2.reply.lower() or "negative" in r2.reply.lower()), f"{r1.reply} | {r2.reply}"
+
+    def ms_jaccard_gini_entropy_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("jaccard similarity [1, 2] and [2, 3] and then gini impurity [0.5, 0.5] and then shannon entropy [1]")
+        return ("0.333" in r.reply) and ("0.5" in r.reply) and ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v32_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 52 and rep["humaneval_total"] >= 48, str(rep)
+
+    def cr_followup_consensus_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Raft consensus, 2PC, and Saga distributed transactions")
+            r = b.process("make that shorter")
+        low = r.reply.lower()
+        return ("raft" in low or "saga" in low) and len(r.reply) < 420 and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_storage_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare B-Tree vs LSM-Tree storage engines and SQL isolation levels")
+            r = b.process("give me a checklist")
+        low = r.reply.lower()
+        return ("- [ ]" in r.reply) and ("lsm" in low or "b-tree" in low or "serializable" in low) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_shannon_entropy_3class_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("shannon entropy [0.5, 0.25, 0.25]")
+        return ("1.5" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_gini_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute gini impurity [0.2, 0.8]")
+        return ("0.32" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_entropy_empty_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("shannon entropy [0, 0]")
+            r2 = b.process("gini impurity [0, 0]")
+        ok = ("positive" in r1.reply.lower() or "non-empty" in r1.reply.lower()) and (
+            "positive" in r2.reply.lower() or "non-empty" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def wa_rag_topk_zero_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.butler.rag.add_text_document("notes", "Ultron SQLite index keeps project context fast", collection="proj")
+        hits = b.butler.rag.query("SQLite", top_k=0, collection="proj")
+        return len(hits) == 1 and "SQLite" in hits[0]["content"], str(hits)
+
+    def db_traceback_keyerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "api.py", line 14, in handle\n    val = d["missing"]\nKeyError: \'missing\'')
+        low = r.reply.lower()
+        return ("keyerror" in low) and ("api.py" in low) and ("14" in r.reply), r.reply[:110]
+
+    def pr_jaccard_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def jaccard_similarity(a: list[int], b: list[int]) -> float:\n    sa, sb = set(a), set(b)\n    return 1.0 if not sa and not sb else len(sa & sb) / len(sa | sb)\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def rw_web_redirect_and_bounds_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from types import SimpleNamespace
+        from ultron.skills import web_agent
+        from ultron.config import WebConfig
+
+        cfg = WebConfig(use_edge_profile=False)
+        hop_resp = SimpleNamespace(
+            status_code=302,
+            headers={"Location": "http://127.0.0.1:8080/admin"},
+            close=lambda: None,
+        )
+        with patch("ultron.skills.web_agent.requests.get", return_value=hop_resp):
+            resp, url, err = web_agent._safe_http_get("https://example.com/start", cfg, timeout=0, max_hops=-2)
+        return (resp is None) and bool(err), f"{url}|{err}"
+
+    cases.extend([
+        EvalCase("ED-41", "error_detection", "dev", "Clamp zero/negative chunk_size and overlap bounds safely in RAG _chunk_text", ed_rag_chunk_bounds_dev),
+        EvalCase("NLU-33", "natural_language_understanding", "val", "Parse punctuation after greeting in strip_wake_word and guard None in voice helpers", nlu_wake_and_voice_guards_val),
+        EvalCase("ER-37", "error_recovery", "val", "Recover cleanly from unknown HTTP charset LookupError and max_chars<=0 in fetch_webpage", er_web_bad_charset_fallback_val),
+        EvalCase("GK-31", "general_knowledge", "val", "Explain Raft consensus, 2PC, and Saga distributed transactions offline", gk_raft_2pc_saga_val),
+        EvalCase("DM-32", "decision_making", "val", "Compare B-Tree vs LSM-Tree storage engines and SQL isolation levels offline", dm_btree_lsm_isolation_val),
+        EvalCase("PR-48", "programming", "dev", "Explain SOLID software design principles cleanly offline", pr_solid_principles_dev),
+        EvalCase("DA-33", "data_analysis", "dev", "Compute Jaccard similarity index between two sets/lists offline", da_jaccard_similarity_dev),
+        EvalCase("PS-34", "problem_solving", "dev", "Compute Shannon entropy (bits) and Gini impurity from probabilities/counts", ps_entropy_and_gini_dev),
+        EvalCase("LR-35", "logical_reasoning", "val", "Return Jaccard=1.0 for empty sets and reject negative Gini impurity weights", lr_jaccard_empty_and_gini_neg_val),
+        EvalCase("MS-27", "multi_step_instruction", "dev", "Chain Jaccard similarity, Gini impurity, and Shannon entropy steps", ms_jaccard_gini_entropy_dev),
+        EvalCase("RR-33", "research_retrieval", "val", "100-item GSM8K + HumanEval dataset suite milestone passes 100%", rr_ds_v32_val),
+        EvalCase("CR-34", "context_retention", "val", "Follow-up shorten transform preserves Raft/Saga distributed transaction essence", cr_followup_consensus_shorten_val),
+        EvalCase("CI-32", "conversational_intelligence", "val", "Follow-up checklist conversion preserves B-Tree/LSM storage architecture items", ci_followup_storage_checklist_val),
+        EvalCase("MR-38", "mathematical_reasoning", "dev", "Compute exact 1.5 bits Shannon entropy on [0.5, 0.25, 0.25]", mr_shannon_entropy_3class_dev),
+        EvalCase("CTH-31", "creative_thinking", "val", "Compute Gini impurity 0.32 under polite natural-language phrasing", cth_gini_polite_val),
+        EvalCase("CT-33", "critical_thinking", "dev", "Reject zero-sum probability/count distributions in entropy and Gini solvers", ct_entropy_empty_guard_dev),
+        EvalCase("WA-34", "windows_automation", "dev", "Clamp top_k<=0 safely in RAGEngine.query without empty results", wa_rag_topk_zero_dev),
+        EvalCase("DB-35", "debugging", "val", "Pinpoint innermost KeyError frame file and line in multi-line Python traceback", db_traceback_keyerror_val),
+        EvalCase("PR-49", "programming", "dev", "Clean Python jaccard_similarity helper passes AST auditor with 0 findings", pr_jaccard_audit_dev),
+        EvalCase("RW-31", "real_world_task_execution", "dev", "Clamp negative max_hops/zero timeout and block loopback redirect hops in _safe_http_get", rw_web_redirect_and_bounds_dev),
+    ])
+
     return cases
 
 
@@ -5708,7 +5885,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 640)
+        self.assertGreaterEqual(rep["total_cases"], 660)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 
