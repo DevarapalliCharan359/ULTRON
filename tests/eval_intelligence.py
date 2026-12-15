@@ -4428,6 +4428,214 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("ED-26", "error_detection", "val", "Static AST auditor flags mutable defaults and literal zero division", ed_ast_v23_val),
     ])
 
+    # --- V24 UNIVERSAL AI ASSISTANT & EDGE/BUTLER FOUNDATION (Iterations 381-400: +20 Cases = 500 Total) ---
+    def ed_edge_cdp_git_err_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from types import SimpleNamespace
+        from ultron.skills import edge_browser
+
+        bad_resp = SimpleNamespace(ok=True, status_code=200, json=lambda: {"unexpected": "dict"})
+        with patch("requests.get", return_value=bad_resp):
+            cdp_res = edge_browser.list_edge_tabs_cdp()
+        repo = tp / "bad_git_repo"
+        repo.mkdir()
+        (repo / ".git").mkdir()
+        b.butler.memory.register_project("badgit", str(repo), stack="Python")
+        with patch("ultron.core.butler.save_config"):
+            b.butler.set_active_project("badgit")
+        fake_proc = SimpleNamespace(returncode=128, stdout="", stderr="fatal: dubious ownership")
+        with patch("subprocess.run", return_value=fake_proc):
+            st = b.butler.project_status("badgit")
+        return (not cdp_res["ok"]) and ("dubious ownership" in st.get("git_status", "").lower()), f"{cdp_res} | {st.get('git_status')}"
+
+    def ci_universal_greeting_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("How are you today?")
+        low = r.reply.lower()
+        return ("[WEB_SURF" not in r.reply) and ("well" in low or "ready" in low or "online" in low) and ("help" in low or "assist" in low), r.reply
+
+    def gk_universal_llm_route_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm,
+            "generate_messages",
+            return_value=LLMResult(ok=True, text="Black holes are spacetime regions with extreme gravity.", provider="claude", model="m"),
+        ):
+            r = b.process("Explain how black holes work.")
+        return ("spacetime" in r.reply.lower()) and ("gravity" in r.reply.lower()), r.reply
+
+    def pr_reverse_linked_list_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Write a Python program to reverse a linked list.")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("class node" in low or "listnode" in low) and ("def reverse" in low) and ("next" in low)
+        return ok, r.reply[:120]
+
+    def lr_syllogism_converse_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("If all A are B, are all B necessarily A?")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("no" in low) and ("converse" in low or "subset" in low or "not necessarily" in low)
+        return ok, r.reply[:120]
+
+    def cth_creative_llm_or_draft_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm,
+            "generate_messages",
+            return_value=LLMResult(ok=True, text="In 2190, orbital relay 7 hummed softly above Mars...", provider="gemini", model="m"),
+        ):
+            r = b.process("Write a short science-fiction story about an orbital AI.")
+        return ("orbital" in r.reply.lower()) and ("2190" in r.reply or "mars" in r.reply.lower()), r.reply
+
+    def er_windows_slow_troubleshoot_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("My Windows laptop is running slowly.")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("cpu" in low) and ("ram" in low) and ("startup" in low or "disk" in low)
+        return ok, r.reply[:120]
+
+    def rw_weekly_study_schedule_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Create a weekly study schedule for Python and Algorithms.")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("monday" in low) and ("friday" in low) and ("python" in low)
+        return ok, r.reply[:120]
+
+    def cr_followup_simpler_terms_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("explain TCP 3-way handshake")
+        r = b.process("Explain that in simpler terms.")
+        low = r.reply.lower()
+        ok = ("syn" in low or "handshake" in low) and ("simple" in low or "plain" in low or "short" in low or "means" in low)
+        return ok, r.reply[:120]
+
+    def ms_analyze_bugs_optimize_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Analyze this code, identify bugs, and optimize it:\ndef f(x=[]):\n    x.append(1)\n    return x")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("mutable" in low) and ("none" in low or "optimi" in low or "x=none" in low)
+        return ok, r.reply[:120]
+
+    def ct_ambiguous_clarify_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("help me fix it")
+            r2 = b.process("optimize the script")
+        ok = (
+            "[WEB_SURF" not in r1.reply
+            and "?" in r1.reply
+            and "[WEB_SURF" not in r2.reply
+            and "?" in r2.reply
+        )
+        return ok, f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def nlu_informal_typo_prompts_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("can u pls create a weekly study schedule for math")
+            r2 = b.process("pls solve quadratic x^2 - 5x + 6 = 0")
+        return ("monday" in r1.reply.lower()) and ("3" in r2.reply and "2" in r2.reply), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def cr_compaction_and_new_chat_memory_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        b.process("teach subconscious my favorite language is Python")
+        for i in range(12):
+            b.butler.memory.log_message("user", f"early topic {i}: discussing neural architectures", session_id=b.session_id)
+            b.butler.memory.log_message("assistant", f"noted architecture detail {i}", session_id=b.session_id)
+        captured: dict[str, Any] = {}
+
+        def _cap(msgs, system_prompt="", **kw):
+            captured["sys"] = system_prompt
+            captured["n"] = len(msgs)
+            return LLMResult(ok=True, text="Compacted summary ok.", provider="claude", model="m")
+
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm, "generate_messages", side_effect=_cap
+        ):
+            b.butler.chat_with_context("Continue from earlier", session_id=b.session_id)
+        b.new_session("Fresh Session")
+        rec = b.process("what is my favorite language")
+        ok = (
+            ("earlier conversation summary" in captured.get("sys", "").lower() or "compacted" in captured.get("sys", "").lower())
+            and ("python" in rec.reply.lower())
+        )
+        return ok, f"n={captured.get('n')} sys_has={ 'summary' in captured.get('sys','').lower() } rec={rec.reply[:45]}"
+
+    def dm_universal_style_adaptive_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.universal_assistant import detect_response_style
+
+        s1 = detect_response_style("Compare REST and GraphQL in a table")
+        s2 = detect_response_style("Give me a short direct answer")
+        s3 = detect_response_style("Step by step tutorial on Docker")
+        s4 = detect_response_style("Write a Python function for quicksort")
+        return (s1 == "comparison") and (s2 == "concise") and (s3 == "tutorial") and (s4 == "code"), f"{s1}/{s2}/{s3}/{s4}"
+
+    def mr_std_error_mean_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("standard error of mean std 70 sample size 25")
+        return "14" in r.reply, r.reply
+
+    def da_variance_explained_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("percent variance explained correlation r 0.6")
+        return "36" in r.reply, r.reply
+
+    def ps_multiturn_pronoun_llm_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        b.history.append({"role": "user", "content": "Explain Python asyncio event loop"})
+        b.history.append({"role": "assistant", "content": "asyncio runs cooperative coroutines on a single-threaded event loop."})
+        seen_msgs: list[dict[str, str]] = []
+
+        def _cap(msgs, **kw):
+            seen_msgs.extend(msgs)
+            return LLMResult(ok=True, text="Compared with threads, asyncio avoids GIL contention on I/O.", provider="gemini", model="m")
+
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm, "generate_messages", side_effect=_cap
+        ):
+            r = b.process("How does that compare to threads?")
+        combined = " ".join(m.get("content", "") for m in seen_msgs).lower()
+        return ("asyncio" in combined) and ("threads" in r.reply.lower()), r.reply[:90]
+
+    def db_universal_code_fix_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze and fix this code:\ndef mean(nums):\n    return sum(nums) / 0")
+        low = r.reply.lower()
+        return ("zero" in low or "division" in low) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def wa_laptop_health_diag_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("My Windows laptop is running slowly, check health")
+        low = r.reply.lower()
+        return ("cpu" in low) and ("ram" in low) and ("%" in r.reply), r.reply[:100]
+
+    def rr_ds_v24_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 36 and rep["humaneval_total"] >= 32, str(rep)
+
+    cases.extend([
+        EvalCase("ED-27", "error_detection", "val", "Guard Edge CDP non-list JSON and surface git stderr in project_status", ed_edge_cdp_git_err_val),
+        EvalCase("CI-24", "conversational_intelligence", "val", "Respond warmly and naturally to open-ended greetings without web search", ci_universal_greeting_val),
+        EvalCase("GK-23", "general_knowledge", "val", "Route general knowledge queries cleanly to LLM or universal fallback", gk_universal_llm_route_val),
+        EvalCase("PR-40", "programming", "dev", "Solve open-ended linked-list reversal Python prompt cleanly offline/online", pr_reverse_linked_list_dev),
+        EvalCase("LR-27", "logical_reasoning", "dev", "Detect Converse Fallacy cleanly in formal logic syllogism questions", lr_syllogism_converse_dev),
+        EvalCase("CTH-23", "creative_thinking", "val", "Route creative writing prompts natively via universal conversational pipeline", cth_creative_llm_or_draft_val),
+        EvalCase("ER-28", "error_recovery", "dev", "Troubleshoot Windows laptop sluggishness with actionable steps + telemetry", er_windows_slow_troubleshoot_dev),
+        EvalCase("RW-23", "real_world_task_execution", "dev", "Generate structured weekly study schedule on natural language request", rw_weekly_study_schedule_dev),
+        EvalCase("CR-25", "context_retention", "val", "Resolve follow-up 'Explain that in simpler terms' against previous answer", cr_followup_simpler_terms_val),
+        EvalCase("MS-19", "multi_step_instruction", "dev", "Execute multi-step 'Analyze code, identify bugs, and optimize' cleanly", ms_analyze_bugs_optimize_dev),
+        EvalCase("CT-25", "critical_thinking", "dev", "Detect ambiguous underspecified prompts and ask clarifying questions", ct_ambiguous_clarify_dev),
+        EvalCase("NLU-25", "natural_language_understanding", "val", "Understand informal abbreviations and conversational wrappers ('can u pls...')", nlu_informal_typo_prompts_val),
+        EvalCase("CR-26", "context_retention", "val", "Compact long conversation history while preserving long-term memory across new chats", cr_compaction_and_new_chat_memory_val),
+        EvalCase("DM-24", "decision_making", "val", "Adapt response formatting style (comparison/concise/tutorial/code) to user prompt", dm_universal_style_adaptive_val),
+        EvalCase("MR-30", "mathematical_reasoning", "dev", "Compute standard error of the mean (std / sqrt(n)) offline", mr_std_error_mean_dev),
+        EvalCase("DA-25", "data_analysis", "dev", "Compute percent variance explained R^2 from correlation coefficient r", da_variance_explained_dev),
+        EvalCase("PS-26", "problem_solving", "dev", "Inject multi-turn pronoun/topic context cleanly for follow-up questions", ps_multiturn_pronoun_llm_dev),
+        EvalCase("DB-27", "debugging", "val", "Audit and explain bugs cleanly for universal 'analyze and fix this code' prompts", db_universal_code_fix_val),
+        EvalCase("WA-26", "windows_automation", "dev", "Combine live Windows 11 system telemetry when diagnosing slow laptop performance", wa_laptop_health_diag_dev),
+        EvalCase("RR-25", "research_retrieval", "val", "Expanded 68-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v24_val),
+    ])
+
     return cases
 
 
@@ -4490,7 +4698,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 480)
+        self.assertGreaterEqual(rep["total_cases"], 500)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

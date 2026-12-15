@@ -97,12 +97,16 @@ def open_url_in_edge(url: str, web_cfg: WebConfig) -> dict[str, Any]:
         except OSError:
             pass
 
-    webbrowser.open(safe_url)
+    opened_ok = bool(webbrowser.open(safe_url))
     return {
-        "ok": True,
+        "ok": opened_ok,
         "browser": "default",
         "url": safe_url,
-        "message": f"Opened URL in default browser: {safe_url}",
+        "message": (
+            f"Opened URL in default browser: {safe_url}"
+            if opened_ok
+            else f"Could not open URL in default browser: {safe_url}"
+        ),
     }
 
 
@@ -226,6 +230,8 @@ def list_edge_tabs_cdp(port: int = 9222) -> dict[str, Any]:
         if not r.ok:
             return {"ok": False, "tabs": [], "message": f"Edge CDP returned HTTP {r.status_code}."}
         raw = r.json()
+        if not isinstance(raw, list):
+            return {"ok": False, "tabs": [], "message": "Edge CDP returned unexpected non-list JSON."}
         tabs = [
             {"id": t.get("id", ""), "title": t.get("title", ""), "url": t.get("url", "")}
             for t in raw

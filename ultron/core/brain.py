@@ -176,13 +176,22 @@ class UltronBrain:
                         user_text=text,
                         action_name="rag_stream",
                     )
-            chat_res = self.butler.chat_with_context(text, session_id=self.session_id)
+            chat_res = self.butler.chat_with_context(
+                text, session_id=self.session_id, extra_history=self.history[:-1]
+            )
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
                 return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="rag_chat")
 
-        wants_live_web = bool(
+        is_casual_greet = bool(
+            re.match(
+                r"^(?:how\s+are\s+you(?:\s+doing)?(?:\s+today)?|what(?:'s|\s+is)\s+up|good\s+(?:morning|afternoon|evening)(?:\s+ultron)?)\b[!?. ]*$",
+                text,
+                re.IGNORECASE,
+            )
+        )
+        wants_live_web = (not is_casual_greet) and bool(
             re.search(
                 r"\b(?:latest|today|yesterday|news|current|currently|weather|price|stock|score|who\s+won|"
                 r"release\s+date|2025|2026|search\s+online|web\s+search|with\s+sources?|show\s+sources?|cite\s+sources?|include\s+links?)\b",
@@ -191,6 +200,33 @@ class UltronBrain:
             )
         )
         use_web_first = self.config.web.enabled and (not self.butler.llm.has_fast_llm() or wants_live_web)
+        from ultron.core import universal_assistant as ua
+
+        ambig_reply = ua.detect_ambiguous_request(
+            text,
+            has_prior_context=len(self.history) > 1,
+            history=self.history[:-1],
+        )
+        if ambig_reply and not wants_live_web:
+            return self._finalize(BrainResponse(reply=ambig_reply, speak_text=ambig_reply), user_text=text, action_name="clarify")
+
+        if not self.butler.llm.has_fast_llm() and not wants_live_web:
+            health_snap = None
+            if re.search(r"\b(?:windows|laptop|pc|computer)\b", text, re.IGNORECASE) and re.search(
+                r"\b(?:slow|sluggish|lagging|running\s+slowly|freeze|freezing|health)\b", text, re.IGNORECASE
+            ):
+                try:
+                    health_snap = app_verifier.system_health_snapshot()
+                except Exception:
+                    health_snap = None
+            univ = ua.offline_universal_response(text, health_snap=health_snap, history=self.history[:-1])
+            if univ:
+                return self._finalize(
+                    BrainResponse(reply=univ, speak_text=compose_spoken_response(univ, user_name=self.config.user_name)),
+                    user_text=text,
+                    action_name="universal_offline",
+                )
+
         if use_web_first:
             wants_sources = bool(
                 re.search(
@@ -235,7 +271,9 @@ class UltronBrain:
                         user_text=text,
                         action_name="llm_stream",
                     )
-            chat_res = self.butler.chat_with_context(text, session_id=self.session_id)
+            chat_res = self.butler.chat_with_context(
+                text, session_id=self.session_id, extra_history=self.history[:-1]
+            )
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
@@ -287,6 +325,14 @@ class UltronBrain:
                 user_text=text,
                 action_name="unconfigured_llm",
                 ok=False,
+            )
+
+        clarify_fallback = ua.detect_ambiguous_request(text, has_prior_context=False)
+        if clarify_fallback:
+            return self._finalize(
+                BrainResponse(reply=clarify_fallback, speak_text=clarify_fallback),
+                user_text=text,
+                action_name="clarify",
             )
 
         reply = (
@@ -345,7 +391,7 @@ class UltronBrain:
     def _route_offline_intent(self, text: str) -> dict[str, Any] | None:
         low = text.lower().strip()
         cmd_text = re.sub(
-            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:just\s+)?|please\s+)",
+            r"^(?:(?:can|could|would)\s+(?:you|u)\s+(?:(?:please|pls|plz|kindly)\s+)?(?:just\s+)?|(?:please|pls|plz|kindly)\s+)",
             "",
             text.strip(),
             flags=re.IGNORECASE,
@@ -438,8 +484,8 @@ class UltronBrain:
             }
 
         quad_m = re.match(
-            r"^(?:(?:could\s+you\s+)?(?:please\s+)?)?(?:solve\s+quadratic|roots\s+of(?:\s+quadratic)?)\s+(.+)$",
-            low,
+            r"^(?:solve\s+quadratic|roots\s+of(?:\s+quadratic)?)\s+(.+)$",
+            cmd_low,
         )
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
@@ -1281,11 +1327,25 @@ class UltronBrain:
             return {"action": "exponential_moments", "rate": float(exp_m.group(1))}
 
         quad_m = re.match(
-            r"^(?:(?:could\s+you\s+)?(?:please\s+)?)?(?:solve\s+quadratic|roots\s+of(?:\s+quadratic)?)\s+(.+)$",
-            low,
+            r"^(?:solve\s+quadratic|roots\s+of(?:\s+quadratic)?)\s+(.+)$",
+            cmd_low,
         )
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
+
+        sem_m = re.search(
+            r"\bstandard\s+error(?:\s+of(?:\s+the)?\s+mean)?\b.*?\bstd\s*=?\s*(-?\d+(?:\.\d+)?).*?\b(?:sample\s+size|n)\s*=?\s*(-?\d+(?:\.\d+)?)",
+            low,
+        )
+        if sem_m:
+            return {"action": "std_error_mean", "std": float(sem_m.group(1)), "n": float(sem_m.group(2))}
+
+        r2_m = re.search(
+            r"\b(?:percent\s+variance\s+explained|variance\s+explained|coefficient\s+of\s+determination)\b.*?\br\s*=?\s*(-?\d+(?:\.\d+)?)",
+            low,
+        )
+        if r2_m:
+            return {"action": "variance_explained", "r": float(r2_m.group(1))}
 
         j2y_m = re.match(
             r"^(?:please\s+)?(?:convert\s+)?json\s+to\s+yaml\s*[:\s]+([\s\S]+)$",
@@ -2976,6 +3036,12 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "std_error_mean":
+            return BrainResponse(reply=self._std_error_mean(float(intent.get("std", 0.0)), float(intent.get("n", 1.0))))
+
+        if action == "variance_explained":
+            return BrainResponse(reply=self._variance_explained(float(intent.get("r", 0.0))))
 
         if action == "json_to_yaml":
             return BrainResponse(reply=self._json_to_yaml(str(intent.get("raw", ""))))
@@ -4674,6 +4740,27 @@ class UltronBrain:
             f"- **Equation**: `y = {fmt_n(slope)}x + {fmt_n(intercept)}`\n"
             f"- **R²**: `{fmt_n(r2)}`"
         )
+
+    @staticmethod
+    def _std_error_mean(std: float, n: float) -> str:
+        """Compute standard error of the mean SE = std / sqrt(n)."""
+        import math
+
+        if std < 0 or n <= 0:
+            return f"Standard error requires `std >= 0` and sample size `n > 0` (got `std={std:g}`, `n={n:g}`)."
+        se = std / math.sqrt(n)
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return f"**Standard Error (`σ/√n`):** `{std:g} / √{n:g}` = **`{fmt_n(se)}`**"
+
+    @staticmethod
+    def _variance_explained(r: float) -> str:
+        """Compute R^2 and percent variance explained (r^2 * 100%) from correlation coefficient r."""
+        if abs(r) > 1.0:
+            return f"Pearson correlation `r` must satisfy `-1 <= r <= 1` (got `r={r:g}`)."
+        r2 = r * r
+        pct = r2 * 100.0
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return f"**Variance Explained (`R²`):** `({r:g})² = {fmt_n(r2)}` (**`{fmt_n(pct)}%`**)"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

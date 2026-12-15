@@ -1978,6 +1978,61 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_381_to_400_edge_butler_universal_assistant_v24(self) -> None:
+        from types import SimpleNamespace
+        from ultron.core.llm_providers import LLMResult
+        from ultron.core.universal_assistant import compact_conversation_messages, detect_response_style
+        from ultron.skills import edge_browser
+
+        bad_cdp = SimpleNamespace(ok=True, status_code=200, json=lambda: {"err": "not a list"})
+        with patch("requests.get", return_value=bad_cdp):
+            self.assertFalse(edge_browser.list_edge_tabs_cdp()["ok"])
+
+        self.assertEqual(detect_response_style("Compare REST vs GraphQL"), "comparison")
+        self.assertEqual(detect_response_style("Short direct answer please"), "concise")
+        summary, tail = compact_conversation_messages([{"role": "user", "content": f"turn {i}"} for i in range(12)], keep_recent=4)
+        self.assertIn("Earlier Conversation Summary", summary)
+        self.assertEqual(len(tail), 4)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                repo = tp / "badgit"
+                repo.mkdir()
+                (repo / ".git").mkdir()
+                brain.butler.memory.register_project("badgit", str(repo), stack="Python")
+                with patch("ultron.core.butler.save_config"):
+                    brain.butler.set_active_project("badgit")
+                with patch("subprocess.run", return_value=SimpleNamespace(returncode=128, stdout="", stderr="fatal: dubious ownership")):
+                    self.assertIn("dubious ownership", brain.butler.project_status("badgit")["git_status"].lower())
+
+                self.assertIn("well", brain.process("How are you today?").reply.lower())
+                self.assertIn("converse", brain.process("If all A are B, are all B necessarily A?").reply.lower())
+                self.assertIn("def reverse_linked_list", brain.process("Write a Python program to reverse a linked list.").reply)
+                self.assertIn("?", brain.process("help me fix it").reply)
+                self.assertIn("monday", brain.process("Create a weekly study schedule for Python").reply.lower())
+                self.assertIn("mutable", brain.process("Analyze this code, identify bugs, and optimize it:\ndef f(x=[]):\n    return x").reply.lower())
+                self.assertIn("14", brain.process("standard error of mean std 70 sample size 25").reply)
+                self.assertIn("36", brain.process("percent variance explained correlation r 0.6").reply)
+
+                brain.process("explain TCP 3-way handshake")
+                self.assertIn("syn", brain.process("Explain that in simpler terms.").reply.lower())
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                    brain.butler.llm,
+                    "generate_messages",
+                    return_value=LLMResult(ok=True, text="Black holes bend spacetime intensely.", provider="claude", model="m"),
+                ):
+                    self.assertIn("spacetime", brain.process("Explain how black holes work.").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

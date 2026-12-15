@@ -36,3 +36,6 @@ flowchart TD
    - **Episodic Memory**: Action audit/undo log, goal execution history, and error-to-solution episodes (`record_episode` / `find_similar_episodes`).
 3. **Autonomous Execution (`ultron/core/task_runner.py`, `agent_builder.py`)**: ReAct JSON loop and multi-clause deterministic goal planner supporting system diagnostics, web research, file search, Windows controls, RAG queries, MCP tools, and report artifact generation.
 4. **Safety & Evaluation (`ultron/core/safety.py`, `tests/test_ultron.py`, `tests/eval_intelligence.py`)**: Enforces `BLOCKED` / `CONFIRM` / `SAFE` boundaries and tracks progress across 30+ regression tests and a 20-category, 40-case (Dev + Held-Out Validation) intelligence evaluation suite.
+
+## Universal AI Assistant Layer (Iteration 400+)
+- `ultron/core/universal_assistant.py`: Adaptive response style classification (`comparison`, `concise`, `tutorial`, `code`, `troubleshooting`, `planning`, `creative`, `reasoning`, `balanced`), sliding-window conversation compaction for long multi-turn history, context-aware ambiguity clarification, follow-up simplification/reference helpers, inline code bug/optimization analyzer, and general-purpose offline fallbacks integrated into `AIButler.chat_with_context()` and `UltronBrain.process()`.

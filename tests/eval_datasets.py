@@ -47,6 +47,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-32", "question": "exponential distribution mean rate 0.04", "answer": "#### 25"},
     {"id": "GSM-33", "question": "mean of geometric distribution p 0.05", "answer": "#### 20"},
     {"id": "GSM-34", "question": "linear regression slope for (1, 10), (2, 22), (3, 34)", "answer": "#### 12"},
+    {"id": "GSM-35", "question": "standard error of mean std 70 sample size 25", "answer": "#### 14"},
+    {"id": "GSM-36", "question": "percent variance explained correlation r 0.6", "answer": "#### 36"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -223,6 +225,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def binary_search(nums: list[int], target: int) -> int:\n    lo, hi = 0, len(nums) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if nums[mid] == target:\n            return mid\n        if nums[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n",
         "expect_clean": True,
         "tests": ["assert binary_search([1, 3, 5, 7], 5) == 2", "assert binary_search([1, 3, 5], 4) == -1"],
+    },
+    {
+        "id": "HE-31",
+        "code": "def reverse_linked_pairs(values: list[int]) -> list[int]:\n    out: list[int] = []\n    for v in values:\n        out.insert(0, v)\n    return out\n",
+        "expect_clean": True,
+        "tests": ["assert reverse_linked_pairs([1, 2, 3, 4]) == [4, 3, 2, 1]", "assert reverse_linked_pairs([]) == []"],
+    },
+    {
+        "id": "HE-32",
+        "code": "def two_sum_pair(nums: list[int], target: int) -> tuple[int, int]:\n    seen: dict[int, int] = {}\n    for i, val in enumerate(nums):\n        comp = target - val\n        if comp in seen:\n            return (seen[comp], i)\n        seen[val] = i\n    return (-1, -1)\n",
+        "expect_clean": True,
+        "tests": ["assert two_sum_pair([2, 7, 11, 15], 9) == (0, 1)", "assert two_sum_pair([1, 2], 10) == (-1, -1)"],
     },
 ]
 

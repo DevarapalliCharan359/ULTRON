@@ -106,6 +106,8 @@ class AIButler:
                 )
                 if proc.returncode == 0:
                     git_info = proc.stdout.strip() or "Clean working tree."
+                else:
+                    git_info = (proc.stderr or proc.stdout or f"Git exited with code {proc.returncode}").strip()
             except Exception as exc:
                 git_info = f"Git check skipped: {exc}"
 
@@ -154,7 +156,11 @@ class AIButler:
         return {"ok": True, "message": msg, "speak_text": speak}
 
     def chat_with_context(
-        self, user_text: str, provider_override: str = "", session_id: str = "default"
+        self,
+        user_text: str,
+        provider_override: str = "",
+        session_id: str = "default",
+        extra_history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """Answer general work/project questions using persistent memory + RAG + multi-turn LLM."""
         proj = self.get_active_project()
@@ -170,13 +176,29 @@ class AIButler:
         tasks = self.memory.list_tasks(status="pending")[:5]
         notes = self.memory.search_notes(user_text, limit=3)
         sub_ctx = self.subconscious.recall_context(user_text, limit=5)
-        recent = self.memory.recent_messages(limit=8, session_id=session_id)
+        all_recent = self.memory.recent_messages(limit=24, session_id=session_id)
+        if extra_history and len(all_recent) <= 1:
+            all_recent = [*extra_history[-16:], *all_recent]
 
-        context_parts = [f"User name: {self.config.user_name}"]
+        from ultron.core.universal_assistant import (
+            compact_conversation_messages,
+            detect_response_style,
+            style_instruction,
+        )
+
+        compacted_summary, recent = compact_conversation_messages(all_recent, keep_recent=8)
+        style = detect_response_style(user_text)
+
+        context_parts = [
+            f"User name: {self.config.user_name}",
+            f"Response style ({style}): {style_instruction(style)}",
+        ]
         if proj:
             context_parts.append(f"Active project: {proj['name']} at {proj['path']} ({proj['stack']})")
         if sub_ctx:
             context_parts.append(sub_ctx)
+        if compacted_summary:
+            context_parts.append(compacted_summary)
         if tasks:
             context_parts.append("Pending tasks: " + "; ".join(f"#{t['id']} {t['title'][:120]}" for t in tasks))
         if notes:
@@ -185,12 +207,14 @@ class AIButler:
             context_parts.append(f"RAG Context:\n{rag_ctx}")
 
         sys_prompt = (
-            "You are ULTRON, an advanced Windows 11 AI Butler and software engineering assistant. "
-            "Be accurate, proactive, concise, and reference the user's projects, tasks, and RAG context when helpful.\n\n"
+            "You are ULTRON, a universal, intelligent personal AI assistant and Windows 11 butler. "
+            "Handle any general knowledge, programming, reasoning, creative, productivity, or system question naturally, "
+            "resolve follow-up references across conversation history cleanly, ask brief clarifying questions if genuinely ambiguous, "
+            "and never hallucinate tool outputs.\n\n"
             + "\n\n".join(context_parts)
         )
-        msgs = [{"role": m["role"], "content": m["content"][:1200]} for m in recent]
-        if recent and recent[-1].get("role") == "user" and recent[-1].get("content", "").strip() == user_text.strip():
+        msgs = list(recent)
+        if all_recent and all_recent[-1].get("role") == "user" and all_recent[-1].get("content", "").strip() == user_text.strip():
             # Preserve the full untruncated current user turn without duplicating it in history
             msgs[-1]["content"] = user_text
         else:
