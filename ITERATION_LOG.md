@@ -777,6 +777,20 @@
 - **Verification (`task-3869`)**: `compileall` clean; `eval_datasets.py`: **128 / 128** (`66/66` GSM8K, `62/62` HumanEval); `eval_intelligence.py`: **800 / 800 (100.0%)** Dev `388/388` + Val `412/412` (`433,621.9 ms`, RSS `263.7 MB`); `unittest`: **65 / 65 OK (`68.450s`)**.
 - **Outcome**: **COMPLETE (700 / 1,000 Milestone Reached)**.
 
-## Next Planned Iterations (701+)
-- **Iterations 701–720 (V40 — 820 Cases; CLI/Safety/Secrets Audit & Saga-vs-2PC/Write-Ahead-Log/Backtracking/RMSE/MAE/Tanh)**: Audit `cli.py`, `safety.py`, and `secrets.py` edge cases; expand Universal Assistant Write-Ahead Logging (WAL) & Checkpointing, Backtracking & Branch-and-Bound, and Blue-Green vs Canary vs Shadow Deployments guides plus RMSE, MAE, and `tanh(x)` calculators; expand `eval_datasets.py` (`128 -> 132`) and `eval_intelligence.py` (`800 -> 820`).
+## Iterations 701–702 — Safety Math None Audit & V40 Pre-Fix Baseline
+- **Objective**: Audit `safety.py` `eval_safe_math(None)` handling, expand Universal Assistant WAL/deployments/backtracking & RMSE/MAE/Tanh tools (`128 -> 132` Datasets, `800 -> 820` Benchmark), and capture Pre-Fix V40 Baseline.
+- **Pre-Fix Baseline (`task-3894`)**: `131 / 132` Datasets (`67/68` GSM8K, `64/64` HumanEval); `776 / 820 (94.6%)` Benchmark (`391/398` Dev, `385/422` Val, `526,253.2 ms`, RSS `115.6 MB`).
+
+## Iterations 703–720 — Safety Guard, WAL/Shadow/Backtracking Guides & RMSE/MAE/Tanh Solvers (820 / 820 Verified)
+- **Objective**: Guard `None`/non-`str` inputs in `safety.eval_safe_math()`, deepen Universal Assistant storage durability/deployment/search-pruning breadth, and verify `820 / 820` + `66 / 66 OK`.
+- **Changes**:
+  - `ultron/core/safety.py`: Guarded `None` / non-`str` / blank expressions cleanly inside `eval_safe_math()`.
+  - `ultron/core/universal_assistant.py`: Added Write-Ahead Logging (WAL) & Checkpointing, Blue-Green vs Canary vs Shadow Traffic Deployments, and Backtracking & Branch-and-Bound guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_rmse()`, `_eval_mae()`, and `_eval_tanh()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`132 / 132`), benchmark (`820 / 820`), added `test_mission_iterations_701_to_720_safety_wal_backtracking_shadow_rmse_mae_tanh_v40`, and verified **820 / 820 OK** (`task-3917`, **RSS `35.8 MB`**).
+- **Verification (`task-3917`)**: `compileall` clean; `eval_datasets.py`: **132 / 132** (`68/68` GSM8K, `64/64` HumanEval); `eval_intelligence.py`: **820 / 820 (100.0%)** Dev `398/398` + Val `422/422` (`520,230.4 ms`, **RSS `35.8 MB`**); `unittest`: **66 / 66 OK (`107.819s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (721+)
+- **Iterations 721–740 (V41 — 840 Cases; Subconscious/Email/Updater Audit & MapReduce/Two-Phase-Locking/Monotonic-Stack/MAPE/F1-Score/R2-Score)**: Audit `subconscious.py`, `email_skill.py`, and `system_updater.py` edge cases; expand Universal Assistant MapReduce & Shuffle, Two-Phase Locking (2PL) vs MVCC, and Monotonic Stack & Queue guides plus F1-Score (`precision`/`recall`), MAPE, and Cosine-Angle/Geometric Mean calculators; expand `eval_datasets.py` (`132 -> 136`) and `eval_intelligence.py` (`820 -> 840`).
 

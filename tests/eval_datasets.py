@@ -79,6 +79,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-64", "question": "dot product [1, 2, 3] and [4, 5, 6]", "answer": "#### 32"},
     {"id": "GSM-65", "question": "sigmoid 0", "answer": "#### 0.5"},
     {"id": "GSM-66", "question": "euclidean distance [1, 2, 3] and [4, 6, 3]", "answer": "#### 5"},
+    {"id": "GSM-67", "question": "mae actual [2, 4, 6] pred [1, 4, 5]", "answer": "#### 0.666667"},
+    {"id": "GSM-68", "question": "tanh 0", "answer": "#### 0"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -447,6 +449,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def euclidean_dist(a: list[float], b: list[float]) -> float:\n    import math\n    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))\n",
         "expect_clean": True,
         "tests": ["assert euclidean_dist([1, 2, 3], [4, 6, 3]) == 5.0", "assert euclidean_dist([0, 0], [0, 0]) == 0.0"],
+    },
+    {
+        "id": "HE-63",
+        "code": "def mae(y_true: list[float], y_pred: list[float]) -> float:\n    return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)\n",
+        "expect_clean": True,
+        "tests": ["assert mae([1, 2, 3], [1, 2, 3]) == 0.0", "assert abs(mae([1, 2, 3], [2, 2, 4]) - (2 / 3)) < 1e-9"],
+    },
+    {
+        "id": "HE-64",
+        "code": "def rmse(y_true: list[float], y_pred: list[float]) -> float:\n    import math\n    return math.sqrt(sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true))\n",
+        "expect_clean": True,
+        "tests": ["assert rmse([1, 2, 3], [1, 2, 3]) == 0.0", "assert rmse([0, 0], [3, 4]) == 3.5355339059327378"],
     },
 ]
 

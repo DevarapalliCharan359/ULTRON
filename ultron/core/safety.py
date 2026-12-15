@@ -72,6 +72,9 @@ def eval_safe_math(expr: str) -> float | None:
     import math
     import operator
 
+    if not isinstance(expr, str) or not expr.strip():
+        return None
+
     ops = {
         ast.Add: operator.add,
         ast.Sub: operator.sub,

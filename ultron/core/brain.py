@@ -1351,6 +1351,31 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        rmse_m = re.search(
+            r"\brmse\b.*?\bactual\s*\[([^\]]*)\].*?\bpred\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if rmse_m:
+            yt = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", rmse_m.group(1))]
+            yp = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", rmse_m.group(2))]
+            return {"action": "rmse_calc", "y_true": yt, "y_pred": yp}
+
+        mae_m = re.search(
+            r"\bmae\b.*?\bactual\s*\[([^\]]*)\].*?\bpred\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if mae_m:
+            yt = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", mae_m.group(1))]
+            yp = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", mae_m.group(2))]
+            return {"action": "mae_calc", "y_true": yt, "y_pred": yp}
+
+        tanh_m = re.search(
+            r"\btanh\b.*?\s*(-?\d+(?:\.\d+)?)\b",
+            cmd_low,
+        )
+        if tanh_m:
+            return {"action": "tanh_act", "x": float(tanh_m.group(1))}
+
         sig_m = re.search(
             r"\bsigmoid\b.*?\s*(-?\d+(?:\.\d+)?)\b",
             cmd_low,
@@ -3457,6 +3482,19 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "rmse_calc":
+            return BrainResponse(
+                reply=self._eval_rmse(list(intent.get("y_true") or []), list(intent.get("y_pred") or []))
+            )
+
+        if action == "mae_calc":
+            return BrainResponse(
+                reply=self._eval_mae(list(intent.get("y_true") or []), list(intent.get("y_pred") or []))
+            )
+
+        if action == "tanh_act":
+            return BrainResponse(reply=self._eval_tanh(float(intent.get("x", 0.0))))
 
         if action == "sigmoid_act":
             return BrainResponse(reply=self._eval_sigmoid(float(intent.get("x", 0.0))))
@@ -5959,6 +5997,35 @@ class UltronBrain:
         val = math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**Euclidean Distance (`L2`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_rmse(y_true: list[float], y_pred: list[float]) -> str:
+        """Compute Root Mean Squared Error sqrt(mean((y_i - p_i)^2))."""
+        import math
+
+        if not y_true or len(y_true) != len(y_pred):
+            return f"RMSE requires non-empty equal-length vectors (`len(actual)={len(y_true)}`, `len(pred)={len(y_pred)}`)."
+        val = math.sqrt(sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**RMSE:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_mae(y_true: list[float], y_pred: list[float]) -> str:
+        """Compute Mean Absolute Error mean(|y_i - p_i|)."""
+        if not y_true or len(y_true) != len(y_pred):
+            return f"MAE requires non-empty equal-length vectors (`len(actual)={len(y_true)}`, `len(pred)={len(y_pred)}`)."
+        val = sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**MAE:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_tanh(x: float) -> str:
+        """Compute hyperbolic tangent tanh(x)."""
+        import math
+
+        val = math.tanh(float(x))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Tanh (`tanh({x:g})`):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

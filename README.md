@@ -1,8 +1,8 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **700 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-110` resolved, **800 / 800 (100.0%)** across the 20-category intelligence suite, **128 / 128** on the curated GSM8K/HumanEval dataset harness, and **65 / 65 OK** in `unittest`).
+**Mission Progress:** **720 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-111` resolved, **820 / 820 (100.0%)** across the 20-category intelligence suite, **132 / 132** on the curated GSM8K/HumanEval dataset harness, and **66 / 66 OK** in `unittest`).
 
-This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–700**.
+This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–720**.
 
 ---
 
@@ -39,7 +39,7 @@ ULTRON began as a modular Windows 11 desktop assistant written in Python (`~6,50
 | **Speech & Hardware Audio** | **Edge-TTS** (`edge-tts`), **Windows `System.Speech` SSML**, **Whisper ASR** (`faster-whisper` / HF `openai/whisper-tiny.en`), **WinMM (`winmm.dll`)** & **CoreAudio COM (`ctypes`)**. |
 | **Windows 11, Edge & Web** | **PowerShell CIM/WMI & Win32 APIs** (`ctypes`), **Microsoft Edge** (Default Profile launch, Chromium SQLite History, CDP WebSocket/HTTP & Playwright DOM fallback), **requests**, **BeautifulSoup4**, **psutil**. |
 | **Data & Developer Tooling** | **pandas**, **numpy**, **matplotlib**, **openpyxl**, **pypdf**, **Python `ast` static security/bug auditor**, unified diff patching with undo rollback. |
-| **Testing & Benchmarks** | **`unittest`** (65 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 800 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 128 items). |
+| **Testing & Benchmarks** | **`unittest`** (66 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 820 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 132 items). |
 
 ---
 
@@ -147,6 +147,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Iterations 641–660 (V37 — 760 Cases; Launcher Guard & Observability/Migrations/Trie/KL/Chebyshev/FibSum)**: Baseline **719 / 760 (94.6%)** (`418.5s`, `118/120` Datasets). Guarded `None` targets in `launcher.resolve_target()` (`launcher.py`); added Observability Pillars (`Logs`/`Metrics`/`Traces`/`OpenTelemetry`), Zero-Downtime Schema Migrations (`Expand-and-Contract`), and Trie vs Hash Table guides (`universal_assistant.py`), plus KL Divergence, Chebyshev `L_inf` Norm, and Fibonacci Prefix Sum calculators (`brain.py`). Verified **760 / 760 (100.0%)** (`421.6s`) + **120 / 120 Datasets** + **63 / 63 OK (`88.3s`)**.
 - **Iterations 661–680 (V38 — 780 Cases; Audio Guard & Feature-Flags/BFF/DSU/Softmax/LCM/Dot)**: Baseline **738 / 780 (94.6%)** (`540.3s`, `122/124` Datasets). Guarded `None` queries in `audio_devices.resolve_device()` (`audio_devices.py`); added Feature Flags & Progressive Delivery, BFF vs API Gateway, and Union-Find (DSU) guides (`universal_assistant.py`), plus Softmax Probability Vector, Multi-Number LCM, and Dot Product calculators (`brain.py`). Verified **780 / 780 (100.0%)** (`528.1s`, **RSS `132.2 MB`**) + **124 / 124 Datasets** + **64 / 64 OK (`129.6s`)**.
 - **Iterations 681–700 (V39 / 700-Iteration Milestone — 800 Cases; AgentBuilder Guard & Chaos/Actor/Sliding-Window/Sigmoid/Euclidean/ReLU)**: Baseline **758 / 800 (94.8%)** (`505.2s`, `126/128` Datasets). Guarded `None`/blank inputs in `AgentBuilder.audit_python_code()` (`agent_builder.py`); added Chaos Engineering & Game Days, Actor Model vs Shared-Memory Threads, and Sliding Window & Two-Pointer Algorithm Patterns guides (`universal_assistant.py`), plus overflow-safe Sigmoid `σ(x)`, ReLU, and ND Euclidean Distance calculators (`brain.py`). Verified **800 / 800 (100.0%)** (`433.6s`) + **128 / 128 Datasets** + **65 / 65 OK (`68.5s`)**.
+- **Iterations 701–720 (V40 — 820 Cases; Safety Guard & WAL/Shadow-Deployments/Backtracking/RMSE/MAE/Tanh)**: Baseline **776 / 820 (94.6%)** (`526.3s`, `131/132` Datasets). Guarded `None`/blank expressions in `safety.eval_safe_math()` (`safety.py`); added Write-Ahead Logging (WAL) & Checkpointing, Blue-Green vs Canary vs Shadow Deployments, and Backtracking & Branch-and-Bound guides (`universal_assistant.py`), plus RMSE, MAE, and `tanh(x)` calculators (`brain.py`). Verified **820 / 820 (100.0%)** (`520.2s`, **RSS `35.8 MB`**) + **132 / 132 Datasets** + **66 / 66 OK (`107.8s`)**.
 
 ---
 
@@ -194,6 +195,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 | **Iterations 641–660 (V37)** | **760 / 760 (100.0%)** | 368/368 Dev, 392/392 Val | **120 / 120** | **63 / 63 OK (`88.3s`)** | **421.6s** |
 | **Iterations 661–680 (V38)** | **780 / 780 (100.0%)** | 378/378 Dev, 402/402 Val | **124 / 124** | **64 / 64 OK (`129.6s`)** | **528.1s** |
 | **Iterations 681–700 (V39 — 700 Milestone)** | **800 / 800 (100.0%)** | 388/388 Dev, 412/412 Val | **128 / 128** | **65 / 65 OK (`68.5s`)** | **433.6s** |
+| **Iterations 701–720 (V40)** | **820 / 820 (100.0%)** | 398/398 Dev, 422/422 Val | **132 / 132** | **66 / 66 OK (`107.8s`)** | **520.2s** |
 
 *(Detailed logs are maintained in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`ITERATION_LOG.md`](ITERATION_LOG.md), [`BUG_TRACKER.md`](BUG_TRACKER.md), [`IMPROVEMENTS.md`](IMPROVEMENTS.md), [`INTELLIGENCE_BENCHMARK.md`](INTELLIGENCE_BENCHMARK.md), [`DATASETS.md`](DATASETS.md), and [`TEST_RESULTS.md`](TEST_RESULTS.md).)*
 

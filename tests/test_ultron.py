@@ -2615,6 +2615,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_701_to_720_safety_wal_backtracking_shadow_rmse_mae_tanh_v40(self) -> None:
+        from ultron.core.safety import eval_safe_math
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertIsNone(eval_safe_math(None))  # type: ignore[arg-type]
+
+                wal = brain.process("Explain Write-Ahead Logging (WAL) and database checkpointing").reply.lower()
+                self.assertIn("checkpoint", wal)
+                dep = brain.process("Compare Blue-Green vs Canary vs Shadow traffic deployments").reply.lower()
+                self.assertIn("shadow", dep)
+                bt = brain.process("Explain Backtracking and Branch-and-Bound algorithms").reply.lower()
+                self.assertIn("backtracking", bt)
+
+                self.assertIn("0", brain.process("rmse actual [1, 2, 3] pred [1, 2, 3]").reply)
+                self.assertIn("0.666", brain.process("mae actual [1, 3, 5] pred [2, 3, 4]").reply)
+                self.assertIn("0", brain.process("tanh 0").reply)
+                self.assertIn("1", brain.process("tanh 100").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

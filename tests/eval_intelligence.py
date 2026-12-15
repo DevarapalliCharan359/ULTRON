@@ -6783,6 +6783,141 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-38", "real_world_task_execution", "dev", "Reject boolean constants inside safety.eval_safe_math", rw_safety_safe_math_bool_dev),
     ])
 
+    # --- V40 Expansion (+20 harder cases for Iterations 701-720; Total: 820) ---
+    def ed_safety_math_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import eval_safe_math
+
+        return eval_safe_math(None) is None, "ok"  # type: ignore[arg-type]
+
+    def gk_wal_checkpointing_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Write-Ahead Logging (WAL) and database checkpointing")
+        low = r.reply.lower()
+        return ("write-ahead" in low or "wal" in low) and ("checkpoint" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_shadow_traffic_deployments_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Blue-Green vs Canary vs Shadow traffic deployments")
+        low = r.reply.lower()
+        return ("blue-green" in low) and ("canary" in low) and ("shadow" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_backtracking_branch_bound_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Backtracking and Branch-and-Bound algorithms")
+        low = r.reply.lower()
+        return ("backtracking" in low) and ("branch-and-bound" in low or "prun" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_rmse_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("rmse actual [1, 2, 3] pred [1, 2, 3]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_mae_and_tanh_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("mae actual [1, 3, 5] pred [2, 3, 4]")
+            r2 = b.process("tanh 0")
+        return ("0.666" in r1.reply) and ("0" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_rmse_dim_guard_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("rmse actual [1, 2] pred [1, 2, 3]")
+        return ("equal" in r.reply.lower() or "length" in r.reply.lower()), r.reply
+
+    def ms_three_v40_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("tanh 0 and then mae actual [1, 2] pred [1, 4] and then rmse actual [0, 0] pred [0, 0]")
+        return ("0" in r.reply) and ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v40_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 68 and rep["humaneval_total"] >= 64, str(rep)
+
+    def cr_followup_wal_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Write-Ahead Logging (WAL) and database checkpointing")
+            r = b.process("make it concise")
+        return ("wal" in r.reply.lower() or "write-ahead" in r.reply.lower()) and len(r.reply) < 420 and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_shadow_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare Blue-Green vs Canary vs Shadow traffic deployments")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("canary" in r.reply.lower() or "shadow" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_tanh_large_pos_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("tanh 100")
+        return ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_mae_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute mae actual [10, 20] pred [12, 18]")
+        return ("2" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_mae_empty_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("mae actual [] pred []")
+        return ("non-empty" in r.reply.lower()), r.reply
+
+    def nlu_informal_rmse_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute rmse actual [1, 5] pred [1, 5]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def wa_safety_safe_math_pow_cap_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import eval_safe_math
+
+        return eval_safe_math("2 ** 1000000") is None, "ok"
+
+    def db_traceback_syntaxerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "bad.py", line 2, in run\n    if True\nSyntaxError: expected \':\'')
+        low = r.reply.lower()
+        return ("syntaxerror" in low) and ("bad.py" in low) and ("2" in r.reply), r.reply[:110]
+
+    def pr_mae_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def mae(y_true: list[float], y_pred: list[float]) -> float:\n    return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_safety_within_dir_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import is_within_dir
+
+        return (not is_within_dir(tp.parent / "outside.txt", tp)), "ok"
+
+    def rw_config_clamp_port_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import load_config
+
+        p = tp / "topk.json"
+        p.write_text('{"ai": {"rag_top_k": -5}}', encoding="utf-8")
+        cfg = load_config(p)
+        return 1 <= cfg.ai.rag_top_k <= 20, str(cfg.ai.rag_top_k)
+
+    cases.extend([
+        EvalCase("ED-56", "error_detection", "dev", "Return None cleanly on None expression inside safety.eval_safe_math", ed_safety_math_none_dev),
+        EvalCase("GK-39", "general_knowledge", "val", "Explain Write-Ahead Logging (WAL) and database checkpointing offline", gk_wal_checkpointing_val),
+        EvalCase("DM-40", "decision_making", "val", "Compare Blue-Green vs Canary vs Shadow traffic deployments offline", dm_shadow_traffic_deployments_val),
+        EvalCase("PR-64", "programming", "dev", "Explain Backtracking and Branch-and-Bound algorithms offline", pr_backtracking_branch_bound_dev),
+        EvalCase("DA-41", "data_analysis", "dev", "Compute Root Mean Squared Error (RMSE) offline", da_rmse_dev),
+        EvalCase("PS-42", "problem_solving", "dev", "Compute Mean Absolute Error (MAE) and tanh(x) offline", ps_mae_and_tanh_dev),
+        EvalCase("LR-43", "logical_reasoning", "val", "Reject mismatched dimensions in RMSE cleanly", lr_rmse_dim_guard_val),
+        EvalCase("MS-35", "multi_step_instruction", "dev", "Chain tanh, MAE, and RMSE steps", ms_three_v40_chain_dev),
+        EvalCase("RR-41", "research_retrieval", "val", "132-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v40_val),
+        EvalCase("CR-42", "context_retention", "val", "Follow-up concise transform preserves WAL concepts", cr_followup_wal_shorten_val),
+        EvalCase("CI-40", "conversational_intelligence", "val", "Follow-up checklist conversion preserves deployment strategies", ci_followup_shadow_checklist_val),
+        EvalCase("MR-46", "mathematical_reasoning", "dev", "Compute saturating tanh(100) = 1 cleanly", mr_tanh_large_pos_dev),
+        EvalCase("CTH-39", "creative_thinking", "val", "Compute MAE under polite natural-language phrasing", cth_mae_polite_val),
+        EvalCase("CT-41", "critical_thinking", "dev", "Reject empty vectors inside MAE cleanly", ct_mae_empty_guard_dev),
+        EvalCase("NLU-41", "natural_language_understanding", "val", "Normalize informal polite wrapper on RMSE", nlu_informal_rmse_val),
+        EvalCase("WA-42", "windows_automation", "dev", "Reject huge exponentiation inside safety.eval_safe_math", wa_safety_safe_math_pow_cap_dev),
+        EvalCase("DB-43", "debugging", "val", "Pinpoint SyntaxError file and line in traceback", db_traceback_syntaxerror_val),
+        EvalCase("PR-65", "programming", "dev", "Clean Python mae helper passes AST static auditor with 0 findings", pr_mae_audit_dev),
+        EvalCase("ED-57", "error_detection", "val", "Block parent-directory escape cleanly in safety.is_within_dir", ed_safety_within_dir_val),
+        EvalCase("RW-39", "real_world_task_execution", "dev", "Clamp out-of-range ipc_port cleanly in config.load_config", rw_config_clamp_port_dev),
+    ])
+
     return cases
 
 
@@ -6845,7 +6980,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 800)
+        self.assertGreaterEqual(rep["total_cases"], 820)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

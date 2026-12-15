@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Write-Ahead Logging (WAL) & Database Checkpointing
+    if re.search(r"\bwrite[- ]ahead\s+log(?:ging)?\b|\bwal\b", low) and re.search(r"\bcheckpoint|\bdatabase\b|\bdurability\b|\blog", low):
+        return (
+            "**Write-Ahead Logging (WAL) & Database Checkpointing:**\n"
+            "- **Write-Ahead Logging (WAL)**: Appends every mutation to a sequential durable log on disk **before** modifying in-memory B-Tree/heap pages.\n"
+            "- **Checkpointing**: Periodically flushes dirty buffer-pool pages to datafiles and records a checkpoint LSN to bound crash recovery replay time.\n"
+            "- **ARIES Recovery**: Replays committed redo records and rolls back uncommitted transactions using undo logs."
+        )
+
+    # Deployment Strategies: Blue-Green vs Canary vs Shadow Traffic
+    if re.search(r"\bblue[- ]green\b", low) and re.search(r"\bcanary\b", low) and re.search(r"\bshadow\b", low):
+        return (
+            "**Deployment Strategies (Blue-Green vs. Canary vs. Shadow Traffic):**\n"
+            "- **Blue-Green**: Runs two identical environments; switches router traffic atomically from Blue to Green with instant rollback.\n"
+            "- **Canary**: Shifts a small percentage (`1% -> 5% -> 25%`) of live users to the new version while monitoring error/latency SLOs.\n"
+            "- **Shadow Traffic**: Mirrors live production requests asynchronously to the candidate build without impacting user responses."
+        )
+
+    # Backtracking & Branch-and-Bound Algorithms
+    if re.search(r"\bbacktracking\b", low) or re.search(r"\bbranch[- ]and[- ]bound\b", low):
+        return (
+            "**Backtracking & Branch-and-Bound Algorithms:**\n"
+            "- **Backtracking**: Explores decision-tree choices depth-first and prunes invalid partial states immediately (e.g., N-Queens, Sudoku, subsets).\n"
+            "- **Branch-and-Bound**: Extends backtracking for optimization by computing upper/lower bounds on subtrees to prune suboptimal branches.\n"
+            "- **Tradeoff**: Dramatically cuts exponential search space when strong feasibility constraints or tight bounds exist."
+        )
+
     # Chaos Engineering & Game Days
     if re.search(r"\bchaos\s+engineering\b", low) or (
         re.search(r"\bsteady\s+state\b", low) and re.search(r"\bblast\s+radius\b|\bgame\s+day\b", low)
