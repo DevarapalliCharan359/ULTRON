@@ -2396,6 +2396,51 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_561_to_580_edge_butler_cqrs_lb_gc_spearman_det3_proj_v33(self) -> None:
+        from types import SimpleNamespace
+        from ultron.config import WebConfig
+        from ultron.skills import edge_browser
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                seen_timeouts: list[int] = []
+
+                def fake_run(cmd, **kwargs):
+                    seen_timeouts.append(kwargs.get("timeout"))
+                    return SimpleNamespace(returncode=0, stdout="<html><body>" + ("x" * 150) + "</body></html>")
+
+                with patch("ultron.skills.edge_browser.find_edge_executable", return_value="msedge.exe"), patch(
+                    "ultron.skills.edge_browser.subprocess.run", side_effect=fake_run
+                ):
+                    ok, _, _ = edge_browser.dump_dom_via_edge("https://example.com", WebConfig(edge_profile_path=""), timeout_sec=0)
+                self.assertTrue(ok)
+                self.assertGreaterEqual(seen_timeouts[0], 5)
+                self.assertFalse(brain.butler.project_status(None).get("ok"))  # type: ignore[arg-type]
+
+                cqrs = brain.process("Explain Event Sourcing and CQRS architecture").reply.lower()
+                self.assertIn("cqrs", cqrs)
+                lb = brain.process("Compare L4 vs L7 load balancing and consistent hashing").reply.lower()
+                self.assertIn("consistent hashing", lb)
+                gc = brain.process("Explain Stack vs Heap memory and Garbage Collection").reply.lower()
+                self.assertIn("garbage collection", gc)
+
+                self.assertIn("-1", brain.process("spearman correlation [1, 2, 3, 4] and [4, 3, 2, 1]").reply)
+                self.assertIn("1", brain.process("spearman correlation [1, 2, 2, 3] and [10, 20, 20, 30]").reply)
+                self.assertIn("zero variance", brain.process("spearman correlation [5, 5, 5] and [1, 2, 3]").reply.lower())
+                self.assertIn("1", brain.process("3x3 determinant [[1, 2, 3], [0, 1, 4], [5, 6, 0]]").reply)
+                self.assertIn("singular", brain.process("3x3 determinant [[1, 2, 3], [4, 5, 6], [7, 8, 9]]").reply.lower())
+                self.assertIn("[3, 0]", brain.process("project [3, 4] onto [1, 0]").reply)
+                self.assertIn("zero vector", brain.process("project [3, 4] onto [0, 0]").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

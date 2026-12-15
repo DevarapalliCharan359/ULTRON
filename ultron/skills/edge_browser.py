@@ -114,6 +114,7 @@ def dump_dom_via_edge(url: str, web_cfg: WebConfig, timeout_sec: int = 18) -> tu
     """Render and dump DOM HTML via headless Microsoft Edge as a secure browser fallback."""
     from ultron.skills.web_agent import validate_url
 
+    timeout_sec = max(5, min(60, int(18 if timeout_sec is None else timeout_sec)))
     ok, safe_url, err = validate_url(url, web_cfg)
     if not ok:
         return False, "", err

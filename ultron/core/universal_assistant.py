@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Event Sourcing & CQRS Architecture
+    if re.search(r"\bevent\s+sourcing\b", low) or re.search(r"\bcqrs\b", low):
+        return (
+            "**Event Sourcing & CQRS (Command Query Responsibility Segregation):**\n"
+            "- **Event Sourcing**: Persist state as an immutable append-only log of domain events; rebuild current state via replay and periodic snapshots.\n"
+            "- **CQRS**: Separate write/command models (validation + invariants) from read/query **projections** optimized for fast denormalized lookups.\n"
+            "- **Tradeoffs**: Enables full auditability and independent read scaling while introducing eventual consistency between commands and projections."
+        )
+
+    # Load Balancing (L4 vs L7) & Consistent Hashing
+    if (re.search(r"\bl4\b", low) and re.search(r"\bl7\b", low)) or re.search(r"\bconsistent\s+hashing\b", low):
+        return (
+            "**Load Balancing (L4 vs. L7) & Consistent Hashing:**\n"
+            "- **L4 (Transport) Load Balancer**: Routes TCP/UDP packets via IP/port NAT at ultra-low latency without inspecting HTTP payloads.\n"
+            "- **L7 (Application) Load Balancer**: Terminates TLS and routes HTTP/gRPC traffic by URL path, headers, cookies, and auth tokens.\n"
+            "- **Consistent Hashing**: Maps nodes and keys onto a hash ring with **virtual nodes**, remapping only `~K/N` keys when nodes join or leave."
+        )
+
+    # Stack vs Heap Memory & Garbage Collection
+    if (re.search(r"\bstack\b", low) and re.search(r"\bheap\b", low)) or re.search(r"\bgarbage\s+collection\b", low):
+        return (
+            "**Memory Management: Stack vs. Heap & Garbage Collection:**\n"
+            "- **Stack**: LIFO per-thread call frames with `O(1)` pointer bump allocation and deterministic scope-exit cleanup.\n"
+            "- **Heap**: Dynamic long-lived object allocation shared across threads, requiring manual freeing or runtime **Garbage Collection**.\n"
+            "- **GC Strategies**: Reference counting (immediate deallocation; needs cycle detection) vs. generational mark-and-sweep tracing."
+        )
+
     # Distributed Consensus (Raft / Paxos) & Transactions (2PC vs Saga)
     if re.search(r"\b(?:raft|paxos)\b", low) or (
         (re.search(r"\b(?:2pc|two[- ]?phase\s+commit)\b", low) and re.search(r"\bsaga\b", low))

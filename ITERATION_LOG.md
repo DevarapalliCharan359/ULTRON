@@ -678,6 +678,21 @@
 - **Verification (`task-3521`)**: `compileall` clean; `eval_datasets.py`: **100 / 100** (`52/52` GSM8K, `48/48` HumanEval); `eval_intelligence.py`: **660 / 660 (100.0%)** Dev `318/318` + Val `342/342` (`360,971.1 ms`, RSS `486.8 MB`); `unittest`: **58 / 58 OK (`63.883s`)**.
 - **Outcome**: **COMPLETE (100 / 100 Dataset Milestone Reached)**.
 
-## Next Planned Iterations (561+)
-- **Iterations 561–580 (V33 — 680 Cases; Edge/Safety/Butler Audit & Event Sourcing/CQRS/Load Balancing/Spearman/Tf-Idf)**: Audit `ultron/skills/edge_browser.py`, `ultron/core/safety.py`, and `ultron/core/butler.py` edge cases; expand Universal Assistant Event Sourcing & CQRS, L4/L7 Load Balancing & Consistent Hashing, and Spearman Rank Correlation / Determinant / Cross-Entropy or Vector Projection calculators; expand `eval_datasets.py` (`100 -> 104`) and `eval_intelligence.py` (`660 -> 680`).
+## Iterations 561–562 — Edge/Butler Audit & V33 Pre-Fix Baseline
+- **Objective**: Audit `edge_browser.py` headless DOM timeout bounds and `butler.py` `project_status(None)` guard, expand Universal Assistant distributed architecture/memory & rank/matrix/vector tools (`100 -> 104` Datasets, `660 -> 680` Benchmark), and capture Pre-Fix V33 Baseline.
+- **Pre-Fix Baseline (`task-3550`)**: `102 / 104` Datasets (`52/54` GSM8K, `50/50` HumanEval); `642 / 680 (94.4%)` Benchmark (`319/328` Dev, `323/352` Val, `369,958.8 ms`, RSS `341.6 MB`).
+
+## Iterations 563–580 — Edge/Butler Hardening, CQRS/LB/GC Guides & Spearman/Det3x3/Projection Solvers (680 / 680 Verified)
+- **Objective**: Harden `dump_dom_via_edge` timeout clamping and `Butler.project_status(None)`, deepen Universal Assistant system design & linear algebra/non-parametric statistics, and hit `680 / 680` + `59 / 59 OK`.
+- **Changes**:
+  - `ultron/skills/edge_browser.py`: Clamped `timeout_sec` (`5..60s`) inside `dump_dom_via_edge()`.
+  - `ultron/core/butler.py`: Guarded `None` project names safely inside `project_status()`.
+  - `ultron/core/universal_assistant.py`: Added Event Sourcing & CQRS, L4 vs L7 Load Balancing & Consistent Hashing, and Stack vs Heap & Garbage Collection guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_average_ranks()` + `_eval_spearman_corr()`, `_eval_det_3x3()` (cofactor expansion + singularity notice), and `_eval_vector_proj()` (`proj_b(a)`).
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`104 / 104`), benchmark (`680 / 680`), added `test_mission_iterations_561_to_580_edge_butler_cqrs_lb_gc_spearman_det3_proj_v33`, and verified **680 / 680 OK** (`task-3573`).
+- **Verification (`task-3573`)**: `compileall` clean; `eval_datasets.py`: **104 / 104** (`54/54` GSM8K, `50/50` HumanEval); `eval_intelligence.py`: **680 / 680 (100.0%)** Dev `328/328` + Val `352/352` (`361,518.2 ms`, RSS `426.1 MB`); `unittest`: **59 / 59 OK (`61.255s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (581+)
+- **Iterations 581–600 (V34 — 700 Cases / 600-Iteration Milestone; Win11/Audio/Verifier Audit & Bloom Filters/Rate Limiting/gRPC-vs-WebSockets/Cross-Entropy/L1-Norm/Geometric-Mean)**: Audit `win11_settings.py`, `audio_devices.py`, and `app_verifier.py` edge cases; expand Universal Assistant Bloom Filters & HyperLogLog, Rate Limiting (Token Bucket vs Leaky Bucket vs Sliding Window), and WebSockets vs SSE vs gRPC streaming guides plus Categorical Cross-Entropy, L1/Manhattan Norm, and Vector Angle (`arccos`) calculators; expand `eval_datasets.py` (`104 -> 108`) and `eval_intelligence.py` (`680 -> 700`).
 

@@ -1351,6 +1351,36 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        spe_m = re.search(
+            r"\bspearman\s+(?:rank\s+)?correlation\b.*?\s*\[([^\]]+)\].*?\[([^\]]+)\]",
+            cmd_low,
+        )
+        if spe_m:
+            vx = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", spe_m.group(1))]
+            vy = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", spe_m.group(2))]
+            if vx or vy:
+                return {"action": "spearman_corr", "x": vx, "y": vy}
+
+        det3_m = re.search(
+            r"\b3x3\s+determinant\b.*?\s*\[\[([^\]]+)\]\s*,\s*\[([^\]]+)\]\s*,\s*\[([^\]]+)\]\]",
+            cmd_low,
+        )
+        if det3_m:
+            r1 = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", det3_m.group(1))]
+            r2 = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", det3_m.group(2))]
+            r3 = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", det3_m.group(3))]
+            return {"action": "det_3x3", "rows": [r1, r2, r3]}
+
+        proj_m = re.search(
+            r"\bproject(?:ion)?\b.*?\s*\[([^\]]+)\]\s+(?:onto|on)\s+\[([^\]]+)\]",
+            cmd_low,
+        )
+        if proj_m:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", proj_m.group(1))]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", proj_m.group(2))]
+            if va or vb:
+                return {"action": "vector_proj", "a": va, "b": vb}
+
         jac_m = re.search(
             r"\bjaccard\s+(?:similarity|index)\b.*?\s*[\[\{]([^\]\}]*)[\]\}].*?[\[\{]([^\]\}]*)[\]\}]",
             cmd_text,
@@ -3274,6 +3304,15 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "spearman_corr":
+            return BrainResponse(reply=self._eval_spearman_corr(list(intent.get("x") or []), list(intent.get("y") or [])))
+
+        if action == "det_3x3":
+            return BrainResponse(reply=self._eval_det_3x3(list(intent.get("rows") or [])))
+
+        if action == "vector_proj":
+            return BrainResponse(reply=self._eval_vector_proj(list(intent.get("a") or []), list(intent.get("b") or [])))
 
         if action == "jaccard_sim":
             return BrainResponse(reply=self._eval_jaccard_sim(list(intent.get("a") or []), list(intent.get("b") or [])))
@@ -5455,6 +5494,58 @@ class UltronBrain:
         g = 1.0 - sum(p ** 2 for p in probs)
         fmt_g = str(int(round(g))) if abs(g - round(g)) < 1e-6 else str(round(g, 6))
         return f"**Gini Impurity:** **`{fmt_g}`** (normalized across {len(probs)} classes)"
+
+    @staticmethod
+    def _average_ranks(vals: list[float]) -> list[float]:
+        """Assign 1-based average ranks (handling ties) for Spearman correlation."""
+        indexed = sorted(enumerate(vals), key=lambda kv: kv[1])
+        ranks = [0.0] * len(vals)
+        i = 0
+        while i < len(indexed):
+            j = i + 1
+            while j < len(indexed) and indexed[j][1] == indexed[i][1]:
+                j += 1
+            avg_rank = (i + 1 + j) / 2.0
+            for k in range(i, j):
+                ranks[indexed[k][0]] = avg_rank
+            i = j
+        return ranks
+
+    @staticmethod
+    def _eval_spearman_corr(x: list[float], y: list[float]) -> str:
+        """Compute Spearman rank correlation rho (with tie-averaged ranks)."""
+        if len(x) < 2 or len(x) != len(y):
+            return f"Spearman correlation requires equal-length vectors of length >= 2 (`len(x)={len(x)}`, `len(y)={len(y)}`)."
+        rx = UltronBrain._average_ranks(x)
+        ry = UltronBrain._average_ranks(y)
+        res = UltronBrain._eval_pearson_corr(rx, ry)
+        return res.replace("Pearson Correlation (`r`)", "Spearman Rank Correlation (`ρ`)").replace(
+            "Pearson correlation `r`", "Spearman correlation `ρ`"
+        )
+
+    @staticmethod
+    def _eval_det_3x3(rows: list[list[float]]) -> str:
+        """Compute 3x3 matrix determinant via cofactor expansion."""
+        if len(rows) != 3 or any(len(r) != 3 for r in rows):
+            return "3x3 determinant requires exactly 3 rows of 3 numbers each."
+        (a, b, c), (d, e, f), (g, h, i) = rows
+        det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+        fmt_d = str(int(round(det))) if abs(det - round(det)) < 1e-6 else str(round(det, 6))
+        note = " (singular matrix)" if abs(det) < 1e-9 else ""
+        return f"**3x3 Matrix Determinant:** **`{fmt_d}`**{note}"
+
+    @staticmethod
+    def _eval_vector_proj(a: list[float], b: list[float]) -> str:
+        """Compute orthogonal projection of vector a onto non-zero vector b."""
+        if not a or len(a) != len(b):
+            return f"Vector projection requires non-empty equal-dimension vectors (`dim(a)={len(a)}`, `dim(b)={len(b)}`)."
+        bb = sum(y * y for y in b)
+        if bb == 0.0:
+            return "Cannot project onto a zero vector; target vector `b` must be non-zero."
+        scale = sum(x * y for x, y in zip(a, b)) / bb
+        proj = [scale * y for y in b]
+        fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-6 else str(round(v, 6))
+        return f"**Vector Projection (`proj_b(a)`):** **`[{', '.join(fmt(v) for v in proj)}]`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

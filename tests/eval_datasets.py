@@ -65,6 +65,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-50", "question": "pearson correlation [1, 2, 3] and [2, 4, 6]", "answer": "#### 1"},
     {"id": "GSM-51", "question": "jaccard similarity [1, 2, 3] and [2, 3, 4]", "answer": "#### 0.5"},
     {"id": "GSM-52", "question": "gini impurity [0.5, 0.5]", "answer": "#### 0.5"},
+    {"id": "GSM-53", "question": "spearman correlation [1, 2, 3, 4] and [4, 3, 2, 1]", "answer": "#### -1"},
+    {"id": "GSM-54", "question": "3x3 determinant [[1, 2, 3], [0, 1, 4], [5, 6, 0]]", "answer": "#### 1"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -349,6 +351,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def gini_impurity(counts: list[float]) -> float:\n    total = sum(counts)\n    if total <= 0:\n        return 0.0\n    return 1.0 - sum((c / total) ** 2 for c in counts)\n",
         "expect_clean": True,
         "tests": ["assert abs(gini_impurity([5, 5]) - 0.5) < 1e-9", "assert abs(gini_impurity([0.2, 0.8]) - 0.32) < 1e-9"],
+    },
+    {
+        "id": "HE-49",
+        "code": "def det3x3(m: list[list[float]]) -> float:\n    a, b, c = m[0]\n    d, e, f = m[1]\n    g, h, i = m[2]\n    return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)\n",
+        "expect_clean": True,
+        "tests": ["assert det3x3([[1, 2, 3], [0, 1, 4], [5, 6, 0]]) == 1", "assert det3x3([[1, 0, 0], [0, 2, 0], [0, 0, 3]]) == 6"],
+    },
+    {
+        "id": "HE-50",
+        "code": "def vector_proj_scalar(a: list[float], b: list[float]) -> float:\n    import math\n    nb = math.sqrt(sum(x * x for x in b))\n    return sum(x * y for x, y in zip(a, b)) / nb if nb else 0.0\n",
+        "expect_clean": True,
+        "tests": ["assert vector_proj_scalar([3, 4], [1, 0]) == 3.0", "assert vector_proj_scalar([0, 5], [0, 1]) == 5.0"],
     },
 ]
 

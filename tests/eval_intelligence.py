@@ -5823,6 +5823,151 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-31", "real_world_task_execution", "dev", "Clamp negative max_hops/zero timeout and block loopback redirect hops in _safe_http_get", rw_web_redirect_and_bounds_dev),
     ])
 
+    # --- V33 Expansion (+20 harder cases for Iterations 561-580; Total: 680) ---
+    def wa_edge_dump_timeout_clamp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from types import SimpleNamespace
+        from ultron.skills import edge_browser
+        from ultron.config import WebConfig
+
+        seen_timeouts: list[Any] = []
+
+        def fake_run(cmd, **kwargs):
+            seen_timeouts.append(kwargs.get("timeout"))
+            return SimpleNamespace(returncode=0, stdout="<html><body>" + ("x" * 150) + "</body></html>")
+
+        with patch("ultron.skills.edge_browser.find_edge_executable", return_value="msedge.exe"), patch(
+            "ultron.skills.edge_browser.subprocess.run", side_effect=fake_run
+        ):
+            ok, html, err = edge_browser.dump_dom_via_edge("https://example.com", WebConfig(edge_profile_path=""), timeout_sec=0)
+        return ok and bool(seen_timeouts) and seen_timeouts[0] >= 5, f"ok={ok}|t={seen_timeouts}|{err}"
+
+    def ed_butler_project_status_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.project_status(None)  # type: ignore[arg-type]
+        return (not res.get("ok")) and ("no project" in res.get("message", "").lower()), str(res)
+
+    def gk_event_sourcing_cqrs_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Event Sourcing and CQRS architecture")
+        low = r.reply.lower()
+        return ("event sourcing" in low) and ("cqrs" in low) and ("projection" in low or "read" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_load_balancer_consistent_hash_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare L4 vs L7 load balancing and consistent hashing")
+        low = r.reply.lower()
+        return ("l4" in low) and ("l7" in low) and ("consistent hashing" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_stack_heap_gc_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Stack vs Heap memory and Garbage Collection")
+        low = r.reply.lower()
+        return ("stack" in low) and ("heap" in low) and ("garbage collection" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_spearman_rank_corr_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("spearman correlation [10, 20, 30, 40] and [1, 2, 3, 4]")
+        return ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_det3x3_and_proj_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("3x3 determinant [[1, 2, 3], [0, 1, 4], [5, 6, 0]]")
+            r2 = b.process("project [3, 4] onto [1, 0]")
+        return ("1" in r1.reply) and ("[3, 0]" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_spearman_and_proj_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("spearman correlation [5, 5, 5] and [1, 2, 3]")
+            r2 = b.process("project [3, 4] onto [0, 0]")
+        ok = ("zero variance" in r1.reply.lower() or "constant" in r1.reply.lower()) and ("zero vector" in r2.reply.lower() or "non-zero" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_v33_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("spearman correlation [1, 2, 3] and [3, 2, 1] and then 3x3 determinant [[2, 0, 0], [0, 3, 0], [0, 0, 4]] and then project [6, 8] onto [1, 0]")
+        return ("-1" in r.reply) and ("24" in r.reply) and ("[6, 0]" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v33_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 54 and rep["humaneval_total"] >= 50, str(rep)
+
+    def cr_followup_cqrs_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Event Sourcing and CQRS architecture")
+            r = b.process("give me bullet points")
+        return ("-" in r.reply) and ("cqrs" in r.reply.lower() or "event" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_lb_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare L4 vs L7 load balancing and consistent hashing")
+            r = b.process("as a checklist")
+        return ("- [ ]" in r.reply) and ("l4" in r.reply.lower() or "consistent hashing" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_det3x3_singular_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("3x3 determinant [[1, 2, 3], [4, 5, 6], [7, 8, 9]]")
+        return ("0" in r.reply) and ("singular" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_spearman_ties_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("pls compute spearman correlation [1, 2, 2, 3] and [10, 20, 20, 30]")
+        return ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_proj_dim_mismatch_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("project [1, 2] onto [1, 0, 0]")
+        return ("equal" in r.reply.lower() or "dimension" in r.reply.lower()), r.reply
+
+    def nlu_informal_proj_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u please project [5, 12] onto [0, 1]")
+        return ("[0, 12]" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ed_rag_empty_query_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        hits = b.butler.rag.query(None)  # type: ignore[arg-type]
+        return hits == [], str(hits)
+
+    def db_traceback_indexerror_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "worker.py", line 27, in run\n    item = arr[9]\nIndexError: list index out of range')
+        low = r.reply.lower()
+        return ("indexerror" in low) and ("worker.py" in low) and ("27" in r.reply), r.reply[:110]
+
+    def pr_det3x3_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def det3x3(m: list[list[float]]) -> float:\n    a, b, c = m[0]\n    d, e, f = m[1]\n    g, h, i = m[2]\n    return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def rw_safety_block_rm_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import RiskLevel, check_command_safety
+
+        risk = check_command_safety("rm -rf /")
+        return risk == RiskLevel.BLOCKED, str(risk)
+
+    cases.extend([
+        EvalCase("WA-35", "windows_automation", "dev", "Clamp zero/negative timeout_sec in edge_browser.dump_dom_via_edge", wa_edge_dump_timeout_clamp_dev),
+        EvalCase("ED-42", "error_detection", "dev", "Guard None project name safely inside Butler.project_status", ed_butler_project_status_none_dev),
+        EvalCase("GK-32", "general_knowledge", "val", "Explain Event Sourcing and CQRS architecture offline", gk_event_sourcing_cqrs_val),
+        EvalCase("DM-33", "decision_making", "val", "Compare L4 vs L7 load balancing and consistent hashing offline", dm_load_balancer_consistent_hash_val),
+        EvalCase("PR-50", "programming", "dev", "Explain Stack vs Heap memory and Garbage Collection offline", pr_stack_heap_gc_dev),
+        EvalCase("DA-34", "data_analysis", "dev", "Compute Spearman rank correlation coefficient offline", da_spearman_rank_corr_dev),
+        EvalCase("PS-35", "problem_solving", "dev", "Compute 3x3 matrix determinant and orthogonal vector projection", ps_det3x3_and_proj_dev),
+        EvalCase("LR-36", "logical_reasoning", "val", "Enforce zero-variance Spearman guard and zero-vector projection guard", lr_spearman_and_proj_guards_val),
+        EvalCase("MS-28", "multi_step_instruction", "dev", "Chain Spearman correlation, 3x3 determinant, and vector projection", ms_three_v33_chain_dev),
+        EvalCase("RR-34", "research_retrieval", "val", "104-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v33_val),
+        EvalCase("CR-35", "context_retention", "val", "Follow-up bullet points preserve Event Sourcing & CQRS points", cr_followup_cqrs_bullets_val),
+        EvalCase("CI-33", "conversational_intelligence", "val", "Follow-up checklist conversion preserves load balancing & consistent hashing", ci_followup_lb_checklist_val),
+        EvalCase("MR-39", "mathematical_reasoning", "dev", "Detect singular 3x3 matrix with determinant 0", mr_det3x3_singular_dev),
+        EvalCase("CTH-32", "creative_thinking", "val", "Compute Spearman rank correlation with tied ranks under polite prefix", cth_spearman_ties_val),
+        EvalCase("CT-34", "critical_thinking", "dev", "Reject mismatched dimensions in vector projection cleanly", ct_proj_dim_mismatch_dev),
+        EvalCase("NLU-34", "natural_language_understanding", "val", "Normalize informal polite wrapper on vector projection", nlu_informal_proj_val),
+        EvalCase("ED-43", "error_detection", "val", "Return empty list cleanly on None query in RAGEngine.query", ed_rag_empty_query_none_val),
+        EvalCase("DB-36", "debugging", "val", "Pinpoint innermost IndexError frame file and line in traceback", db_traceback_indexerror_val),
+        EvalCase("PR-51", "programming", "dev", "Clean Python det3x3 helper passes AST static auditor with 0 findings", pr_det3x3_audit_dev),
+        EvalCase("RW-32", "real_world_task_execution", "dev", "Safety gate blocks destructive rm -rf / command", rw_safety_block_rm_dev),
+    ])
+
     return cases
 
 
@@ -5885,7 +6030,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 660)
+        self.assertGreaterEqual(rep["total_cases"], 680)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

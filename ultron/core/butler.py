@@ -86,7 +86,8 @@ class AIButler:
         return {"ok": True, "project": proj, "message": f"Switched active project to **{proj['name']}** (`{proj['path']}`)."}
 
     def project_status(self, name: str = "") -> dict[str, Any]:
-        proj = self.memory.get_project(name) if name.strip() else self.get_active_project()
+        clean_name = "" if name is None else str(name).strip()
+        proj = self.memory.get_project(clean_name) if clean_name else self.get_active_project()
         if not proj:
             return {"ok": False, "message": "No project registered yet. Use `register project <path>`."}
         root = Path(proj["path"])
