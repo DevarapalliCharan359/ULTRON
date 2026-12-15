@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # MapReduce & Shuffle Phase
+    if re.search(r"\bmapreduce\b", low) and re.search(r"\bshuffle\b|\bcombiner\b|\breduce\b", low):
+        return (
+            "**MapReduce, Combiner & Shuffle Architecture:**\n"
+            "- **Map**: Splits input shards across workers and emits `(key, value)` intermediate pairs in parallel.\n"
+            "- **Combiner (Mini-Reducer)**: Aggregates map outputs locally per worker before network transfer to cut I/O.\n"
+            "- **Shuffle & Sort -> Reduce**: Partitions, hashes, and sorts keys across the network so each reducer receives grouped values for a key."
+        )
+
+    # Two-Phase Locking (2PL) vs MVCC
+    if (re.search(r"\b2pl\b|\btwo[- ]?phase\s+locking\b", low)) and re.search(r"\bmvcc\b", low):
+        return (
+            "**Concurrency Control: Two-Phase Locking (2PL) vs. MVCC:**\n"
+            "- **Two-Phase Locking (2PL)**: Acquires shared/exclusive locks in a growing phase and releases in a shrinking phase; prevents anomalies but readers block writers.\n"
+            "- **MVCC (Multi-Version Concurrency Control)**: Keeps timestamped row versions so readers see consistent snapshots without blocking writers.\n"
+            "- **Tradeoff**: MVCC powers Postgres/InnoDB high read concurrency while requiring periodic vacuum/GC of old versions."
+        )
+
+    # Monotonic Stack & Monotonic Queue
+    if re.search(r"\bmonotonic\s+(?:stack|queue)\b", low):
+        return (
+            "**Monotonic Stack & Monotonic Queue (`O(N)`):**\n"
+            "- **Monotonic Stack**: Maintains increasing or decreasing elements, popping violated items on push to solve **Next Greater Element** and histogram area in **`O(N)`**.\n"
+            "- **Monotonic Deque**: Pops stale out-of-window indices from front and dominated values from back for **`O(N)` Sliding Window Maximum**.\n"
+            "- **Invariant**: Each element is pushed and popped at most once, guaranteeing linear amortized time."
+        )
+
     # Write-Ahead Logging (WAL) & Database Checkpointing
     if re.search(r"\bwrite[- ]ahead\s+log(?:ging)?\b|\bwal\b", low) and re.search(r"\bcheckpoint|\bdatabase\b|\bdurability\b|\blog", low):
         return (

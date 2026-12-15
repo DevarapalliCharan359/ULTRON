@@ -791,6 +791,20 @@
 - **Verification (`task-3917`)**: `compileall` clean; `eval_datasets.py`: **132 / 132** (`68/68` GSM8K, `64/64` HumanEval); `eval_intelligence.py`: **820 / 820 (100.0%)** Dev `398/398` + Val `422/422` (`520,230.4 ms`, **RSS `35.8 MB`**); `unittest`: **66 / 66 OK (`107.819s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (721+)
-- **Iterations 721–740 (V41 — 840 Cases; Subconscious/Email/Updater Audit & MapReduce/Two-Phase-Locking/Monotonic-Stack/MAPE/F1-Score/R2-Score)**: Audit `subconscious.py`, `email_skill.py`, and `system_updater.py` edge cases; expand Universal Assistant MapReduce & Shuffle, Two-Phase Locking (2PL) vs MVCC, and Monotonic Stack & Queue guides plus F1-Score (`precision`/`recall`), MAPE, and Cosine-Angle/Geometric Mean calculators; expand `eval_datasets.py` (`132 -> 136`) and `eval_intelligence.py` (`820 -> 840`).
+## Iterations 721–722 — Subconscious None-Fact Audit & V41 Pre-Fix Baseline
+- **Objective**: Audit `subconscious.py` `learn_fact(None)` handling, expand Universal Assistant MapReduce/2PL-MVCC/Monotonic-Stack & F1/MAPE/Geometric-Mean tools (`132 -> 136` Datasets, `820 -> 840` Benchmark), and capture Pre-Fix V41 Baseline.
+- **Pre-Fix Baseline (`task-3942`)**: `133 / 136` Datasets (`68/70` GSM8K, `65/66` HumanEval); `794 / 840 (94.5%)` Benchmark (`400/408` Dev, `394/432` Val, `522,128.2 ms`, RSS `97.6 MB`).
+
+## Iterations 723–740 — Subconscious Guard, MapReduce/MVCC/MonoStack Guides & F1/MAPE/GeomMean (840 / 840 Verified)
+- **Objective**: Guard `None`/blank inputs in `SubconsciousEngine.learn_fact()`, deepen Universal Assistant big-data/concurrency/linear-time algorithms, and verify `840 / 840` + `67 / 67 OK`.
+- **Changes**:
+  - `ultron/core/subconscious.py`: Guarded `None` / non-`str` / blank facts cleanly inside `learn_fact()`.
+  - `ultron/core/universal_assistant.py`: Added MapReduce & Shuffle, Two-Phase Locking (2PL) vs MVCC, and Monotonic Stack & Monotonic Queue guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_f1_score()`, `_eval_mape()`, and `_eval_geom_mean()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`136 / 136`), benchmark (`840 / 840`), added `test_mission_iterations_721_to_740_subconscious_mapreduce_mvcc_monostack_f1_mape_geomean_v41`, and verified **840 / 840 OK** (`task-3973`).
+- **Verification (`task-3973`)**: `compileall` clean; `eval_datasets.py`: **136 / 136** (`70/70` GSM8K, `66/66` HumanEval); `eval_intelligence.py`: **840 / 840 (100.0%)** Dev `408/408` + Val `432/432` (`491,996.0 ms`, RSS `312.0 MB`); `unittest`: **67 / 67 OK (`59.400s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (741+)
+- **Iterations 741–760 (V42 — 860 Cases; Email/CLI Audit & GraphQL-vs-REST-vs-gRPC/Zero-Copy/Fenwick-Tree/R2-Score/Log-Loss/Harmonic-Mean)**: Audit `email_skill.py` and `cli.py` edge cases; expand Universal Assistant Zero-Copy I/O (`sendfile`/`mmap`), Fenwick Tree (Binary Indexed Tree) vs Segment Tree, and Circuit-Breaker/Bulkhead/Saga recap guides plus R² Coefficient of Determination, Binary Log-Loss, and Harmonic Mean calculators; expand `eval_datasets.py` (`136 -> 140`) and `eval_intelligence.py` (`840 -> 860`).
 

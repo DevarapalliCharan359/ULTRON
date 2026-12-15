@@ -1351,6 +1351,30 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        f1_m = re.search(
+            r"\bf1\s+score\b.*?\bprecision\s*=?\s*(-?\d+(?:\.\d+)?).*?\brecall\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if f1_m:
+            return {"action": "f1_score", "p": float(f1_m.group(1)), "r": float(f1_m.group(2))}
+
+        mape_m = re.search(
+            r"\bmape\b.*?\bactual\s*\[([^\]]*)\].*?\bpred\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if mape_m:
+            yt = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", mape_m.group(1))]
+            yp = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", mape_m.group(2))]
+            return {"action": "mape_calc", "y_true": yt, "y_pred": yp}
+
+        gmean_m = re.search(
+            r"\bgeometric\s+mean\b.*?\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if gmean_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", gmean_m.group(1))]
+            return {"action": "geom_mean_v41", "vals": vals}
+
         rmse_m = re.search(
             r"\brmse\b.*?\bactual\s*\[([^\]]*)\].*?\bpred\s*\[([^\]]*)\]",
             cmd_low,
@@ -3482,6 +3506,17 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "f1_score":
+            return BrainResponse(reply=self._eval_f1_score(float(intent.get("p", 0.0)), float(intent.get("r", 0.0))))
+
+        if action == "mape_calc":
+            return BrainResponse(
+                reply=self._eval_mape(list(intent.get("y_true") or []), list(intent.get("y_pred") or []))
+            )
+
+        if action == "geom_mean_v41":
+            return BrainResponse(reply=self._eval_geom_mean(list(intent.get("vals") or [])))
 
         if action == "rmse_calc":
             return BrainResponse(
@@ -6026,6 +6061,39 @@ class UltronBrain:
         val = math.tanh(float(x))
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**Tanh (`tanh({x:g})`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_f1_score(p: float, r: float) -> str:
+        """Compute harmonic F1-score = 2 * P * R / (P + R)."""
+        if not (0.0 <= p <= 1.0 and 0.0 <= r <= 1.0):
+            return "F1-score requires precision and recall in `[0, 1]`."
+        if p + r == 0.0:
+            return "**F1-Score:** **`0`** (precision + recall = 0)"
+        val = (2.0 * p * r) / (p + r)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**F1-Score:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_mape(y_true: list[float], y_pred: list[float]) -> str:
+        """Compute Mean Absolute Percentage Error (MAPE %)."""
+        if not y_true or len(y_true) != len(y_pred):
+            return f"MAPE requires non-empty equal-length vectors (`len(actual)={len(y_true)}`, `len(pred)={len(y_pred)}`)."
+        if any(a == 0.0 for a in y_true):
+            return "MAPE requires non-zero actual values (`actual != 0`)."
+        val = 100.0 * sum(abs((a - b) / a) for a, b in zip(y_true, y_pred)) / len(y_true)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**MAPE:** **`{fmt_v}%`**"
+
+    @staticmethod
+    def _eval_geom_mean(vals: list[float]) -> str:
+        """Compute geometric mean (prod(x_i))^(1/n) for positive numbers."""
+        import math
+
+        if not vals or any(v <= 0.0 for v in vals):
+            return "Geometric mean requires a non-empty list of strictly positive numbers (`x > 0`)."
+        val = math.exp(sum(math.log(v) for v in vals) / len(vals))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Geometric Mean:** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

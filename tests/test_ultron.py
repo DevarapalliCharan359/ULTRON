@@ -2643,6 +2643,33 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_721_to_740_subconscious_mapreduce_mvcc_monostack_f1_mape_geomean_v41(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertEqual(brain.butler.subconscious.learn_fact(None), {})  # type: ignore[arg-type]
+
+                mr = brain.process("Explain MapReduce, Combiner, and the Shuffle phase").reply.lower()
+                self.assertIn("shuffle", mr)
+                mvcc = brain.process("Compare Two-Phase Locking (2PL) vs MVCC concurrency control").reply.lower()
+                self.assertIn("mvcc", mvcc)
+                ms = brain.process("Explain Monotonic Stack and Monotonic Queue algorithms").reply.lower()
+                self.assertIn("monotonic stack", ms)
+
+                self.assertIn("0.8", brain.process("f1 score precision 0.8 recall 0.8").reply)
+                self.assertIn("0", brain.process("f1 score precision 0 recall 0").reply)
+                self.assertIn("10", brain.process("mape actual [100, 200] pred [90, 220]").reply)
+                self.assertIn("4", brain.process("geometric mean [2, 8]").reply)
+                self.assertIn("positive", brain.process("geometric mean [-2, 8]").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -219,7 +219,7 @@ class SubconsciousEngine:
 
     def learn_fact(self, fact: str, kind: str = "fact", topic: str = "user") -> dict[str, Any]:
         """Explicitly store a subconscious memory and index it in RAG."""
-        if _looks_like_secret(fact):
+        if not isinstance(fact, str) or not fact.strip() or _looks_like_secret(fact):
             return {}
         rec = self.memory.upsert_subconscious_memory(kind, topic, fact, confidence=1.0)
         self.rag.add_text_document(

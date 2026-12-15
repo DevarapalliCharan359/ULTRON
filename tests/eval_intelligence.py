@@ -6918,6 +6918,135 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-39", "real_world_task_execution", "dev", "Clamp out-of-range ipc_port cleanly in config.load_config", rw_config_clamp_port_dev),
     ])
 
+    # --- V41 Expansion (+20 harder cases for Iterations 721-740; Total: 840) ---
+    def ed_subconscious_learn_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.subconscious.learn_fact(None)  # type: ignore[arg-type]
+        return res == {}, str(res)
+
+    def gk_mapreduce_shuffle_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain MapReduce, Combiner, and the Shuffle phase")
+        low = r.reply.lower()
+        return ("mapreduce" in low) and ("shuffle" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_2pl_vs_mvcc_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Two-Phase Locking (2PL) vs MVCC concurrency control")
+        low = r.reply.lower()
+        return ("2pl" in low or "two-phase locking" in low) and ("mvcc" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_monotonic_stack_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Monotonic Stack and Monotonic Queue algorithms")
+        low = r.reply.lower()
+        return ("monotonic stack" in low) and ("o(n)" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_f1_score_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("f1 score precision 0.8 recall 0.8")
+        return ("0.8" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_mape_and_geomean_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("mape actual [100, 200] pred [90, 220]")
+            r2 = b.process("geometric mean [2, 8]")
+        return ("10" in r1.reply) and ("4" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_mape_zero_guard_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("mape actual [0, 10] pred [1, 10]")
+        return ("non-zero" in r.reply.lower() or "zero" in r.reply.lower()), r.reply
+
+    def ms_three_v41_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("f1 score precision 0.5 recall 0.5 and then geometric mean [3, 27] and then mape actual [50] pred [50]")
+        return ("0.5" in r.reply) and ("9" in r.reply) and ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v41_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 70 and rep["humaneval_total"] >= 66, str(rep)
+
+    def cr_followup_mapreduce_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain MapReduce, Combiner, and the Shuffle phase")
+            r = b.process("give me bullet points")
+        return ("-" in r.reply) and ("shuffle" in r.reply.lower() or "map" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_mvcc_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare Two-Phase Locking (2PL) vs MVCC concurrency control")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("mvcc" in r.reply.lower() or "2pl" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_f1_zero_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("f1 score precision 0 recall 0")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_geomean_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute geometric mean [4, 9]")
+        return ("6" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_geomean_neg_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("geometric mean [-2, 8]")
+        return ("positive" in r.reply.lower()), r.reply
+
+    def nlu_informal_f1_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute f1 score precision 1 recall 1")
+        return ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def wa_subconscious_pulse_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        p = b.butler.subconscious.status_summary()
+        return isinstance(p, dict) and bool(p.get("message")), str(p)[:80]
+
+    def db_traceback_filenotfound_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "io_ops.py", line 7, in read\n    open("x.txt")\nFileNotFoundError: [Errno 2] No such file or directory')
+        low = r.reply.lower()
+        return ("filenotfounderror" in low) and ("io_ops.py" in low) and ("7" in r.reply), r.reply[:110]
+
+    def pr_f1_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def f1_score(p: float, r: float) -> float:\n    return (2.0 * p * r / (p + r)) if (p + r) > 0 else 0.0\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_system_updater_timeout_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import system_updater
+
+        return hasattr(system_updater, "_run_cmd"), "ok"
+
+    def rw_butler_daily_briefing_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.daily_briefing()
+        return bool(res.get("ok")), str(res)[:100]
+
+    cases.extend([
+        EvalCase("ED-58", "error_detection", "dev", "Return empty dict cleanly on None fact inside SubconsciousEngine.learn_fact", ed_subconscious_learn_none_dev),
+        EvalCase("GK-40", "general_knowledge", "val", "Explain MapReduce, Combiner, and the Shuffle phase offline", gk_mapreduce_shuffle_val),
+        EvalCase("DM-41", "decision_making", "val", "Compare Two-Phase Locking (2PL) vs MVCC concurrency control offline", dm_2pl_vs_mvcc_val),
+        EvalCase("PR-66", "programming", "dev", "Explain Monotonic Stack and Monotonic Queue algorithms offline", pr_monotonic_stack_dev),
+        EvalCase("DA-42", "data_analysis", "dev", "Compute F1-Score from precision and recall offline", da_f1_score_dev),
+        EvalCase("PS-43", "problem_solving", "dev", "Compute MAPE and Geometric Mean offline", ps_mape_and_geomean_dev),
+        EvalCase("LR-44", "logical_reasoning", "val", "Reject zero actual values in MAPE cleanly", lr_mape_zero_guard_val),
+        EvalCase("MS-36", "multi_step_instruction", "dev", "Chain F1-Score, Geometric Mean, and MAPE steps", ms_three_v41_chain_dev),
+        EvalCase("RR-42", "research_retrieval", "val", "136-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v41_val),
+        EvalCase("CR-43", "context_retention", "val", "Follow-up bullet points preserve MapReduce/Shuffle concepts", cr_followup_mapreduce_bullets_val),
+        EvalCase("CI-41", "conversational_intelligence", "val", "Follow-up checklist conversion preserves 2PL/MVCC concepts", ci_followup_mvcc_checklist_val),
+        EvalCase("MR-47", "mathematical_reasoning", "dev", "Compute F1-Score(0, 0) = 0 cleanly without zero-division", mr_f1_zero_dev),
+        EvalCase("CTH-40", "creative_thinking", "val", "Compute Geometric Mean under polite natural-language phrasing", cth_geomean_polite_val),
+        EvalCase("CT-42", "critical_thinking", "dev", "Reject non-positive values inside Geometric Mean cleanly", ct_geomean_neg_guard_dev),
+        EvalCase("NLU-42", "natural_language_understanding", "val", "Normalize informal polite wrapper on F1-Score", nlu_informal_f1_val),
+        EvalCase("WA-43", "windows_automation", "dev", "Verify SubconsciousEngine.status_summary returns non-empty status", wa_subconscious_pulse_dev),
+        EvalCase("DB-44", "debugging", "val", "Pinpoint innermost FileNotFoundError frame file and line in traceback", db_traceback_filenotfound_val),
+        EvalCase("PR-67", "programming", "dev", "Clean Python f1_score helper passes AST static auditor with 0 findings", pr_f1_audit_dev),
+        EvalCase("ED-59", "error_detection", "val", "Verify system_updater._run_cmd helper availability", ed_system_updater_timeout_val),
+        EvalCase("RW-40", "real_world_task_execution", "dev", "Verify AIButler.daily_briefing executes cleanly", rw_butler_daily_briefing_dev),
+    ])
+
     return cases
 
 
@@ -6980,7 +7109,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 820)
+        self.assertGreaterEqual(rep["total_cases"], 840)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

@@ -81,6 +81,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-66", "question": "euclidean distance [1, 2, 3] and [4, 6, 3]", "answer": "#### 5"},
     {"id": "GSM-67", "question": "mae actual [2, 4, 6] pred [1, 4, 5]", "answer": "#### 0.666667"},
     {"id": "GSM-68", "question": "tanh 0", "answer": "#### 0"},
+    {"id": "GSM-69", "question": "f1 score precision 0.8 recall 0.8", "answer": "#### 0.8"},
+    {"id": "GSM-70", "question": "mape actual [100, 200] pred [90, 220]", "answer": "#### 10"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -461,6 +463,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def rmse(y_true: list[float], y_pred: list[float]) -> float:\n    import math\n    return math.sqrt(sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true))\n",
         "expect_clean": True,
         "tests": ["assert rmse([1, 2, 3], [1, 2, 3]) == 0.0", "assert rmse([0, 0], [3, 4]) == 3.5355339059327378"],
+    },
+    {
+        "id": "HE-65",
+        "code": "def f1_score(p: float, r: float) -> float:\n    return (2.0 * p * r / (p + r)) if (p + r) > 0 else 0.0\n",
+        "expect_clean": True,
+        "tests": ["assert abs(f1_score(0.8, 0.8) - 0.8) < 1e-9", "assert f1_score(0.0, 0.0) == 0.0"],
+    },
+    {
+        "id": "HE-66",
+        "code": "def mape(y_true: list[float], y_pred: list[float]) -> float:\n    return 100.0 * sum(abs((a - b) / a) for a, b in zip(y_true, y_pred)) / len(y_true)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(mape([100.0, 200.0], [90.0, 220.0]) - 10.0) < 1e-9", "assert mape([50.0], [50.0]) == 0.0"],
     },
 ]
 

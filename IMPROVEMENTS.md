@@ -109,3 +109,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 701–720 (V40 — 820 Cases)
 - Guarded `None`/blank expressions in `safety.eval_safe_math()` (`safety.py`); added Write-Ahead Logging (WAL) & Checkpointing, Blue-Green vs Canary vs Shadow Deployments, and Backtracking & Branch-and-Bound guides (`universal_assistant.py`) plus RMSE, MAE, and `tanh(x)` calculators (`brain.py`); expanded `eval_datasets.py` (`132 / 132`) and verified **820 / 820 V40 Pass** (`520,230.4 ms`, **35.8 MB RSS**) + **66 / 66 OK (`107.819s`)**.
+
+### Iterations 721–740 (V41 — 840 Cases)
+- Guarded `None`/blank facts in `SubconsciousEngine.learn_fact()` (`subconscious.py`); added MapReduce & Shuffle, Two-Phase Locking (2PL) vs MVCC, and Monotonic Stack & Monotonic Queue guides (`universal_assistant.py`) plus F1-Score, MAPE, and Geometric Mean calculators (`brain.py`); expanded `eval_datasets.py` (`136 / 136`) and verified **840 / 840 V41 Pass** (`491,996.0 ms`) + **67 / 67 OK (`59.400s`)**.

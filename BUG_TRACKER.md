@@ -117,3 +117,4 @@
 | BUG-109 | Audit + Eval `WA-40` (`V38`) | `audio_devices.py` | `resolve_device(kind, None)` crashed `AttributeError` calling `query.strip()` | Fixed & Verified | Iter 663–680 |
 | BUG-110 | Audit + Eval `ED-54` (`V39`) | `agent_builder.py` | `AgentBuilder.audit_python_code(None)` crashed `TypeError` in `ast.parse(None)` | Fixed & Verified | Iter 683–700 |
 | BUG-111 | Audit + Eval `ED-56` (`V40`) | `safety.py` | `eval_safe_math(None)` raised `TypeError` in `ast.parse(None)` instead of returning `None` | Fixed & Verified | Iter 703–720 |
+| BUG-112 | Audit + Eval `ED-58` (`V41`) | `subconscious.py` | `SubconsciousEngine.learn_fact(None)` passed `None` into `_looks_like_secret()` and SQLite upsert | Fixed & Verified | Iter 723–740 |
