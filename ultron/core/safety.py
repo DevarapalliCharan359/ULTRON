@@ -86,8 +86,11 @@ def eval_safe_math(expr: str) -> float | None:
     def _eval(node: ast.AST) -> float:
         if isinstance(node, ast.Expression):
             return _eval(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-            return float(node.value)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            val = float(node.value)
+            if not math.isfinite(val):
+                raise ValueError("Non-finite number")
+            return val
         if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
             return float(unary_ops[type(node.op)](_eval(node.operand)))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sqrt" and len(node.args) == 1:
@@ -98,9 +101,12 @@ def eval_safe_math(expr: str) -> float | None:
         if isinstance(node, ast.BinOp) and type(node.op) in ops:
             left = _eval(node.left)
             right = _eval(node.right)
-            if isinstance(node.op, ast.Pow) and abs(right) > 100:
+            if isinstance(node.op, ast.Pow) and (abs(right) > 100 or (abs(left) > 1e6 and abs(right) > 20)):
                 raise ValueError("Exponent too large")
-            return float(ops[type(node.op)](left, right))
+            out = float(ops[type(node.op)](left, right))
+            if not math.isfinite(out):
+                raise ValueError("Non-finite result")
+            return out
         raise ValueError("Unsupported math expression")
 
     try:

@@ -39,6 +39,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-24", "question": "compound interest on 10000 at 8% for 3 years compounded quarterly", "answer": "#### 12682.42"},
     {"id": "GSM-25", "question": "bayes sensitivity 0.9 specificity 0.95 prevalence 0.01", "answer": "#### 15.38"},
     {"id": "GSM-26", "question": "volume of pyramid base 6 height 5", "answer": "#### 60"},
+    {"id": "GSM-27", "question": "surface area of sphere radius 3", "answer": "#### 113.0973"},
+    {"id": "GSM-28", "question": "area of trapezoid bases 6 and 10 height 4", "answer": "#### 32"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -167,6 +169,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def has_unique_chars(s: str) -> bool:\n    return len(set(s)) == len(s)\n",
         "expect_clean": True,
         "tests": ["assert has_unique_chars('ultron') is True", "assert has_unique_chars('butler_e') is False"],
+    },
+    {
+        "id": "HE-23",
+        "code": "def is_sorted(nums: list[int]) -> bool:\n    return all(nums[i] <= nums[i + 1] for i in range(len(nums) - 1))\n",
+        "expect_clean": True,
+        "tests": ["assert is_sorted([1, 2, 2, 5]) is True", "assert is_sorted([3, 1, 2]) is False", "assert is_sorted([]) is True"],
+    },
+    {
+        "id": "HE-24",
+        "code": "def dot_vec(a: list[int], b: list[int]) -> int:\n    return sum(x * y for x, y in zip(a, b))\n",
+        "expect_clean": True,
+        "tests": ["assert dot_vec([1, 2, 3], [4, 5, 6]) == 32", "assert dot_vec([], []) == 0"],
     },
 ]
 

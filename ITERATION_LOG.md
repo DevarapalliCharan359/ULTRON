@@ -482,3 +482,21 @@
 ## Next Planned Iterations (301+)
 - **Iterations 301–320 (V20 — 420 Cases)**: Audit remaining sections of `config.py` (`56–204`), `brain.py` helper methods (`3250–3805`), `edge_browser.py` edge cases, and `butler.py`/`subconscious.py` cross-module edges; add 3D sphere surface area & torus volume, quadratic vertex `(h, k)` form, SQL query linter/formatter, Kubernetes/Docker exit code reference (`OOMKilled 137`, `SIGTERM 143`, `SIGSEGV 139`), and Python `KeyError`/`AttributeError` context tips to `brain.py`; expand `eval_datasets.py` (`48 -> 52`) and `eval_intelligence.py` (`400 -> 420` V20 cases).
 
+## Iterations 301–302 — Config/Safety/Planner/Undo Audit, 52-Item Dataset Suite & 420-Case V20 Baseline
+- **Objective**: Audit `config.py` (`55–204`), `safety.py` (`90–110`), `task_runner.py` (`185–455`), and `brain.py` (`3570–3820`); expand `eval_datasets.py` (`48 -> 52`) and `eval_intelligence.py` (`400 -> 420` V20 cases).
+- **Pre-Fix V20 Baseline**: **393 / 420 (93.6%)** (Dev `197/205 = 96.1%`, Val `196/215 = 91.2%`, `202,979.2 ms`, RSS `598.9 MB`, Datasets `50/52`), surfacing concrete bugs (`CT-21` `load_config` `AttributeError` on non-dict JSON & negative/null field leak, `ED-21` `eval_safe_math` boolean constants / huge power / `-"abc"` negation, `CI-20` `"turn off dark mode"` contradiction miss & multi-step `pending_action` overwrite, `ER-24` corrupted undo payload `ValueError`, `MR-26`, `PS-22`, `DA-21`, `GK-19`, `DB-23`, `PR-34`, `RR-11..21` `52/52`, `LR-23`, `DM-20`, `NLU-21`, `CTH-19`, `MS-15`, `PR-35`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 303–320 — Config/AST/Planner/Undo Hardening, Vertex/IQR/ExitCode/SQL Tools & V20 Verification
+- **Objective**: Fix every surfaced V20 bug cleanly without duplicating logic and verify the full benchmark and regression suite.
+- **Changes**:
+  - `config.py` & `safety.py`: Restricted `_merge_dataclass` to actual `dataclasses.fields()`, skipped `None` over non-null defaults, checked `isinstance(raw, dict)`, and clamped `rag_top_k`/`timeout_sec`/`ipc_port`; excluded `bool` AST constants in `eval_safe_math()` and guarded huge base exponents + non-finite outputs.
+  - `task_runner.py`: Recognized `"turn off/disable dark mode"` as `"light"` in contradiction detection and `use_dark`, and preserved primary `pending_action` while noting queued secondary confirmations.
+  - `brain.py`: Guarded `_eval_safe_boolean` against non-numeric unary negation (`-"abc"`) and `_undo_action_record` against non-integer/malformed undo payloads; added torus volume, sphere surface area, trapezoid/ellipse area, `_quadratic_vertex()`, `_calc_iqr_stats()`, `_lookup_container_exit_code()`, `CrashLoopBackOff`/`NoneType` `AttributeError` rules, and quote-preserving single-pass `_format_sql_query()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`, `README.md`: Expanded datasets (`52 / 52`), added `test_mission_iterations_301_to_316_config_safety_planner_v20`, verified **420 / 420 V20**, and synced `README.md` + docs.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **52 / 52** (`28/28` GSM8K, `24/24` HumanEval); `eval_intelligence.py`: **420 / 420 (100.0%)** Dev `205/205` + Val `215/215` (`200,395.7 ms`, **2.6s faster than V20 baseline**, RSS `600.0 MB`); `unittest`: **47 / 47 OK (`258.398s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (321+)
+- **Iterations 321–340 (V21 — 440 Cases)**: Audit remaining paths in `edge_browser.py`, `subconscious.py`, `agent_builder.py` (`1–177` & `260–348`), and `brain.py` (`2235–3570` / remaining handlers); add binomial probability (`B(n, k, p)`), RGB <-> Hex color converter, URL/CORS SameSite cookie security explainer, Git merge-conflict & rebase recovery diagnostic rules, and harmonic/arithmetic/geometric checks + median absolute deviation (`MAD`) vs variance summary; expand `eval_datasets.py` (`52 -> 56`) and `eval_intelligence.py` (`420 -> 440` V21 cases).
+

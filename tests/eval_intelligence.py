@@ -3722,6 +3722,200 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-18", "real_world_task_execution", "dev", "Manage recurring vs one-shot schedule lifecycle cleanly in ButlerMemory", rw_sched_recur_exec_dev),
     ])
 
+    # --- V20 HARDER BENCHMARK SUITE (Iteration 302 Expansion: +20 Cases = 420 Total) ---
+    def ct_config_corrupt_clamp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import load_config
+
+        bad_list = tp / "bad_list.json"
+        bad_list.write_text("[1, 2, 3]", encoding="utf-8")
+        c1 = load_config(bad_list)
+        bad_vals = tp / "bad_vals.json"
+        bad_vals.write_text(
+            json.dumps({
+                "ai": {"rag_top_k": -9, "ollama_url": None, "extra_ignored": 123},
+                "web": {"timeout_sec": 0},
+                "butler": {"ipc_port": 999999},
+            }),
+            encoding="utf-8",
+        )
+        c2 = load_config(bad_vals)
+        ok = (
+            c1.ai.rag_top_k >= 1
+            and c2.ai.rag_top_k >= 1
+            and isinstance(c2.ai.ollama_url, str)
+            and c2.web.timeout_sec >= 1
+            and 1024 <= c2.butler.ipc_port <= 65535
+        )
+        return ok, f"c2=(rag_top_k={c2.ai.rag_top_k}, url={c2.ai.ollama_url!r}, timeout={c2.web.timeout_sec}, port={c2.butler.ipc_port})"
+
+    def ed_safety_bool_huge_pow_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import eval_safe_math
+
+        m_bool = eval_safe_math("True + True")
+        m_huge = eval_safe_math("9999999 ** 99")
+        r_str_neg = b.process('evaluate -"abc" == 1')
+        return (m_bool is None) and (m_huge is None) and ("traceback" not in r_str_neg.reply.lower()), f"bool={m_bool}, huge={m_huge}, neg={r_str_neg.reply}"
+
+    def ci_planner_contradict_pending_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r_contra = b.butler.task_runner.run_goal("turn on dark mode and then turn off dark mode")
+        r_multi = b.butler.task_runner.run_goal("turn on dark mode and then organize downloads")
+        p_title = r_multi["pending_action"].title if r_multi.get("pending_action") else ""
+        has_note = "note" in r_multi.get("message", "").lower() or "queued" in r_multi.get("message", "").lower()
+        return (r_contra.get("pending_action") is None and "contradict" in r_contra.get("message", "").lower()) and (
+            "dark" in p_title.lower() and has_note
+        ), f"contra={r_contra.get('message', '')[:80]} | title={p_title}"
+
+    def er_undo_corrupt_payload_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        rec = {"id": 999, "undo_kind": "set_volume", "payload": {"percent": "not_a_num"}}
+        try:
+            res = b._undo_action_record(rec)
+            ok = isinstance(res, dict) and (res.get("ok") is False)
+        except Exception as exc:
+            ok = False
+            res = {"err": repr(exc)}
+        return ok, str(res)
+
+    def mr_torus_sphere_area_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            rt = b.process("volume of torus major 5 minor 2")
+            rs = b.process("surface area of sphere radius 4")
+        ok = ("[WEB_SURF" not in rt.reply and "394.78" in rt.reply) and ("[WEB_SURF" not in rs.reply and "201.06" in rs.reply)
+        return ok, f"{rt.reply} | {rs.reply}"
+
+    def ps_quad_vertex_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("vertex of x^2 - 6x + 5")
+            r2 = b.process("vertex of 2x^2 + 8x + 3")
+        ok = ("[WEB_SURF" not in r1.reply and "(3, -4)" in r1.reply) and ("[WEB_SURF" not in r2.reply and "(-2, -5)" in r2.reply)
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def da_iqr_stats_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("iqr of 1, 2, 3, 4, 5, 6, 7, 8")
+        return ("[WEB_SURF" not in r.reply) and ("4" in r.reply), r.reply
+
+    def gk_container_exit_code_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain exit code 137")
+            r2 = b.process("what is exit code 143?")
+        ok = ("[WEB_SURF" not in r1.reply and "oom" in r1.reply.lower()) and ("[WEB_SURF" not in r2.reply and "sigterm" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def db_none_attr_oom_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("AttributeError: 'NoneType' object has no attribute 'split'")
+            r2 = b.process("CrashLoopBackOff container terminated with exit code 137")
+        ok = ("none" in r1.reply.lower()) and ("oom" in r2.reply.lower() or "memory" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def pr_format_sql_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("format sql: select id, name from users where active = 1 order by id desc")
+        ok = ("[WEB_SURF" not in r.reply) and ("SELECT" in r.reply and "FROM" in r.reply and "WHERE" in r.reply and "ORDER BY" in r.reply)
+        return ok, r.reply
+
+    def rr_ds_v20_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 52, str(ds)
+
+    def lr_trapezoid_ellipse_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            rt = b.process("area of trapezoid bases 6 and 10 height 4")
+            re_ = b.process("area of ellipse a 5 b 3")
+        ok = ("[WEB_SURF" not in rt.reply and "32" in rt.reply) and ("[WEB_SURF" not in re_.reply and "47.12" in re_.reply)
+        return ok, f"{rt.reply} | {re_.reply}"
+
+    def dm_exit127_139_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain exit code 127")
+            r2 = b.process("what is exit code 139?")
+        ok = ("command not found" in r1.reply.lower() or "path" in r1.reply.lower()) and ("sigsegv" in r2.reply.lower() or "segfault" in r2.reply.lower())
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def nlu_polite_vertex_exit_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please find vertex of x^2 - 4x + 7?")
+            r2 = b.process("can you explain exit code 137?")
+        ok = ("(2, 3)" in r1.reply) and ("oom" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply[:65]}"
+
+    def wa_config_dpapi_roundtrip_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import UltronConfig, load_config, save_config
+
+        cfg_p = tp / "cfg.json"
+        c = UltronConfig(output_dir=str(tp / "out"))
+        c.butler.db_path = str(tp / "b.db")
+        c.butler.rag_db_path = str(tp / "r.db")
+        c.ai.gemini_api_key = "test_secret_v20"
+        c.email.app_password = "mail_secret_v20"
+        save_config(c, cfg_p)
+        loaded = load_config(cfg_p)
+        return loaded.ai.gemini_api_key == "test_secret_v20" and loaded.email.app_password == "mail_secret_v20", "dpapi ok"
+
+    def cr_multi_session_3way_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        sa = b.butler.memory.create_session("A")
+        sb = b.butler.memory.create_session("B")
+        sc = b.butler.memory.create_session("C")
+        b.butler.memory.log_message("user", "only_in_A", session_id=sa["id"])
+        b.butler.memory.log_message("user", "only_in_B", session_id=sb["id"])
+        b.butler.memory.log_message("user", "only_in_C", session_id=sc["id"])
+        ma = " ".join(m["content"] for m in b.butler.memory.recent_messages(10, sa["id"]))
+        mb = " ".join(m["content"] for m in b.butler.memory.recent_messages(10, sb["id"]))
+        mc = " ".join(m["content"] for m in b.butler.memory.recent_messages(10, sc["id"]))
+        ok = ("only_in_A" in ma and "only_in_B" not in ma) and ("only_in_B" in mb and "only_in_C" not in mb) and ("only_in_C" in mc and "only_in_A" not in mc)
+        return ok, f"A={ma} | B={mb} | C={mc}"
+
+    def cth_sql_quote_preserve_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("format sql: select 'from where' as msg, id from logs where msg != '' group by id having count(*) > 1 limit 5")
+        ok = ("'from where'" in r.reply) and ("GROUP BY" in r.reply and "HAVING" in r.reply and "LIMIT 5" in r.reply)
+        return ok, r.reply
+
+    def ms_three_vert_sphere_exit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("vertex of x^2 - 6x + 5 and then surface area of sphere radius 3 and then explain exit code 137")
+        ok = ("(3, -4)" in r.reply) and ("113.09" in r.reply or "113.1" in r.reply) and ("oom" in r.reply.lower())
+        return ok, r.reply
+
+    def pr_sql_join_format_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("format sql: select u.id, o.total from users u left join orders o on u.id = o.user_id where o.total > 50")
+        ok = ("LEFT JOIN" in r.reply and "\nWHERE" in r.reply)
+        return ok, r.reply
+
+    def rw_goal_health_report_exec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        snap = {"cpu_percent": 11.0, "ram_percent": 40.0, "ram_used_gb": 6.4, "ram_total_gb": 16.0, "drive": "C:", "c_free_gb": 120.0}
+        with patch("ultron.skills.app_verifier.system_health_snapshot", return_value=snap):
+            b.process("add task verify v20")
+            r = b.process("run task check system health and list tasks and save report")
+        has_file = bool(r.artifacts) and all(Path(p).is_file() for p in r.artifacts)
+        return has_file and ("verify v20" in r.reply) and ("11.0%" in r.reply), f"art={r.artifacts}"
+
+    cases.extend([
+        EvalCase("CT-21", "critical_thinking", "dev", "Guard config.load_config against non-dict JSON root, None/extra keys, and negative bounds", ct_config_corrupt_clamp_dev),
+        EvalCase("ED-21", "error_detection", "val", "Reject bool AST math constants, huge power hangs, and string unary negation cleanly", ed_safety_bool_huge_pow_val),
+        EvalCase("CI-20", "conversational_intelligence", "val", "Deterministic goal planner flags contradictory theme clauses & avoids silent pending overwrites", ci_planner_contradict_pending_val),
+        EvalCase("ER-24", "error_recovery", "dev", "Handle corrupted non-numeric undo audit payloads cleanly without raising ValueError", er_undo_corrupt_payload_dev),
+        EvalCase("MR-26", "mathematical_reasoning", "dev", "Compute 3D torus volume and sphere surface area accurately offline", mr_torus_sphere_area_dev),
+        EvalCase("PS-22", "problem_solving", "dev", "Compute quadratic vertex (h, k) form cleanly offline", ps_quad_vertex_dev),
+        EvalCase("DA-21", "data_analysis", "dev", "Compute quartile/interquartile range (IQR) summary statistics offline", da_iqr_stats_dev),
+        EvalCase("GK-19", "general_knowledge", "val", "Explain Linux & container exit codes (137 OOMKilled, 143 SIGTERM) offline", gk_container_exit_code_val),
+        EvalCase("DB-23", "debugging", "val", "Diagnose NoneType AttributeError and CrashLoopBackOff exit 137 offline", db_none_attr_oom_val),
+        EvalCase("PR-34", "programming", "dev", "Format SQL queries with uppercase clauses and clean newlines offline", pr_format_sql_dev),
+        EvalCase("RR-21", "research_retrieval", "val", "Expanded 52-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v20_val),
+        EvalCase("LR-23", "logical_reasoning", "dev", "Compute trapezoid and ellipse 2D areas accurately offline", lr_trapezoid_ellipse_dev),
+        EvalCase("DM-20", "decision_making", "val", "Explain POSIX/container exit codes 127 and 139 offline", dm_exit127_139_val),
+        EvalCase("NLU-21", "natural_language_understanding", "val", "Handle polite wrappers on quadratic vertex and exit code diagnostics", nlu_polite_vertex_exit_val),
+        EvalCase("WA-22", "windows_automation", "dev", "DPAPI protect/unprotect roundtrip preserves AI & Email secrets across save_config/load_config", wa_config_dpapi_roundtrip_dev),
+        EvalCase("CR-21", "context_retention", "val", "Isolate chat history cleanly across three simultaneous chat sessions", cr_multi_session_3way_val),
+        EvalCase("CTH-19", "creative_thinking", "val", "SQL formatter uppercases GROUP BY/HAVING/LIMIT while preserving quoted string literals", cth_sql_quote_preserve_val),
+        EvalCase("MS-15", "multi_step_instruction", "dev", "Chain quadratic vertex, sphere surface area, and container exit code explanation", ms_three_vert_sphere_exit_dev),
+        EvalCase("PR-35", "programming", "val", "Format multi-table SQL LEFT JOIN/WHERE statements cleanly offline", pr_sql_join_format_val),
+        EvalCase("RW-19", "real_world_task_execution", "dev", "Deterministic autonomous goal executes health check, task list, and markdown report artifact", rw_goal_health_report_exec_dev),
+    ])
+
     return cases
 
 
@@ -3784,7 +3978,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 400)
+        self.assertGreaterEqual(rep["total_cases"], 420)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

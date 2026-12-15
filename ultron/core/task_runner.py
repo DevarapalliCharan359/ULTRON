@@ -314,6 +314,32 @@ class AutonomousTaskRunner:
         planned_ops: list[tuple[str, str, dict[str, Any]]] = []
         save_report_requested = bool(re.search(r"\b(?:save|write|export|create)\s+(?:a\s+)?(?:report|summary|file|doc|cheatsheet|cheat\s*sheet)\b", goal, re.IGNORECASE))
         pending_action: PendingAction | None = None
+        seen_themes: set[str] = set()
+        extra_confirm_notes: list[str] = []
+
+        for clause in clauses:
+            cl = clause.lower().strip()
+            if re.search(r"\b(?:turn|switch)\s+off\s+dark\s+(?:mode|theme)\b|\bdisable\s+dark\s+(?:mode|theme)\b|\blight\s+(?:mode|theme)\b", cl):
+                seen_themes.add("light")
+            elif re.search(r"\b(?:dark\s+(?:mode|theme)|(?:turn|switch)\s+off\s+light\s+(?:mode|theme)\b|\bdisable\s+light\s+(?:mode|theme)\b)", cl):
+                seen_themes.add("dark")
+        if "dark" in seen_themes and "light" in seen_themes:
+            contradiction_msg = "Contradictory theme instructions detected (`Dark` vs `Light` mode) in the same goal — nothing was changed."
+            self.memory.update_goal_run(run_id, status="blocked", plan=[], steps=[], final_reply=contradiction_msg)
+            self._emit_progress(on_progress, run_id, goal, "blocked", [], [])
+            return {
+                "ok": False,
+                "run_id": run_id,
+                "goal": goal,
+                "status": "blocked",
+                "plan": [],
+                "steps": [],
+                "message": contradiction_msg,
+                "speak_text": contradiction_msg,
+                "artifacts": [],
+                "sources": [],
+                "pending_action": None,
+            }
 
         for clause in clauses:
             cl = clause.lower().strip()
@@ -348,7 +374,7 @@ class AutonomousTaskRunner:
                 planned_ops.append(("Check Windows 11 network status", "network_status", {}))
             elif re.search(r"\b(?:organize\s+downloads|dark\s+mode|light\s+mode)\b", cl):
                 if "organize" in cl:
-                    pending_action = PendingAction(
+                    cand_act = PendingAction(
                         action_id=str(uuid.uuid4())[:8],
                         title="Organize Downloads folder",
                         description="Finalize autonomous goal by organizing Downloads subfolders.",
@@ -356,14 +382,20 @@ class AutonomousTaskRunner:
                         executor=win11_settings.organize_downloads,
                     )
                 else:
-                    use_dark = "dark" in cl
-                    pending_action = PendingAction(
+                    use_dark = ("dark" in cl) and not bool(
+                        re.search(r"\b(?:turn|switch)\s+off\s+dark\b|\bdisable\s+dark\b", cl)
+                    )
+                    cand_act = PendingAction(
                         action_id=str(uuid.uuid4())[:8],
                         title=f"Switch Windows 11 to {'Dark' if use_dark else 'Light'} Mode",
                         description="Update Windows 11 app and system theme.",
                         risk=RiskLevel.CONFIRM,
                         executor=lambda d=use_dark: win11_settings.set_theme_mode(d),
                     )
+                if pending_action is None:
+                    pending_action = cand_act
+                else:
+                    extra_confirm_notes.append(f"Note: Secondary confirmation action queued separately — run `{cand_act.title}` individually.")
             else:
                 planned_ops.append((f"Research online: {clause}", "web_surf_qa", {"question": clause}))
 
@@ -427,6 +459,8 @@ class AutonomousTaskRunner:
             act_res = pending_action.executor()
             outputs.append(f"### Final System Step\n{act_res.get('message', 'Completed.')}")
             pending_action = None
+        if extra_confirm_notes:
+            outputs.extend(extra_confirm_notes)
 
         final_msg = f"**Autonomous Goal (`#{run_id}`): {goal}**\n\n" + "\n\n".join(outputs)
         self.memory.update_goal_run(run_id, status=final_status, plan=plan, steps=steps, final_reply=final_msg)

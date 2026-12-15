@@ -746,6 +746,53 @@ class UltronBrain:
         )
         if httpm_m:
             return {"action": "http_method", "method": httpm_m.group(1).upper()}
+        torus_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?volume\s+of\s+(?:a\s+)?torus\s+(?:major|r)\s+(\d+(?:\.\d+)?)\s+(?:minor|r2)\s+(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if torus_m:
+            return {"action": "geom_v20", "kind": "torus_vol", "a": float(torus_m.group(1)), "b": float(torus_m.group(2))}
+        sph_area_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?surface\s+area\s+of\s+(?:a\s+)?sphere\s+(?:with\s+)?radius\s+(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if sph_area_m:
+            return {"action": "geom_v20", "kind": "sphere_area", "a": float(sph_area_m.group(1))}
+        trap_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?area\s+of\s+(?:a\s+)?trapezoid\s+bases\s+(\d+(?:\.\d+)?)\s*(?:,|and)\s*(\d+(?:\.\d+)?)\s+height\s+(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if trap_m:
+            return {"action": "geom_v20", "kind": "trapezoid", "a": float(trap_m.group(1)), "b": float(trap_m.group(2)), "c": float(trap_m.group(3))}
+        ell_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?area\s+of\s+(?:an?\s+)?ellipse\s+a\s+(\d+(?:\.\d+)?)\s+b\s+(\d+(?:\.\d+)?)\??$",
+            cmd_low,
+        )
+        if ell_m:
+            return {"action": "geom_v20", "kind": "ellipse", "a": float(ell_m.group(1)), "b": float(ell_m.group(2))}
+        vert_m = re.match(
+            r"^(?:find\s+|what(?:'s|\s+is)\s+(?:the\s+)?)?vertex\s+(?:of|for)\s+(.+?)\??$",
+            cmd_low,
+        )
+        if vert_m and "x" in vert_m.group(1):
+            return {"action": "quad_vertex", "expr": vert_m.group(1).strip()}
+        iqr_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|calculate\s+|compute\s+)?(?:iqr|interquartile\s+range)\s+of\s+([0-9.,\s-]+)\??$",
+            cmd_low,
+        )
+        if iqr_m:
+            nums_iqr = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", iqr_m.group(1))]
+            if nums_iqr:
+                return {"action": "iqr_stats", "nums": nums_iqr}
+        exit_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|explain\s+)?(?:linux\s+|container\s+|docker\s+|pod\s+)?exit\s+code\s+(\d{1,3})\??$",
+            cmd_low,
+        )
+        if exit_m:
+            return {"action": "exit_code_lookup", "code": int(exit_m.group(1))}
+        sql_m = re.match(r"^format\s+sql\s*:\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if sql_m:
+            return {"action": "format_sql", "sql": sql_m.group(1).strip()}
         url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE)
         if url_m:
             return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
@@ -1177,7 +1224,7 @@ class UltronBrain:
             r"\b(?:stopiteration|systemexit|keyboardinterrupt)\b|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
-            r"database\s+is\s+locked|(?:unique|foreign\s+key)\s+constraint\s+failed|http\s+429|too\s+many\s+requests)",
+            r"database\s+is\s+locked|(?:unique|foreign\s+key)\s+constraint\s+failed|crashloopbackoff|http\s+429|too\s+many\s+requests)",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -2221,6 +2268,38 @@ class UltronBrain:
 
         if action == "http_method":
             return BrainResponse(reply=self._lookup_http_method(str(intent.get("method", ""))))
+
+        if action == "geom_v20":
+            import math as _m
+
+            kind = str(intent.get("kind", ""))
+            a = float(intent.get("a", 0.0))
+            b_v = float(intent.get("b", 0.0))
+            c_v = float(intent.get("c", 0.0))
+            fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 4))
+            if kind == "torus_vol":
+                val = 2.0 * (_m.pi**2) * a * (b_v**2)
+                return BrainResponse(reply=f"**Torus Volume (`R={a:g}, r={b_v:g}`):** **`{fmt(val)}`**")
+            if kind == "sphere_area":
+                val = 4.0 * _m.pi * (a**2)
+                return BrainResponse(reply=f"**Sphere Surface Area (`r={a:g}`):** **`{fmt(val)}`**")
+            if kind == "trapezoid":
+                val = ((a + b_v) / 2.0) * c_v
+                return BrainResponse(reply=f"**Trapezoid Area (`a={a:g}, b={b_v:g}, h={c_v:g}`):** **`{fmt(val)}`**")
+            val = _m.pi * a * b_v
+            return BrainResponse(reply=f"**Ellipse Area (`a={a:g}, b={b_v:g}`):** **`{fmt(val)}`**")
+
+        if action == "quad_vertex":
+            return BrainResponse(reply=self._quadratic_vertex(str(intent.get("expr", ""))))
+
+        if action == "iqr_stats":
+            return BrainResponse(reply=self._calc_iqr_stats([float(x) for x in intent.get("nums", [])]))
+
+        if action == "exit_code_lookup":
+            return BrainResponse(reply=self._lookup_container_exit_code(int(intent.get("code", 0))))
+
+        if action == "format_sql":
+            return BrainResponse(reply=self._format_sql_query(str(intent.get("sql", ""))))
 
         if action == "simple_interest":
             p = float(intent.get("principal", 0.0))
@@ -3750,20 +3829,29 @@ class UltronBrain:
     def _undo_action_record(self, item: dict[str, Any]) -> dict[str, Any]:
         kind = str(item.get("undo_kind", ""))
         payload = item.get("payload") or {}
-        if kind == "organize_downloads":
-            res = win11_settings.undo_downloads(list(payload.get("moves") or []))
-        elif kind == "set_theme":
-            res = win11_settings.set_theme_mode(bool(payload.get("dark", True)))
-        elif kind == "set_volume":
-            res = audio_devices.set_system_volume(int(payload.get("percent", 50)))
-        elif kind == "set_mute":
-            res = audio_devices.set_system_mute(bool(payload.get("muted", False)))
-        elif kind == "set_brightness":
-            res = win11_settings.set_brightness(int(payload.get("percent", 70)))
-        elif kind == "agent_build":
-            res = AgentBuilder.undo_file_changes(list(payload.get("entries") or []))
-        else:
-            return {"ok": False, "message": f"Unsupported undo type: {kind}"}
+        try:
+            if kind == "organize_downloads":
+                moves = payload.get("moves")
+                if not isinstance(moves, list):
+                    return {"ok": False, "message": "Corrupted downloads undo payload."}
+                res = win11_settings.undo_downloads(moves)
+            elif kind == "set_theme":
+                res = win11_settings.set_theme_mode(bool(payload.get("dark", True)))
+            elif kind == "set_volume":
+                res = audio_devices.set_system_volume(int(payload.get("percent", 50)))
+            elif kind == "set_mute":
+                res = audio_devices.set_system_mute(bool(payload.get("muted", False)))
+            elif kind == "set_brightness":
+                res = win11_settings.set_brightness(int(payload.get("percent", 70)))
+            elif kind == "agent_build":
+                entries = payload.get("entries")
+                if not isinstance(entries, list):
+                    return {"ok": False, "message": "Corrupted agent_build undo payload."}
+                res = AgentBuilder.undo_file_changes(entries)
+            else:
+                return {"ok": False, "message": f"Unsupported undo type: {kind}"}
+        except (ValueError, TypeError) as exc:
+            return {"ok": False, "message": f"Invalid undo payload for `{kind}`: {exc}"}
         if res.get("ok"):
             self.butler.memory.mark_undone(int(item["id"]))
         return res
@@ -3786,8 +3874,14 @@ class UltronBrain:
         def _ev_val(node: ast.AST) -> Any:
             if isinstance(node, ast.Constant) and isinstance(node.value, (bool, int, float, str)):
                 return node.value
-            if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant):
-                return -node.operand.value  # type: ignore[operator]
+            if (
+                isinstance(node, ast.UnaryOp)
+                and isinstance(node.op, ast.USub)
+                and isinstance(node.operand, ast.Constant)
+                and isinstance(node.operand.value, (int, float))
+                and not isinstance(node.operand.value, bool)
+            ):
+                return -node.operand.value
             return _ev_bool(node)
 
         def _ev_bool(node: ast.AST) -> bool:
@@ -4056,6 +4150,8 @@ class UltronBrain:
             ("unicodedecodeerror", "UnicodeDecodeError", "Byte encoding mismatch — open the file with `encoding='utf-8', errors='replace'` or fallback `latin1`/`cp1252`."),
             ("unicodeencodeerror", "UnicodeEncodeError", "Output stream cannot encode Unicode characters — configure `encoding='utf-8'` on file/stdout handles."),
             ("nameerror", "NameError", "Variable or symbol referenced before assignment or outside scope — check spelling and import statements."),
+            ("crashloopbackoff", "Kubernetes CrashLoopBackOff (Exit 137 / OOMKilled)", "Container exited repeatedly (exit code 137 indicates SIGKILL / Out-Of-Memory `OOMKilled`) — check `kubectl logs --previous`, raise container memory limits, or fix startup exception."),
+            ("'nonetype' object has no attribute", "AttributeError (NoneType)", "An expression returned `None` before attribute access — guard `if obj is not None:` or verify upstream helper returns."),
             ("timeouterror", "TimeoutError", "Operation exceeded time limit — check network reachability, increase socket/HTTP timeout, or retry with backoff."),
             ("stopiteration", "StopIteration", "Iterator exhausted inside `next(it)` — supply a default fallback (`next(it, None)`) or iterate via a `for` loop."),
             ("foreign key constraint", "IntegrityError (FOREIGN KEY Constraint)", "Referenced parent foreign key row does not exist (or child rows still reference deleted parent) — verify parent ID first and check `PRAGMA foreign_keys = ON;`."),
@@ -5126,3 +5222,112 @@ class UltronBrain:
             props, desc = methods[key]
             return f"**HTTP `{key}` (`{props}`):** {desc}"
         return f"**HTTP `{method}`:** Non-standard or auxiliary HTTP method."
+
+    @staticmethod
+    def _quadratic_vertex(expr: str) -> str:
+        """Compute vertex (h, k) and axis of symmetry for quadratic ax^2 + bx + c."""
+        compact = re.sub(r"\s+", "", expr.lower()).replace("**", "^").split("=", 1)[0]
+        tokens = re.findall(r"[+-]?[^+-]+", compact)
+        if not tokens or "".join(tokens) != compact:
+            return f"Could not parse quadratic `{expr}` (expected form like `x^2 - 6x + 5`)."
+        a = b = c = 0.0
+        for tok in tokens:
+            m2 = re.match(r"^([+-]?\d*(?:\.\d+)?)\*?x\^2$", tok)
+            if m2:
+                raw_c = m2.group(1)
+                a += 1.0 if raw_c in {"", "+"} else (-1.0 if raw_c == "-" else float(raw_c))
+                continue
+            m1 = re.match(r"^([+-]?\d*(?:\.\d+)?)\*?x(?:\^1)?$", tok)
+            if m1:
+                raw_c = m1.group(1)
+                b += 1.0 if raw_c in {"", "+"} else (-1.0 if raw_c == "-" else float(raw_c))
+                continue
+            mc = re.match(r"^([+-]?\d+(?:\.\d+)?)$", tok)
+            if mc:
+                c += float(mc.group(1))
+                continue
+            return f"Could not parse term `{tok}` in quadratic `{expr}`."
+        if a == 0.0:
+            return "Quadratic vertex requires non-zero `x^2` coefficient (`a != 0`)."
+        h = -b / (2.0 * a)
+        k = a * (h**2) + b * h + c
+        fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 4))
+        extrema = "minimum" if a > 0 else "maximum"
+        return f"**Quadratic Vertex:** **`({fmt(h)}, {fmt(k)})`** (axis `x = {fmt(h)}`, {extrema} `y = {fmt(k)}`)"
+
+    @staticmethod
+    def _calc_iqr_stats(nums: list[float]) -> str:
+        """Compute Q1, Median, Q3, and Interquartile Range (IQR) using Tukey halves."""
+        s = sorted(nums)
+        n = len(s)
+        if n < 2:
+            return "Provide at least 2 numbers to compute quartiles and IQR."
+
+        def _med(arr: list[float]) -> float:
+            m = len(arr)
+            mid = m // 2
+            return arr[mid] if m % 2 == 1 else (arr[mid - 1] + arr[mid]) / 2.0
+
+        med = _med(s)
+        lower = s[: n // 2]
+        upper = s[(n + 1) // 2 :]
+        q1 = _med(lower)
+        q3 = _med(upper)
+        iqr = q3 - q1
+        fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 4))
+        return f"**IQR Summary:** `Q1 = {fmt(q1)}`, `Median = {fmt(med)}`, `Q3 = {fmt(q3)}`, **`IQR = {fmt(iqr)}`**"
+
+    @staticmethod
+    def _lookup_container_exit_code(code: int) -> str:
+        """Explain standard Linux, Docker, and Kubernetes process exit codes offline."""
+        codes = {
+            0: ("Success", "Process exited cleanly with zero errors."),
+            1: ("General Error", "Catch-all application error or unhandled exception."),
+            2: ("Misuse / Syntax Error", "Shell built-in syntax error or invalid CLI flag usage."),
+            126: ("Command Cannot Execute", "Permission denied or target binary is not executable (`chmod +x` or arch mismatch)."),
+            127: ("Command Not Found", "Executable not found on `PATH` inside the container/shell environment."),
+            130: ("SIGINT (Ctrl+C)", "Terminated via keyboard interrupt signal `2` (`128 + 2`)."),
+            137: ("SIGKILL / OOMKilled", "Killed immediately (`128 + 9`), most commonly Kubernetes/Docker Out-Of-Memory (`OOMKilled`) or hard `kill -9`."),
+            139: ("SIGSEGV (Segfault)", "Segmentation fault (`128 + 11`) due to invalid memory access in native binary/C-extension."),
+            143: ("SIGTERM (Graceful Stop)", "Terminated gracefully (`128 + 15`) via scheduler/orchestrator shutdown signal."),
+            255: ("Exit Status Out of Range", "Uncaught exit code outside `0..255` or SSH connection drop."),
+        }
+        if code in codes:
+            name, desc = codes[code]
+            return f"**Exit Code `{code}` (`{name}`):** {desc}"
+        return f"**Exit Code `{code}`:** Non-standard exit code (`{code - 128}` signal offset if `> 128`)."
+
+    @staticmethod
+    def _format_sql_query(raw_sql: str) -> str:
+        """Format inline SQL queries cleanly while preserving string literals untouched."""
+        strings: list[str] = []
+
+        def _stash(m: re.Match[str]) -> str:
+            strings.append(m.group(0))
+            return f"__SQLSTR_{len(strings) - 1}__"
+
+        masked = re.sub(r"'[^']*'|\"[^\"]*\"", _stash, re.sub(r"\s+", " ", raw_sql.strip()))
+        multi_kws = [
+            "left outer join", "right outer join", "full outer join",
+            "left join", "right join", "inner join", "cross join",
+            "group by", "order by", "insert into", "delete from",
+        ]
+        for kw in multi_kws:
+            masked = re.sub(rf"\b{re.escape(kw)}\b", kw.upper(), masked, flags=re.IGNORECASE)
+        single_kws = [
+            "select", "from", "where", "having", "limit", "offset",
+            "values", "update", "set", "on", "as", "and", "or", "in", "not", "is", "null", "desc", "asc", "join",
+        ]
+        for kw in single_kws:
+            masked = re.sub(rf"\b{kw}\b", kw.upper(), masked, flags=re.IGNORECASE)
+
+        clause_breaks = (
+            "LEFT OUTER JOIN", "RIGHT OUTER JOIN", "FULL OUTER JOIN",
+            "LEFT JOIN", "RIGHT JOIN", "INNER JOIN", "CROSS JOIN", "JOIN",
+            "FROM", "WHERE", "GROUP BY", "HAVING", "ORDER BY", "LIMIT", "OFFSET", "VALUES", "SET",
+        )
+        alt_clauses = "|".join(re.escape(cb) for cb in clause_breaks)
+        masked = re.sub(rf"\s+\b({alt_clauses})\b", r"\n\1", masked)
+        for idx, orig in enumerate(strings):
+            masked = masked.replace(f"__SQLSTR_{idx}__", orig)
+        return f"**Formatted SQL:**\n```sql\n{masked}\n```"

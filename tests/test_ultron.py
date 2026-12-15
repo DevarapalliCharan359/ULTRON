@@ -1747,6 +1747,81 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_301_to_316_config_safety_planner_v20(self) -> None:
+        from ultron.config import UltronConfig as _Cfg, load_config, save_config
+        from ultron.core.safety import eval_safe_math
+
+        self.assertIsNone(eval_safe_math("True + True"))
+        self.assertIsNone(eval_safe_math("9999999 ** 99"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            bad_json = tp / "bad.json"
+            bad_json.write_text("[1, 2, 3]", encoding="utf-8")
+            c_bad = load_config(bad_json)
+            self.assertGreaterEqual(c_bad.ai.rag_top_k, 1)
+
+            corrupt = tp / "corrupt.json"
+            corrupt.write_text(
+                json.dumps({
+                    "ai": {"rag_top_k": -5, "ollama_url": None, "unknown_key": 1},
+                    "web": {"timeout_sec": 0},
+                    "butler": {"ipc_port": 70000},
+                }),
+                encoding="utf-8",
+            )
+            c_cor = load_config(corrupt)
+            self.assertGreaterEqual(c_cor.ai.rag_top_k, 1)
+            self.assertTrue(isinstance(c_cor.ai.ollama_url, str) and c_cor.ai.ollama_url)
+            self.assertGreaterEqual(c_cor.web.timeout_sec, 1)
+            self.assertTrue(1024 <= c_cor.butler.ipc_port <= 65535)
+
+            sec_p = tp / "sec.json"
+            c_sec = _Cfg(output_dir=str(tp / "out"))
+            c_sec.butler.db_path = str(tp / "b.db")
+            c_sec.butler.rag_db_path = str(tp / "r.db")
+            c_sec.ai.gemini_api_key = "gem_v20"
+            c_sec.email.app_password = "app_v20"
+            save_config(c_sec, sec_p)
+            c_loaded = load_config(sec_p)
+            self.assertEqual(c_loaded.ai.gemini_api_key, "gem_v20")
+            self.assertEqual(c_loaded.email.app_password, "app_v20")
+
+            c_loaded.ai.provider = "offline"
+            c_loaded.web.enabled = False
+            brain = UltronBrain(c_loaded)
+            try:
+                contra = brain.butler.task_runner.run_goal("turn on dark mode and then turn off dark mode")
+                self.assertEqual(contra["status"], "blocked")
+                self.assertIsNone(contra["pending_action"])
+                multi = brain.butler.task_runner.run_goal("turn on dark mode and then organize downloads")
+                self.assertIsNotNone(multi["pending_action"])
+                self.assertIn("dark", multi["pending_action"].title.lower())
+                self.assertIn("queued", multi["message"].lower())
+
+                cor_undo = brain._undo_action_record({"id": 7, "undo_kind": "set_volume", "payload": {"percent": "bad"}})
+                self.assertFalse(cor_undo["ok"])
+
+                self.assertNotIn("traceback", brain.process('evaluate -"abc" == 1').reply.lower())
+                self.assertIn("394.78", brain.process("volume of torus major 5 minor 2").reply)
+                self.assertIn("201.06", brain.process("surface area of sphere radius 4").reply)
+                self.assertIn("32", brain.process("area of trapezoid bases 6 and 10 height 4").reply)
+                self.assertIn("47.12", brain.process("area of ellipse a 5 b 3").reply)
+                self.assertIn("(3, -4)", brain.process("vertex of x^2 - 6x + 5").reply)
+                self.assertIn("(-2, -5)", brain.process("vertex of 2x^2 + 8x + 3").reply)
+                self.assertIn("4", brain.process("iqr of 1, 2, 3, 4, 5, 6, 7, 8").reply)
+                self.assertIn("oom", brain.process("explain exit code 137").reply.lower())
+                self.assertIn("sigterm", brain.process("what is exit code 143?").reply.lower())
+                self.assertIn("none", brain.process("AttributeError: 'NoneType' object has no attribute 'split'").reply.lower())
+                sql_out = brain.process(
+                    "format sql: select 'from where' as msg, u.id from users u left join orders o on u.id = o.user_id where o.total > 50 group by u.id having count(*) > 1 limit 5"
+                ).reply
+                self.assertIn("'from where'", sql_out)
+                self.assertIn("LEFT JOIN", sql_out)
+                self.assertIn("GROUP BY", sql_out)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

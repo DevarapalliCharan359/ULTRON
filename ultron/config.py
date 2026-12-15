@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -127,7 +127,16 @@ class UltronConfig:
 def _merge_dataclass(cls: type, data: Any) -> Any:
     if not isinstance(data, dict):
         return cls()
-    valid = {k: v for k, v in data.items() if hasattr(cls, k)}
+    valid_fields = {f.name for f in fields(cls)}
+    defaults = asdict(cls())
+    valid: dict[str, Any] = {}
+    for k, v in data.items():
+        if k not in valid_fields:
+            continue
+        if v is None and defaults.get(k) is not None:
+            valid[k] = defaults[k]
+        else:
+            valid[k] = v
     return cls(**valid)
 
 
@@ -137,26 +146,38 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
     if path.exists():
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            cfg.user_name = raw.get("user_name", cfg.user_name)
-            cfg.output_dir = raw.get("output_dir", cfg.output_dir)
-            cfg.require_confirmation = raw.get(
-                "require_confirmation", cfg.require_confirmation
-            )
-            cfg.ai = _merge_dataclass(AIConfig, raw.get("ai"))
-            if (cfg.ai.gemini_model or "").strip() in {
-                "",
-                "gemini-1.5-flash",
-                "gemini-2.0-flash",
-                "gemini-2.5-flash",
-            }:
-                cfg.ai.gemini_model = "gemini-3.5-flash-lite"
-            cfg.voice = _merge_dataclass(VoiceConfig, raw.get("voice"))
-            cfg.email = _merge_dataclass(EmailConfig, raw.get("email"))
-            cfg.web = _merge_dataclass(WebConfig, raw.get("web"))
-            cfg.butler = _merge_dataclass(ButlerConfig, raw.get("butler"))
-            cfg.mcp = _merge_dataclass(MCPConfig, raw.get("mcp"))
+            if isinstance(raw, dict):
+                cfg.user_name = str(raw.get("user_name") or cfg.user_name).strip() or "Sir"
+                cfg.output_dir = str(raw.get("output_dir") or cfg.output_dir)
+                if isinstance(raw.get("require_confirmation"), bool):
+                    cfg.require_confirmation = raw["require_confirmation"]
+                cfg.ai = _merge_dataclass(AIConfig, raw.get("ai"))
+                if (cfg.ai.gemini_model or "").strip() in {
+                    "",
+                    "gemini-1.5-flash",
+                    "gemini-2.0-flash",
+                    "gemini-2.5-flash",
+                }:
+                    cfg.ai.gemini_model = "gemini-3.5-flash-lite"
+                cfg.voice = _merge_dataclass(VoiceConfig, raw.get("voice"))
+                cfg.email = _merge_dataclass(EmailConfig, raw.get("email"))
+                cfg.web = _merge_dataclass(WebConfig, raw.get("web"))
+                cfg.butler = _merge_dataclass(ButlerConfig, raw.get("butler"))
+                cfg.mcp = _merge_dataclass(MCPConfig, raw.get("mcp"))
         except (OSError, ValueError, TypeError):
             pass
+
+    cfg.ai.rag_top_k = max(1, min(50, int(cfg.ai.rag_top_k or 4)))
+    if not str(cfg.ai.ollama_url).strip():
+        cfg.ai.ollama_url = AIConfig.ollama_url
+    cfg.web.timeout_sec = max(1, min(120, int(cfg.web.timeout_sec or 15)))
+    cfg.web.max_response_bytes = max(1024, int(cfg.web.max_response_bytes or 5 * 1024 * 1024))
+    cfg.web.max_download_bytes = max(1024, int(cfg.web.max_download_bytes or 100 * 1024 * 1024))
+    try:
+        ipc_raw = int(cfg.butler.ipc_port or 0)
+    except (ValueError, TypeError):
+        ipc_raw = 51789
+    cfg.butler.ipc_port = ipc_raw if 1024 <= ipc_raw <= 65535 else 51789
 
     # Decrypt DPAPI-protected credentials cleanly into memory
     from ultron.core.secrets import unprotect_secret
