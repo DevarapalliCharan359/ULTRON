@@ -2080,6 +2080,49 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_421_to_440_verifier_launcher_api_db_kinematics_ohms_entropy_v26(self) -> None:
+        from types import SimpleNamespace
+        from ultron.config import WebConfig
+        from ultron.skills import app_verifier, launcher
+
+        with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="[1, 2]", stderr="")):
+            sig = app_verifier.check_authenticode_signature(Path("x.exe"))
+        self.assertEqual(sig["status"], "Error")
+
+        self.assertEqual(launcher.resolve_target("file:///C:/Windows/cmd.exe")[0], "blocked")
+        with patch("webbrowser.open", return_value=False):
+            self.assertFalse(launcher.open_target("https://example.com", web_cfg=WebConfig(use_edge_profile=False))["ok"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                api_cmp = brain.process("Compare REST vs GraphQL vs gRPC").reply.lower()
+                self.assertIn("protobuf", api_cmp)
+                db_cmp = brain.process("Compare ACID vs BASE databases").reply.lower()
+                self.assertIn("eventual consistency", db_cmp)
+
+                kin = brain.process("kinematics distance v0 10 a 4 t 5").reply
+                self.assertIn("100", kin)
+                self.assertIn("30", kin)
+                self.assertIn("non-negative", brain.process("kinematics distance v0 10 a 4 t -2").reply.lower())
+
+                ohm = brain.process("ohms law current v 230 r 10").reply
+                self.assertIn("23", ohm)
+                self.assertIn("5290", ohm)
+                self.assertIn("non-zero", brain.process("ohms law current v 12 r 0").reply.lower())
+
+                self.assertIn("1", brain.process("binary entropy p 0.5").reply)
+                self.assertIn("0.811278", brain.process("binary entropy p 0.25").reply)
+                self.assertIn("0 <= p <= 1", brain.process("binary entropy p 1.4").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

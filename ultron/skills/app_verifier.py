@@ -100,12 +100,14 @@ def check_authenticode_signature(file_path: Path) -> dict[str, str]:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             data = json.loads(proc.stdout.strip())
+            if not isinstance(data, dict):
+                return {"status": "Error", "signer": "", "message": "Unexpected non-object Authenticode JSON."}
             return {
                 "status": str(data.get("Status", "Unknown")),
                 "signer": str(data.get("Signer", "")),
                 "message": str(data.get("StatusMessage", "")),
             }
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
         return {"status": "Error", "signer": "", "message": str(exc)}
     return {"status": "Unknown", "signer": "", "message": ""}
 

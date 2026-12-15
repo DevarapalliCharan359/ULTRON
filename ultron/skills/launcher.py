@@ -159,7 +159,7 @@ def resolve_target(target: str) -> tuple[str, str]:
     if re.match(r"^ms-settings:[a-z0-9-]*$", lowered):
         return ("settings", raw)
 
-    if re.match(r"^(?:ms-[a-z0-9-]+|search-ms|shell|javascript|vbscript|data|hcp|ftp):", lowered):
+    if re.match(r"^(?:ms-[a-z0-9-]+|search-ms|shell|javascript|vbscript|data|hcp|ftp|file|smb|ldap|view-source|telnet):", lowered):
         return ("blocked", raw)
 
     if re.match(r"^https?://", lowered):
@@ -247,7 +247,8 @@ def open_target(target: str, web_cfg: WebConfig | None = None) -> dict[str, Any]
             if not ok_url:
                 return {"ok": False, "kind": kind, "target": target, "resolved": resolved, "message": err_url}
             resolved = safe_url
-            webbrowser.open(safe_url)
+            if not webbrowser.open(safe_url):
+                return {"ok": False, "kind": kind, "target": target, "resolved": resolved, "message": f"Could not open URL in browser: {safe_url}"}
         elif kind in ("path", "shortcut"):
             os.startfile(resolved)  # type: ignore[attr-defined]
         else:

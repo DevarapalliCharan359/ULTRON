@@ -51,6 +51,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-36", "question": "percent variance explained correlation r 0.6", "answer": "#### 36"},
     {"id": "GSM-37", "question": "chebyshev minimum percent k 5", "answer": "#### 96"},
     {"id": "GSM-38", "question": "bayes posterior percent prior 0.2 likelihood ratio 16", "answer": "#### 80"},
+    {"id": "GSM-39", "question": "kinematics distance v0 10 a 4 t 5", "answer": "#### 100"},
+    {"id": "GSM-40", "question": "ohms law current v 230 r 10", "answer": "#### 23"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -251,6 +253,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def is_anagram(a: str, b: str) -> bool:\n    clean_a = sorted(c.lower() for c in a if c.isalnum())\n    clean_b = sorted(c.lower() for c in b if c.isalnum())\n    return clean_a == clean_b\n",
         "expect_clean": True,
         "tests": ["assert is_anagram('Listen', 'Silent') is True", "assert is_anagram('abc', 'abd') is False"],
+    },
+    {
+        "id": "HE-35",
+        "code": "def binary_entropy_bits(p: float) -> float:\n    import math\n    if p <= 0.0 or p >= 1.0:\n        return 0.0\n    return -(p * math.log2(p) + (1.0 - p) * math.log2(1.0 - p))\n",
+        "expect_clean": True,
+        "tests": ["assert abs(binary_entropy_bits(0.5) - 1.0) < 1e-9", "assert binary_entropy_bits(0.0) == 0.0"],
+    },
+    {
+        "id": "HE-36",
+        "code": "def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    if not intervals:\n        return []\n    pts = sorted(intervals)\n    merged = [pts[0]]\n    for s, e in pts[1:]:\n        ls, le = merged[-1]\n        if s <= le:\n            merged[-1] = (ls, max(le, e))\n        else:\n            merged.append((s, e))\n    return merged\n",
+        "expect_clean": True,
+        "tests": ["assert merge_intervals([(1, 3), (2, 6), (8, 10)]) == [(1, 6), (8, 10)]", "assert merge_intervals([]) == []"],
     },
 ]
 

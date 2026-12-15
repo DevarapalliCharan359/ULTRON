@@ -572,6 +572,21 @@
 - **Verification (`task-3066`)**: `compileall` clean; `eval_datasets.py`: **72 / 72** (`38/38` GSM8K, `34/34` HumanEval); `eval_intelligence.py`: **520 / 520 (100.0%)** Dev `254/254` + Val `266/266` (`276,845.2 ms`, RSS `607.3 MB`); `unittest`: **51 / 51 OK (`48.922s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (421+)
-- **Iterations 421–440 (V26 — 540 Cases; Universal Reasoning, Architecture, Tool Routing & Auditing)**: Audit remaining untested edge paths (`ultron/skills/app_verifier.py` lines `1–150`, `ultron/skills/launcher.py` lines `1–120`, `ultron/core/agent_builder.py` AST heuristics), deepen Universal Assistant offline & multi-turn capabilities (REST vs GraphQL vs gRPC architectural comparison table, ACID vs BASE / SQL vs NoSQL tradeoff guide, Physics/Engineering kinematics `d = v0*t + 0.5*a*t^2` & Ohm's Law `V=IR` / Power `P=VI`, Shannon binary entropy `H(p)` & KL-free coin/class uncertainty), and expand `eval_datasets.py` (`72 -> 76`) and `eval_intelligence.py` (`520 -> 540`).
+## Iterations 421–422 — Verifier/Launcher Audit & V26 Pre-Fix Baseline
+- **Objective**: Audit `app_verifier.py` and `launcher.py`, expand `eval_datasets.py` (`72 -> 76`) and `eval_intelligence.py` (`520 -> 540`), and capture Pre-Fix V26 Baseline.
+- **Pre-Fix Baseline (`task-3097`)**: `74 / 76` Datasets (`38/40` GSM8K, `36/36` HumanEval); `513 / 540 (95.0%)` Benchmark (`259/263` Dev, `254/277` Val, `302,324.8 ms`, RSS `608.6 MB`).
+
+## Iterations 423–440 — Authenticode/Launcher Safety & REST/GraphQL/gRPC, ACID/BASE, Kinematics, Ohm's Law & Shannon Entropy (540 / 540 Verified)
+- **Objective**: Fix every surfaced `app_verifier`/`launcher` gap cleanly and expand Universal Assistant architecture & engineering/physics reasoning through `540 / 540`.
+- **Changes**:
+  - `ultron/skills/app_verifier.py`: Guarded non-object JSON returns in `check_authenticode_signature()` (`isinstance(data, dict)` + catching `TypeError`), preventing `AttributeError: 'list' object has no attribute 'get'`.
+  - `ultron/skills/launcher.py`: Blocked dangerous `file:`/`smb:`/`ldap:`/`view-source:`/`telnet:` URI schemes in `resolve_target()` and verified `webbrowser.open()` return value in `open_target()`.
+  - `ultron/core/universal_assistant.py`: Added REST vs. GraphQL vs. gRPC architectural comparison table and ACID/SQL vs. BASE/NoSQL database tradeoff guide inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_kinematics()` (`d = v0*t + 0.5*a*t^2`, `vf = v0 + at`, `t >= 0` guard), `_eval_ohms_law()` (`I = V/R`, `P = V*I`, `R > 0` guard), and `_eval_binary_entropy()` (Shannon `H(p)` bits, `0 <= p <= 1` guard) with informal `cmd_low` prefix support.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`76 / 76`), benchmark (`540 / 540`), added `test_mission_iterations_421_to_440_verifier_launcher_api_db_kinematics_ohms_entropy_v26`, and verified **540 / 540 OK** (`task-3115`).
+- **Verification (`task-3115`)**: `compileall` clean; `eval_datasets.py`: **76 / 76** (`40/40` GSM8K, `36/36` HumanEval); `eval_intelligence.py`: **540 / 540 (100.0%)** Dev `263/263` + Val `277/277` (`299,875.0 ms`, RSS `609.1 MB`); `unittest`: **52 / 52 OK (`58.274s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (441+)
+- **Iterations 441–460 (V27 — 560 Cases; Universal Planning, File/CLI Hardening & Linear Algebra/Concurrency/SQL)**: Audit `ultron/cli.py` (`1–140`), `ultron/skills/data_processor.py` (`1–200`), and `ultron/skills/system_updater.py` (`1–140`) for input validation/error-handling bugs; expand Universal Assistant knowledge (Concurrency vs. Parallelism & Thread/Async/Process tradeoff guide, CAP Theorem `CP`/`AP` distributed systems guide, Linear Algebra eigenvalues/trace/2x2 inverse check, Chemistry ideal gas `PV=nRT` / molarity calculator); expand `eval_datasets.py` (`76 -> 80`) and `eval_intelligence.py` (`540 -> 560`).
 

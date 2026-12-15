@@ -1351,6 +1351,32 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        kin_m = re.search(
+            r"\bkinematics\b.*?\bv0\s*=?\s*(-?\d+(?:\.\d+)?).*?\ba\s*=?\s*(-?\d+(?:\.\d+)?).*?\bt\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if kin_m:
+            return {
+                "action": "kinematics",
+                "v0": float(kin_m.group(1)),
+                "a": float(kin_m.group(2)),
+                "t": float(kin_m.group(3)),
+            }
+
+        ohm_m = re.search(
+            r"\bohms?\s*law\b.*?\bv\s*=?\s*(-?\d+(?:\.\d+)?).*?\br\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if ohm_m:
+            return {"action": "ohms_law", "v": float(ohm_m.group(1)), "r": float(ohm_m.group(2))}
+
+        ent_m = re.search(
+            r"\b(?:shannon\s+)?binary\s+entropy\b.*?\bp\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if ent_m:
+            return {"action": "binary_entropy", "p": float(ent_m.group(1))}
+
         cheb_m = re.search(
             r"\bchebyshev\b.*?\bk\s*=?\s*(-?\d+(?:\.\d+)?)",
             cmd_low,
@@ -3072,6 +3098,17 @@ class UltronBrain:
                     str(intent.get("right", "")),
                 )
             )
+
+        if action == "kinematics":
+            return BrainResponse(
+                reply=self._eval_kinematics(float(intent.get("v0", 0.0)), float(intent.get("a", 0.0)), float(intent.get("t", 0.0)))
+            )
+
+        if action == "ohms_law":
+            return BrainResponse(reply=self._eval_ohms_law(float(intent.get("v", 0.0)), float(intent.get("r", 1.0))))
+
+        if action == "binary_entropy":
+            return BrainResponse(reply=self._eval_binary_entropy(float(intent.get("p", 0.5))))
 
         if action == "chebyshev_bound":
             return BrainResponse(reply=self._chebyshev_bound(float(intent.get("k", 2.0))))
@@ -4832,6 +4869,48 @@ class UltronBrain:
             f"- **Posterior Odds**: `{fmt_n(post_odds)}`\n"
             f"- **Posterior Probability**: `{fmt_n(post_prob)}` (**`{fmt_n(pct)}%`**)"
         )
+
+    @staticmethod
+    def _eval_kinematics(v0: float, a: float, t: float) -> str:
+        """Compute 1D constant-acceleration displacement and final velocity."""
+        if t < 0:
+            return f"Kinematics elapsed time must be non-negative `t >= 0` (got `t={t:g}`)."
+        d = v0 * t + 0.5 * a * t * t
+        vf = v0 + a * t
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return (
+            f"**1D Kinematics (`v0={v0:g}, a={a:g}, t={t:g}`):**\n"
+            f"- **Displacement (`v0*t + ½at²`)**: **`{fmt_n(d)}`**\n"
+            f"- **Final Velocity (`v0 + at`)**: **`{fmt_n(vf)}`**"
+        )
+
+    @staticmethod
+    def _eval_ohms_law(v: float, r: float) -> str:
+        """Compute current I = V/R and electrical power P = V*I from voltage and resistance."""
+        if r <= 0:
+            return f"Ohm's Law resistance must be positive non-zero `R > 0` (got `R={r:g}`)."
+        cur = v / r
+        pwr = v * cur
+        fmt_n = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-9 else str(round(x, 6))
+        return (
+            f"**Ohm's Law (`V={v:g}V, R={r:g}Ω`):**\n"
+            f"- **Current (`I = V/R`)**: **`{fmt_n(cur)} A`**\n"
+            f"- **Power (`P = V*I`)**: **`{fmt_n(pwr)} W`**"
+        )
+
+    @staticmethod
+    def _eval_binary_entropy(p: float) -> str:
+        """Compute Shannon binary entropy H(p) in bits."""
+        import math
+
+        if not (0.0 <= p <= 1.0):
+            return f"Binary entropy requires probability `0 <= p <= 1` (got `p={p:g}`)."
+        if p == 0.0 or p == 1.0:
+            h = 0.0
+        else:
+            h = -(p * math.log2(p) + (1.0 - p) * math.log2(1.0 - p))
+        fmt_n = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-9 else str(round(x, 6))
+        return f"**Shannon Binary Entropy (`p={p:g}`):** `H(p)` = **`{fmt_n(h)}`** bits"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

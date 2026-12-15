@@ -64,3 +64,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 401–420 (V25 — 520 Cases)
 - Upgraded `universal_assistant.py` (`resolve_followup_transform()` for simplify/shorten/bullets/checklist/example, Big-O time/space guide, DP memoization vs tabulation Python comparison), added transparent `llm_err` surfacing + `"std error"` NLU alias + Chebyshev inequality & Bayesian odds update (`brain.py`), checked `webbrowser.open()` return in `email_skill.py` and clamped token lengths in `transformers_engine.py`; expanded `eval_datasets.py` (`72 / 72`) and verified **520 / 520 V25 Pass** (`276,845.2 ms`) + **51 / 51 OK (`48.922s`)**.
+
+### Iterations 421–440 (V26 — 540 Cases)
+- Guarded non-object JSON in `check_authenticode_signature()` (`app_verifier.py`), blocked dangerous `file:`/`smb:`/`ldap:`/`view-source:`/`telnet:` URIs and checked `webbrowser.open()` status (`launcher.py`), added REST/GraphQL/gRPC architecture table and ACID/BASE database guide (`universal_assistant.py`), and added 1D Kinematics, Ohm's Law + Power, and Shannon binary entropy calculators (`brain.py`); expanded `eval_datasets.py` (`76 / 76`) and verified **540 / 540 V26 Pass** (`299,875.0 ms`) + **52 / 52 OK (`58.274s`)**.

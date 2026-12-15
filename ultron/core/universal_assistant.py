@@ -232,6 +232,27 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # REST vs GraphQL vs gRPC Architecture Comparison
+    if len([t for t in ("rest", "graphql", "grpc") if re.search(rf"\b{t}\b", low)]) >= 2:
+        return (
+            "**API Architecture Comparison: REST vs. GraphQL vs. gRPC:**\n"
+            "| Style | Transport / Format | Typing & Schema | Caching | Best Fit |\n"
+            "|---|---|---|---|---|\n"
+            "| **REST** | HTTP + JSON | OpenAPI (optional) | Native HTTP (`ETag`, `Cache-Control`) | Public web APIs & resource CRUD |\n"
+            "| **GraphQL** | HTTP POST + JSON | Strict GraphQL SDL | Normalized client cache | Flexible multi-entity UI data fetching |\n"
+            "| **gRPC** | HTTP/2 + Protobuf | Strict `.proto` binary contract | App-level | Low-latency microservice-to-microservice & streaming |"
+        )
+
+    # ACID vs BASE / SQL vs NoSQL Database Tradeoffs
+    if (re.search(r"\bacid\b", low) and re.search(r"\bbase\b", low)) or (
+        re.search(r"\bsql\b", low) and re.search(r"\bnosql\b", low)
+    ):
+        return (
+            "**Database Consistency & Modeling Tradeoffs (ACID/SQL vs. BASE/NoSQL):**\n"
+            "- **ACID (Relational / SQL)**: Atomicity, Consistency, Isolation, Durability — strong transactional integrity, complex joins, and rigid schemas (financial ledgers, core SaaS).\n"
+            "- **BASE (Distributed / NoSQL)**: Basically Available, Soft state, Eventual consistency — flexible documents/key-values and horizontal sharding across partitions (telemetry, catalogs, feeds)."
+        )
+
     # Dynamic Programming: Top-Down Memoization vs Bottom-Up Tabulation
     if re.search(r"\bmemoization\b", low) and re.search(r"\btabulation\b", low):
         return (

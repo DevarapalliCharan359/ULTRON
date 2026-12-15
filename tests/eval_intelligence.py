@@ -4779,6 +4779,149 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RR-26", "research_retrieval", "val", "Expanded 72-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v25_val),
     ])
 
+    # --- V26 ARCHITECTURE, PHYSICS/EE, ENTROPY & VERIFIER/LAUNCHER HARDENING (Iterations 421-440: +20 Cases = 540 Total) ---
+    def ed_verifier_launcher_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from types import SimpleNamespace
+        from ultron.config import WebConfig
+        from ultron.skills import app_verifier, launcher
+
+        fake_ps = SimpleNamespace(returncode=0, stdout="[1, 2, 3]", stderr="")
+        with patch("subprocess.run", return_value=fake_ps):
+            sig = app_verifier.check_authenticode_signature(Path("fake.exe"))
+        kind_file, _ = launcher.resolve_target("file:///C:/Windows/System32/cmd.exe")
+        with patch("webbrowser.open", return_value=False):
+            op_res = launcher.open_target("https://example.com", web_cfg=WebConfig(use_edge_profile=False))
+        ok = (sig.get("status") == "Error" or sig.get("status") == "Unknown") and (kind_file == "blocked") and (op_res["ok"] is False)
+        return ok, f"sig={sig} file={kind_file} op={op_res}"
+
+    def gk_rest_graphql_grpc_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare REST vs GraphQL vs gRPC")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("rest" in low) and ("graphql" in low) and ("protobuf" in low or "grpc" in low)
+        return ok, r.reply[:110]
+
+    def dm_acid_vs_base_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare ACID vs BASE and SQL vs NoSQL databases")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("atomicity" in low or "atomic" in low) and ("eventual consistency" in low)
+        return ok, r.reply[:110]
+
+    def mr_kinematics_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("kinematics distance v0 10 a 4 t 5")
+        return ("100" in r.reply) and ("30" in r.reply), r.reply
+
+    def ps_ohms_law_power_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("ohms law current v 230 r 10")
+        return ("23" in r.reply) and ("5290" in r.reply), r.reply
+
+    def da_shannon_entropy_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("binary entropy p 0.5")
+        r2 = b.process("binary entropy p 0.25")
+        return ("1" in r1.reply) and ("0.811278" in r2.reply or "0.811" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_kinematics_ohms_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("kinematics distance v0 10 a 4 t -2")
+        r2 = b.process("ohms law current v 12 r 0")
+        r3 = b.process("binary entropy p 1.4")
+        ok = ("t >= 0" in r1.reply.lower() or "non-negative" in r1.reply.lower()) and ("non-zero" in r2.reply.lower()) and ("0 <= p <= 1" in r3.reply.lower())
+        return ok, f"{r1.reply[:40]} | {r2.reply[:40]} | {r3.reply[:40]}"
+
+    def nlu_polite_kinematics_entropy_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("can u pls compute kinematics distance v0 10 a 4 t 5")
+            r2 = b.process("pls compute binary entropy p 0.5")
+        return ("[WEB_SURF" not in r1.reply) and ("100" in r1.reply) and ("1" in r2.reply), f"{r1.reply[:45]} | {r2.reply[:45]}"
+
+    def cr_followup_rest_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Compare REST vs GraphQL vs gRPC")
+        r = b.process("summarize that in bullet points")
+        return ("-" in r.reply) and ("rest" in r.reply.lower() or "grpc" in r.reply.lower()), r.reply[:100]
+
+    def ci_universal_code_example_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain memoization vs tabulation dynamic programming")
+        r = b.process("make that shorter")
+        return ("tl;dr" in r.reply.lower()) and (len(r.reply) < 350), r.reply[:100]
+
+    def ms_three_kin_ohm_ent_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("kinematics distance v0 10 a 4 t 5 and then ohms law current v 230 r 10 and then binary entropy p 0.5")
+        return ("100" in r.reply) and ("23" in r.reply) and ("1" in r.reply), r.reply[:120]
+
+    def rr_ds_v26_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 40 and rep["humaneval_total"] >= 36, str(rep)
+
+    def pr_code_opt_loop_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze and optimize:\ndef build(items):\n    out = []\n    for x in items:\n        out.insert(0, x)\n    return out")
+        return ("deque" in r.reply.lower() or "o(n^2)" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def cth_graphql_grpc_tradeoff_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("When should I pick gRPC vs REST?")
+        low = r.reply.lower()
+        return ("[WEB_SURF" not in r.reply) and ("grpc" in low) and ("rest" in low) and ("http" in low or "protobuf" in low), r.reply[:110]
+
+    def ct_launcher_empty_target_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import launcher
+
+        k, val = launcher.resolve_target('   ""   ')
+        return (k == "unknown") and (val == ""), f"{k}:{val}"
+
+    def wa_win11_settings_uris_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import launcher
+
+        k1, v1 = launcher.resolve_target("startup")
+        k2, v2 = launcher.resolve_target("privacy")
+        return (k1 == "settings" and "startupapps" in v1) and (k2 == "settings" and "privacy" in v2), f"{v1}|{v2}"
+
+    def er_app_verifier_blank_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import app_verifier
+
+        res = app_verifier.verify_app("   ")
+        return (not res["ok"]) and ("non-empty" in res["message"].lower()), str(res)
+
+    def db_ast_syntax_err_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("analyze this code:\ndef broken(:\n    return 1")
+        return ("syntax" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def rw_study_plan_ambig_check_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Create a weekly study schedule for Cloud Architecture")
+        return ("cloud architecture" in r.reply.lower()) and ("saturday" in r.reply.lower()), r.reply[:100]
+
+    def ed_psutil_proc_find_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import app_verifier
+
+        procs = app_verifier.find_running_processes("   ")
+        return procs == [], f"blank_procs={len(procs)}"
+
+    cases.extend([
+        EvalCase("ED-29", "error_detection", "val", "Guard non-dict Authenticode JSON, block file:// URI, and check webbrowser.open() return", ed_verifier_launcher_guards_val),
+        EvalCase("GK-25", "general_knowledge", "val", "Compare REST, GraphQL, and gRPC API architectures offline", gk_rest_graphql_grpc_val),
+        EvalCase("DM-26", "decision_making", "val", "Compare ACID vs BASE and SQL vs NoSQL tradeoffs offline", dm_acid_vs_base_val),
+        EvalCase("MR-32", "mathematical_reasoning", "dev", "Compute kinematics displacement d=v0*t+0.5*a*t^2 and final velocity offline", mr_kinematics_dev),
+        EvalCase("PS-28", "problem_solving", "dev", "Solve Ohm's Law I=V/R and electrical power P=V*I offline", ps_ohms_law_power_dev),
+        EvalCase("DA-27", "data_analysis", "dev", "Compute Shannon binary entropy H(p) in bits offline", da_shannon_entropy_dev),
+        EvalCase("LR-29", "logical_reasoning", "val", "Enforce physical/information bounds (t>=0, R!=0, 0<=p<=1) cleanly", lr_kinematics_ohms_guards_val),
+        EvalCase("NLU-27", "natural_language_understanding", "val", "Handle informal wrappers on kinematics and Shannon entropy calculations", nlu_polite_kinematics_entropy_val),
+        EvalCase("CR-28", "context_retention", "val", "Follow-up bullet summary resolves multi-turn API comparison cleanly", cr_followup_rest_checklist_val),
+        EvalCase("CI-26", "conversational_intelligence", "val", "Follow-up 'make that shorter' compresses DP explanation cleanly", ci_universal_code_example_val),
+        EvalCase("MS-21", "multi_step_instruction", "dev", "Chain kinematics, Ohm's Law, and Shannon binary entropy cleanly", ms_three_kin_ohm_ent_dev),
+        EvalCase("RR-27", "research_retrieval", "val", "Expanded 76-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v26_val),
+        EvalCase("PR-42", "programming", "dev", "Detect O(n^2) list.insert(0) loop bottleneck and recommend deque offline", pr_code_opt_loop_dev),
+        EvalCase("CTH-25", "creative_thinking", "val", "Explain when to choose gRPC vs REST cleanly offline", cth_graphql_grpc_tradeoff_val),
+        EvalCase("CT-27", "critical_thinking", "dev", "Treat blank quoted launcher target cleanly as unknown without error", ct_launcher_empty_target_dev),
+        EvalCase("WA-28", "windows_automation", "dev", "Resolve Windows 11 startup and privacy ms-settings URIs cleanly", wa_win11_settings_uris_dev),
+        EvalCase("ER-31", "error_recovery", "dev", "Reject blank app verification target gracefully with helpful message", er_app_verifier_blank_dev),
+        EvalCase("DB-29", "debugging", "val", "Identify SyntaxError line and detail in pasted broken Python snippet", db_ast_syntax_err_val),
+        EvalCase("RW-25", "real_world_task_execution", "dev", "Generate domain-specific weekly study plan for Cloud Architecture", rw_study_plan_ambig_check_dev),
+        EvalCase("ED-30", "error_detection", "val", "Return empty list immediately for blank running-process query", ed_psutil_proc_find_val),
+    ])
+
     return cases
 
 
@@ -4841,7 +4984,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 520)
+        self.assertGreaterEqual(rep["total_cases"], 540)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 
