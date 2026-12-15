@@ -112,3 +112,6 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 
 ### Iterations 721–740 (V41 — 840 Cases)
 - Guarded `None`/blank facts in `SubconsciousEngine.learn_fact()` (`subconscious.py`); added MapReduce & Shuffle, Two-Phase Locking (2PL) vs MVCC, and Monotonic Stack & Monotonic Queue guides (`universal_assistant.py`) plus F1-Score, MAPE, and Geometric Mean calculators (`brain.py`); expanded `eval_datasets.py` (`136 / 136`) and verified **840 / 840 V41 Pass** (`491,996.0 ms`) + **67 / 67 OK (`59.400s`)**.
+
+### Iterations 741–760 (V42 — 860 Cases)
+- Guarded `None`/blank recipients in `email_skill.send_email()` (`email_skill.py`); added Zero-Copy I/O (`sendfile`/`mmap`), Fenwick Tree (BIT) vs Segment Tree, and Compare-And-Swap (CAS) & Lock-Free Atomics guides (`universal_assistant.py`) plus R² Score, Binary Log-Loss, and Harmonic Mean calculators (`brain.py`); expanded `eval_datasets.py` (`140 / 140`) and verified **860 / 860 V42 Pass** (`461,215.4 ms`, **146.0 MB RSS**) + **68 / 68 OK (`87.552s`)**.

@@ -805,6 +805,20 @@
 - **Verification (`task-3973`)**: `compileall` clean; `eval_datasets.py`: **136 / 136** (`70/70` GSM8K, `66/66` HumanEval); `eval_intelligence.py`: **840 / 840 (100.0%)** Dev `408/408` + Val `432/432` (`491,996.0 ms`, RSS `312.0 MB`); `unittest`: **67 / 67 OK (`59.400s`)**.
 - **Outcome**: **COMPLETE**.
 
-## Next Planned Iterations (741+)
-- **Iterations 741–760 (V42 — 860 Cases; Email/CLI Audit & GraphQL-vs-REST-vs-gRPC/Zero-Copy/Fenwick-Tree/R2-Score/Log-Loss/Harmonic-Mean)**: Audit `email_skill.py` and `cli.py` edge cases; expand Universal Assistant Zero-Copy I/O (`sendfile`/`mmap`), Fenwick Tree (Binary Indexed Tree) vs Segment Tree, and Circuit-Breaker/Bulkhead/Saga recap guides plus R² Coefficient of Determination, Binary Log-Loss, and Harmonic Mean calculators; expand `eval_datasets.py` (`136 -> 140`) and `eval_intelligence.py` (`840 -> 860`).
+## Iterations 741–742 — Email Recipient Guard Audit & V42 Pre-Fix Baseline
+- **Objective**: Audit `email_skill.py` `send_email(cfg, None, None, None)` handling, expand Universal Assistant Zero-Copy/Fenwick-vs-SegTree/CAS & R²/Log-Loss/Harmonic-Mean tools (`136 -> 140` Datasets, `840 -> 860` Benchmark), and capture Pre-Fix V42 Baseline.
+- **Pre-Fix Baseline (`task-3998`)**: `138 / 140` Datasets (`70/72` GSM8K, `68/68` HumanEval); `814 / 860 (94.7%)` Benchmark (`411/418` Dev, `403/442` Val, `469,426.7 ms`, RSS `613.3 MB`).
+
+## Iterations 743–760 — Email Guard, Zero-Copy/Fenwick/CAS Guides & R²/Log-Loss/HarmonicMean (860 / 860 Verified)
+- **Objective**: Guard `None`/blank recipients in `email_skill.send_email()`, deepen Universal Assistant kernel I/O, range-query structures, and lock-free concurrency breadth, and verify `860 / 860` + `68 / 68 OK`.
+- **Changes**:
+  - `ultron/skills/email_skill.py`: Guarded `None` / non-`str` / blank `to_addr` and `None` `subject`/`body` cleanly inside `send_email()`.
+  - `ultron/core/universal_assistant.py`: Added Zero-Copy I/O (`sendfile` & `mmap`), Fenwick Tree (BIT) vs Segment Tree, and Compare-And-Swap (CAS) & Lock-Free Atomics guides inside `offline_universal_response()`.
+  - `ultron/core/brain.py`: Added `_eval_r2_score()`, `_eval_log_loss()`, and `_eval_harm_mean()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`140 / 140`), benchmark (`860 / 860`), added `test_mission_iterations_741_to_760_email_zerocopy_fenwick_cas_r2_logloss_hmean_v42`, and verified **860 / 860 OK** (`task-4022`, **RSS `146.0 MB`**).
+- **Verification (`task-4022`)**: `compileall` clean; `eval_datasets.py`: **140 / 140** (`72/72` GSM8K, `68/68` HumanEval); `eval_intelligence.py`: **860 / 860 (100.0%)** Dev `418/418` + Val `442/442` (`461,215.4 ms`, **RSS `146.0 MB`**); `unittest`: **68 / 68 OK (`87.552s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (761+)
+- **Iterations 761–780 (V43 — 880 Cases; CLI/Updater Audit & Consistent-Hashing/LSM-Compaction/Skip-List/Cosine-Dist/Poisson-PMF/Std-Dev)**: Audit `cli.py` and `system_updater.py` edge cases; expand Universal Assistant Skip Lists vs Balanced BSTs, Gossip Protocol & Anti-Entropy, and Memory-Mapped Databases vs Buffer Pools guides plus Cosine Distance, Sample Variance, and Arithmetic Series Sum calculators; expand `eval_datasets.py` (`140 -> 144`) and `eval_intelligence.py` (`860 -> 880`).
 
