@@ -463,7 +463,7 @@ def resolve_youtube_url(
 
     html_body = ""
     try:
-        r = requests.get(safe_search, headers=DEFAULT_HEADERS, timeout=cfg.timeout_sec, verify=True)
+        r, _ = _safe_http_get(safe_search, cfg, headers=DEFAULT_HEADERS, timeout=cfg.timeout_sec)
         if r.ok:
             html_body = r.text
     except Exception:
@@ -914,11 +914,20 @@ def answer_with_web_surf(
         search_query = topic_query if topic_query.lower() != resolved_question.strip().lower() else resolved_question
 
     # Fetch Wikipedia (for general/factual topics) and fast HTTP search concurrently
+    wiki: dict[str, Any] = {"ok": False}
+    search_res: dict[str, Any] = {"ok": False, "results": []}
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         wiki_fut = None if is_long_coding else pool.submit(fetch_wikipedia_summary, topic_query, cfg)
         ws_fut = pool.submit(web_search, search_query, cfg, 5 if is_long_coding else 4, False)
-        wiki = wiki_fut.result() if wiki_fut is not None else {"ok": False}
-        search_res = ws_fut.result()
+        if wiki_fut is not None:
+            try:
+                wiki = wiki_fut.result()
+            except Exception:
+                wiki = {"ok": False}
+        try:
+            search_res = ws_fut.result()
+        except Exception:
+            search_res = {"ok": False, "results": []}
 
     raw_hits = search_res.get("results", []) if search_res.get("ok") else []
     hits = _filter_relevant_results(search_query, raw_hits, require_majority=True)

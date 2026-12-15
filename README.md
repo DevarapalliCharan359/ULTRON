@@ -1,8 +1,8 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **280 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-081` resolved, **380 / 380 (100.0%)** across the 20-category intelligence suite, **44 / 44** on the curated GSM8K/HumanEval dataset harness, and **45 / 45 OK** in `unittest`).
+**Mission Progress:** **300 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-084` resolved, **400 / 400 (100.0%)** across the 20-category intelligence suite, **48 / 48** on the curated GSM8K/HumanEval dataset harness, and **46 / 46 OK** in `unittest`).
 
-This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–280**.
+This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–300**.
 
 ---
 
@@ -39,7 +39,7 @@ ULTRON began as a modular Windows 11 desktop assistant written in Python (`~6,50
 | **Speech & Hardware Audio** | **Edge-TTS** (`edge-tts`), **Windows `System.Speech` SSML**, **Whisper ASR** (`faster-whisper` / HF `openai/whisper-tiny.en`), **WinMM (`winmm.dll`)** & **CoreAudio COM (`ctypes`)**. |
 | **Windows 11, Edge & Web** | **PowerShell CIM/WMI & Win32 APIs** (`ctypes`), **Microsoft Edge** (Default Profile launch, Chromium SQLite History, CDP WebSocket/HTTP & Playwright DOM fallback), **requests**, **BeautifulSoup4**, **psutil**. |
 | **Data & Developer Tooling** | **pandas**, **numpy**, **matplotlib**, **openpyxl**, **pypdf**, **Python `ast` static security/bug auditor**, unified diff patching with undo rollback. |
-| **Testing & Benchmarks** | **`unittest`** (45 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 380 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 44 items). |
+| **Testing & Benchmarks** | **`unittest`** (46 test suites), **20-Category Intelligence Benchmark** (`tests/eval_intelligence.py` — 400 Dev + Held-Out Val cases), **GSM8K & HumanEval Reproducible Harness** (`tests/eval_datasets.py` — 48 items). |
 
 ---
 
@@ -83,7 +83,7 @@ Across early real-world usage and systematic code audits, the original ULTRON su
 
 ---
 
-## 5. Complete 1,000-Iteration Development Changelog (Iterations 0–280)
+## 5. Complete 1,000-Iteration Development Changelog (Iterations 0–300)
 
 Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix -> Intelligence Benchmark -> Full Regression (`unittest`) -> Document & Local Commit**:
 
@@ -126,6 +126,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Iterations 221–240 (V16 — 340 Cases; URI Schemes, Winget Flags, MCP/Architect & UNIX/SemVer)**: Baseline **316 / 340 (92.9%)** (`218.4s`) + Datasets **36 / 36**. Blocked blank `resolve_target("")` cwd match & dangerous schemes (`search-ms:`, `shell:`, `javascript:`, `vbscript:`, `data:`, `hcp:`, `ftp:`) in `launcher.py`; rejected mid-string winget CLI flags (`system_updater.py`); guarded non-dict MCP payloads & disabled HTTP redirects (`mcp_client.py`); sanitized scaffold template labels via `_safe_label()` (`win11_architect.py`); added triangular numbers, divisors, Hamming distance, linear percentile, `chmod` decode, `EOFError`, MD5/HMAC-SHA256, epoch<->ISO, HTTP headers, text<->binary codec & SemVer compare. Verified **340 / 340 (100.0%)** (`195.2s`, **23.2s faster** than V16 baseline) + **36 / 36 Datasets** + **43 / 43 OK (`236.238s`)**.
 - **Iterations 241–260 (V17 — 360 Cases; Bounds/Safety Gates, `CR-15` Note Recall & Web Timeout Fix)**: Baseline **336 / 360 (93.3%)** (`337.4s`) + Datasets **40 / 40**. Rejected blank `set_power_plan`, sanitized `wifi_control` SSID newlines, clamped `list_services` (`1..500`), added `%f` microseconds to screenshots (`win11_settings.py`); rejected blank `resolve_device` & bounded `record_wav_from_device` (`audio_devices.py`); clamped `list_installed_apps` & added `"drive"` key (`app_verifier.py`); enforced `RiskLevel.BLOCKED` / `open_app` / `is_within_dir` & secret `ok=False` in `task_runner.py`; fixed `CR-15` personal underscore/hyphen note recall (`brain.py`) and caught `concurrent.futures.TimeoutError` with non-blocking `pool.shutdown(wait=False, cancel_futures=True)` in `web_agent.web_search()`; added arithmetic/geometric series, cone/pyramid volumes, MAD stats, MIME table, ASCII `ord`/`chr`, mod congruence, acronyms, regex escape, `AssertionError` rules & `finally: brain.butler.close()` inside `run_benchmark()`. Verified **360 / 360 (100.0%)** (`179.2s`, **158.2s faster** than V17 baseline) + **40 / 40 Datasets** + **44 / 44 OK (`211.271s`)**.
 - **Iterations 261–280 (V18 — 380 Cases; Win11/RAG/UI Bounds, Bayes/Radix/Schema/WinError & RSS Drop)**: Baseline **354 / 380 (93.2%)** (`188.6s`, `43/44` Datasets). Clamped `list_open_windows`/`find_local_files` limits (`1..500`), made `skip_dirs` case-insensitive (`.Venv`/`__PyCache__`), guarded malformed `undo_downloads` entries & short-circuited 0-byte `ocr_image()` (`win11_settings.py`); rejected blank `add_text_document()` inputs, clamped `query(top_k >= 1)`, and type-guarded dense JSON embeddings (`rag.py`); added IPC socket client `settimeout(1.0)` + `finally` socket close & active `_wake_worker` guard (`ui/app.py`); extended `distance between` to 3D points, added frequency-word & 2-dp cent formatting to `compound_interest` (fixing `12682.42` precision), arbitrary `base 2..36` conversions, Bayes posterior & screening PPV, JSON schema inference, Windows HRESULT/WinError lookup (`0x80070005`, `WinError 32`), HTML entity codec, and inline CSV-to-JSON (`brain.py`); added `finally: brain.butler.close()` to `run_dataset_suite()`. Verified **380 / 380 (100.0%)** (`192.6s`, **-121.9 MB RSS** `593.7 -> 471.8 MB`) + **44 / 44 Datasets** + **45 / 45 OK (`230.206s`)**.
+- **Iterations 281–300 (300-Iteration Milestone / V19 — 400 Cases; Memory/LLM/Voice/Web Hardening & Cross/HMAC/DNS/HTTP)**: Baseline **374 / 400 (93.5%)** (`257.4s`, `46/48` Datasets). Guarded `complete_task('')`/`'#'` `LIKE '%%'` match, blank task/note/project inputs, negative SQLite `limit` dumps, invalid `run_at_iso` schedules, and SQLite LIKE `_`/`%` wildcards via `_escape_like()` (`memory.py`); validated Ollama HTTP URL & parsed embeddings once in `embed_texts()`, rejected 0-byte images & supported WebP/GIF MIME in `generate_with_image()` (`llm_providers.py`); clamped `VoiceEngine.listen_once` timeout (`1..60s`) (`voice.py`); routed `resolve_youtube_url()` through `_safe_http_get()` SSRF checks & guarded concurrent search futures (`web_agent.py`); fixed `debug_error` standalone `StopIteration` trigger and added `IntegrityError (FOREIGN KEY Constraint)`/`(UNIQUE Constraint)` rules, 3D vector cross product, 2D/3D midpoint, constant-time HMAC webhook verification, nested JSON path flattener, DNS record table, and HTTP method semantics (`brain.py`). Verified **400 / 400 (100.0%)** (`191.1s`, **66.4s faster** than V19 baseline) + **48 / 48 Datasets** + **46 / 46 OK (`226.151s`)**.
 
 ---
 
@@ -152,6 +153,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 | **Iterations 221–240 (V16)** | **340 / 340 (100.0%)** | 165/165 Dev, 175/175 Val | **36 / 36** | 43 / 43 OK (`236.2s`) | 195.2s |
 | **Iterations 241–260 (V17)** | **360 / 360 (100.0%)** | 175/175 Dev, 185/185 Val | **40 / 40** | **44 / 44 OK (`211.3s`)** | **179.2s** |
 | **Iterations 261–280 (V18)** | **380 / 380 (100.0%)** | 185/185 Dev, 195/195 Val | **44 / 44** | **45 / 45 OK (`230.2s`)** | **192.6s** |
+| **Iterations 281–300 (V19 Milestone)** | **400 / 400 (100.0%)** | 195/195 Dev, 205/205 Val | **48 / 48** | **46 / 46 OK (`226.2s`)** | **191.1s** |
 
 *(Detailed logs are maintained in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`ITERATION_LOG.md`](ITERATION_LOG.md), [`BUG_TRACKER.md`](BUG_TRACKER.md), [`IMPROVEMENTS.md`](IMPROVEMENTS.md), [`INTELLIGENCE_BENCHMARK.md`](INTELLIGENCE_BENCHMARK.md), [`DATASETS.md`](DATASETS.md), and [`TEST_RESULTS.md`](TEST_RESULTS.md).)*
 

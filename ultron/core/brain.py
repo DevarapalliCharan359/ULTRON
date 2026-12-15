@@ -702,6 +702,50 @@ class UltronBrain:
         csv_json_m = re.match(r"^csv\s+to\s+json\s*[:\-]?\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
         if csv_json_m:
             return {"action": "csv_to_json", "csv": csv_json_m.group(1).strip()}
+        cross_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?cross\s+product\s+(?:of\s+)?\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s+(?:and|x|with)\s+\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\??$",
+            cmd_low,
+        )
+        if cross_m:
+            vals = [float(g) for g in cross_m.groups()]
+            return {"action": "vec_cross", "a": vals[:3], "b": vals[3:]}
+        mid_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?)?midpoint\s+between\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*(-?\d+(?:\.\d+)?))?\s*\)\s+and\s+\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*(-?\d+(?:\.\d+)?))?\s*\)\??$",
+            cmd_low,
+        )
+        if mid_m and (mid_m.group(3) is None) == (mid_m.group(6) is None):
+            x1, y1, z1, x2, y2, z2 = mid_m.groups()
+            p1 = [float(x1), float(y1)] + ([float(z1)] if z1 is not None else [])
+            p2 = [float(x2), float(y2)] + ([float(z2)] if z2 is not None else [])
+            return {"action": "midpoint", "p1": p1, "p2": p2}
+        vhmac_m = re.match(
+            r"^verify\s+hmac\s+(sha256|sha512|md5)\s+key\s+(\S+)\s+sig(?:nature)?\s+([0-9a-fA-F]+)\s+(?:msg|message|text)\s+(.+)$",
+            cmd_text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if vhmac_m:
+            return {
+                "action": "verify_hmac",
+                "algo": vhmac_m.group(1).lower(),
+                "key": vhmac_m.group(2),
+                "sig": vhmac_m.group(3).lower(),
+                "msg": vhmac_m.group(4),
+            }
+        flat_m = re.match(r"^flatten\s+json\s*[:\-]?\s*(.+)$", cmd_text, re.IGNORECASE | re.DOTALL)
+        if flat_m:
+            return {"action": "flatten_json", "payload": flat_m.group(1).strip()}
+        dns_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:a\s+|an\s+|the\s+)?|explain\s+)?dns\s+([a-z]{1,6})(?:\s+record)?\??$",
+            cmd_low,
+        )
+        if dns_m:
+            return {"action": "dns_lookup", "rtype": dns_m.group(1).upper()}
+        httpm_m = re.match(
+            r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?|explain\s+)?http(?:\s+method)?\s+(get|post|put|patch|delete|head|options|trace|connect)\??$",
+            cmd_low,
+        )
+        if httpm_m:
+            return {"action": "http_method", "method": httpm_m.group(1).upper()}
         url_m = re.match(r"^(url\s+(?:encode|decode))\s+(.+)$", cmd_text, re.IGNORECASE)
         if url_m:
             return {"action": "url_codec", "op": url_m.group(1).lower().replace(" ", "_"), "payload": url_m.group(2).strip()}
@@ -1129,10 +1173,11 @@ class UltronBrain:
 
         if re.search(
             r"\b(?:traceback\s*\(most\s+recent\s+call\s+last\)|"
-            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|stopiteration|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational|integrity|assertion)error|"
+            r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational|integrity|assertion)error|"
+            r"\b(?:stopiteration|systemexit|keyboardinterrupt)\b|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
             r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
-            r"database\s+is\s+locked|unique\s+constraint\s+failed|http\s+429|too\s+many\s+requests)",
+            r"database\s+is\s+locked|(?:unique|foreign\s+key)\s+constraint\s+failed|http\s+429|too\s+many\s+requests)",
             low,
         ) and not self.butler.llm.has_fast_llm():
             return {"action": "debug_error", "text": text}
@@ -2126,6 +2171,56 @@ class UltronBrain:
 
         if action == "csv_to_json":
             return BrainResponse(reply=self._convert_csv_inline_to_json(str(intent.get("csv", ""))))
+
+        if action == "vec_cross":
+            a = [float(x) for x in intent.get("a", [])]
+            b = [float(x) for x in intent.get("b", [])]
+            if len(a) != 3 or len(b) != 3:
+                return BrainResponse(reply="Cross product requires two 3D vectors.")
+            c = [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+            fmt = lambda v: int(round(v)) if abs(v - round(v)) < 1e-12 else round(v, 4)
+            out = [fmt(v) for v in c]
+            return BrainResponse(reply=f"**Cross Product:** **`{out}`**")
+
+        if action == "midpoint":
+            p1 = [float(x) for x in intent.get("p1", [])]
+            p2 = [float(x) for x in intent.get("p2", [])]
+            if len(p1) != len(p2) or not p1:
+                return BrainResponse(reply="Midpoint requires two matching 2D or 3D points.")
+            mids = [(x + y) / 2.0 for x, y in zip(p1, p2)]
+            fmt = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-12 else str(round(v, 4))
+            tuple_s = "(" + ", ".join(fmt(v) for v in mids) + ")"
+            return BrainResponse(reply=f"**Midpoint:** **`{tuple_s}`**")
+
+        if action == "verify_hmac":
+            import hashlib as _hashlib
+            import hmac as _hmac
+
+            algo = str(intent.get("algo", "sha256")).lower()
+            digest_fn = {"sha256": _hashlib.sha256, "sha512": _hashlib.sha512, "md5": _hashlib.md5}.get(algo)
+            if digest_fn is None:
+                return BrainResponse(reply=f"Unsupported HMAC hash `{algo}`.")
+            expected = _hmac.new(
+                str(intent.get("key", "")).encode("utf-8"),
+                str(intent.get("msg", "")).encode("utf-8"),
+                digest_fn,
+            ).hexdigest()
+            matched = _hmac.compare_digest(expected, str(intent.get("sig", "")).lower())
+            verdict = "Valid signature (constant-time match)" if matched else "Invalid signature (mismatch)"
+            return BrainResponse(reply=f"**HMAC-{algo.upper()} Verification:** **{verdict}** (`expected={expected[:16]}...`)")
+
+        if action == "flatten_json":
+            return BrainResponse(reply=self._flatten_json_paths(str(intent.get("payload", ""))))
+
+        if action == "dns_lookup":
+            return BrainResponse(reply=self._lookup_dns_record(str(intent.get("rtype", ""))))
+
+        if action == "http_method":
+            return BrainResponse(reply=self._lookup_http_method(str(intent.get("method", ""))))
 
         if action == "simple_interest":
             p = float(intent.get("principal", 0.0))
@@ -3962,6 +4057,9 @@ class UltronBrain:
             ("unicodeencodeerror", "UnicodeEncodeError", "Output stream cannot encode Unicode characters — configure `encoding='utf-8'` on file/stdout handles."),
             ("nameerror", "NameError", "Variable or symbol referenced before assignment or outside scope — check spelling and import statements."),
             ("timeouterror", "TimeoutError", "Operation exceeded time limit — check network reachability, increase socket/HTTP timeout, or retry with backoff."),
+            ("stopiteration", "StopIteration", "Iterator exhausted inside `next(it)` — supply a default fallback (`next(it, None)`) or iterate via a `for` loop."),
+            ("foreign key constraint", "IntegrityError (FOREIGN KEY Constraint)", "Referenced parent foreign key row does not exist (or child rows still reference deleted parent) — verify parent ID first and check `PRAGMA foreign_keys = ON;`."),
+            ("unique constraint", "IntegrityError (UNIQUE Constraint)", "Duplicate value violates UNIQUE index — deduplicate first or use `INSERT OR IGNORE` / `ON CONFLICT DO UPDATE` upsert."),
             ("integrityerror", "IntegrityError", "Database constraint violation (UNIQUE, NOT NULL, or FOREIGN KEY) — check for duplicates before inserting, use `INSERT OR IGNORE` / `ON CONFLICT DO UPDATE` upsert, or validate input."),
             ("sslerror", "SSLError", "TLS handshake/certificate failure — verify system CA bundle (`certifi`), HTTPS URL hostname, and system clock accuracy."),
             ("eoferror", "EOFError", "Input stream reached unexpected End-Of-File — wrap `input()` in `try/except EOFError:`, handle empty stdin/pipe streams, or check file truncation."),
@@ -4960,3 +5058,71 @@ class UltronBrain:
         reader = _csv.DictReader(_io.StringIO("\n".join(lines)))
         rows = [dict(r) for r in reader]
         return f"**JSON Output ({len(rows)} rows):**\n```json\n{json.dumps(rows, indent=2)}\n```"
+
+    @staticmethod
+    def _flatten_json_paths(payload: str) -> str:
+        """Flatten nested JSON objects and arrays into dot/index paths."""
+        try:
+            data = json.loads(payload)
+        except json.JSONDecodeError as exc:
+            return f"**Flatten Error:** Invalid JSON ({exc.msg} at col {exc.colno})."
+        out: list[str] = []
+
+        def _walk(node: Any, prefix: str) -> None:
+            if isinstance(node, dict):
+                if not node and prefix:
+                    out.append(f"- `{prefix}` = `{{}}`")
+                    return
+                for k, v in node.items():
+                    nxt = f"{prefix}.{k}" if prefix else str(k)
+                    _walk(v, nxt)
+            elif isinstance(node, list):
+                if not node and prefix:
+                    out.append(f"- `{prefix}` = `[]`")
+                    return
+                for idx, v in enumerate(node):
+                    _walk(v, f"{prefix}[{idx}]")
+            else:
+                out.append(f"- `{prefix}` = `{json.dumps(node)}`")
+
+        _walk(data, "")
+        return f"**Flattened JSON ({len(out)} paths):**\n" + "\n".join(out[:60])
+
+    @staticmethod
+    def _lookup_dns_record(rtype: str) -> str:
+        """Explain standard DNS record types offline."""
+        records = {
+            "A": ("IPv4 Address", "Maps a hostname directly to a 32-bit IPv4 address (e.g., `93.184.216.34`)."),
+            "AAAA": ("IPv6 Address", "Maps a hostname directly to a 128-bit IPv6 address (e.g., `2606:2800::1`)."),
+            "CNAME": ("Canonical Name Alias", "Aliases one domain name to another canonical hostname (cannot coexist with other records at zone apex)."),
+            "MX": ("Mail Exchanger", "Directs SMTP email delivery for the domain to prioritized mail servers."),
+            "TXT": ("Text Metadata", "Stores arbitrary domain verification tokens and email security policies (SPF, DKIM, DMARC)."),
+            "NS": ("Name Server", "Delegates a DNS zone to its authoritative DNS servers."),
+            "SRV": ("Service Locator", "Specifies host and TCP/UDP port for a named service (`_service._proto.name`)."),
+            "PTR": ("Reverse Pointer", "Maps an IP address back to a hostname (`in-addr.arpa` / `ip6.arpa`)."),
+            "CAA": ("Certification Authority Authorization", "Restricts which Certificate Authorities may issue TLS certificates for the domain."),
+            "SOA": ("Start of Authority", "Holds authoritative zone serial, primary NS, and TTL/refresh timers."),
+        }
+        key = rtype.upper().strip()
+        if key in records:
+            title, desc = records[key]
+            return f"**DNS `{key}` Record ({title}):** {desc}"
+        return f"**DNS `{rtype}` Record:** Uncatalogued record type outside standard zone definitions."
+
+    @staticmethod
+    def _lookup_http_method(method: str) -> str:
+        """Explain HTTP request method safety, idempotency, and semantics."""
+        methods = {
+            "GET": ("Safe, Idempotent", "Retrieves a representation cleanly without server-side side effects; cacheable."),
+            "HEAD": ("Safe, Idempotent", "Same as GET but transfers response headers only (no response body)."),
+            "OPTIONS": ("Safe, Idempotent", "Queries supported communication options / CORS preflight capabilities."),
+            "PUT": ("Not Safe, Idempotent", "Replaces target resource state completely; repeating the same PUT produces the same final state."),
+            "DELETE": ("Not Safe, Idempotent", "Deletes the target resource; repeating DELETE remains idempotent even after deletion."),
+            "POST": ("Not Safe, Not Idempotent", "Submits data or creates new subordinate resources; repeating POST can create duplicates."),
+            "PATCH": ("Not Safe, Conditionally Idempotent", "Applies partial delta updates; idempotency depends on patch semantics (merge vs increment)."),
+        }
+        key = method.upper().strip()
+        if key in methods:
+            props, desc = methods[key]
+            return f"**HTTP `{key}` (`{props}`):** {desc}"
+        return f"**HTTP `{method}`:** Non-standard or auxiliary HTTP method."

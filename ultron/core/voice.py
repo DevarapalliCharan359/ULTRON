@@ -309,7 +309,8 @@ class VoiceEngine:
     def listen_once(self, timeout_sec: Optional[int] = None) -> ListenResult:
         """Capture one spoken utterance from the configured connected microphone."""
         self.stop_speaking()
-        timeout = int(timeout_sec or self.config.listen_timeout_sec or 6)
+        raw_t = (self.config.listen_timeout_sec or 6) if timeout_sec is None else timeout_sec
+        timeout = max(1, min(60, int(raw_t)))
         use_faster_whisper = (
             self.config.stt_backend == "faster_whisper"
             and importlib.util.find_spec("faster_whisper") is not None

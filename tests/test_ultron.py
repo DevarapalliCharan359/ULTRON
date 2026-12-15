@@ -1675,6 +1675,78 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_281_to_296_memory_llm_voice_web_v19(self) -> None:
+        import hashlib
+        import hmac as _hmac
+        import inspect
+        from ultron.config import AIConfig, VoiceConfig
+        from ultron.core.llm_providers import LLMRouter
+        from ultron.core.voice import VoiceEngine
+
+        src_yt = inspect.getsource(web_agent.resolve_youtube_url)
+        self.assertIn("_safe_http_get", src_yt)
+
+        ve = VoiceEngine(VoiceConfig(input_device_id=0))
+        with patch("ultron.core.voice.record_wav_from_device", return_value={"ok": False, "message": "stopped"}) as mrec:
+            ve.listen_once(timeout_sec=-10)
+            self.assertGreaterEqual(mrec.call_args.kwargs.get("duration_sec", -1), 1.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            zimg = tp / "empty.jpg"
+            zimg.write_bytes(b"")
+            rtr = LLMRouter(AIConfig(gemini_api_key="AIzaDummyKey", ollama_url="ftp://bad-host"))
+            self.assertFalse(rtr.generate_with_image("hi", zimg).ok)
+            with patch.object(rtr, "_is_ollama_up", return_value=True):
+                with patch("ultron.core.llm_providers.is_transformers_available", return_value=False):
+                    with patch("requests.post") as mpost:
+                        prov, _ = rtr.embed_texts(["x"])
+                        self.assertFalse(mpost.called)
+                        self.assertEqual(prov, "tfidf")
+
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                mem = brain.butler.memory
+                self.assertEqual(mem.register_project("empty", ""), {})
+                self.assertIsNone(mem.get_project("   "))
+                self.assertEqual(mem.add_task("   "), {})
+                self.assertEqual(mem.add_note("   "), {})
+                self.assertEqual(mem.add_schedule("Bad", "echo", run_at_iso="invalid-date"), {})
+                t_ok = mem.add_task("ship v19")
+                self.assertIsNone(mem.complete_task(""))
+                self.assertIsNone(mem.complete_task(" # "))
+                mem.add_note("alpha1")
+                mem.add_note("beta2")
+                self.assertEqual(len(mem.search_notes("", limit=-1)), 1)
+                self.assertEqual(len(mem.list_sessions(limit=-1)), 1)
+                self.assertTrue(any(x["id"] == t_ok["id"] for x in mem.list_tasks("pending")))
+
+                brain.process("remember my axb is second_val")
+                brain.process("remember my a_b is first_val")
+                self.assertIn("first_val", brain.process("what is my a_b?").reply)
+                self.assertIn("second_val", brain.process("what is my axb?").reply)
+
+                self.assertIn("[-3, 6, -3]", brain.process("cross product of [1, 2, 3] and [4, 5, 6]").reply)
+                self.assertIn("(4, 6, 8)", brain.process("midpoint between (2, 4, 6) and (6, 8, 10)").reply)
+                self.assertIn("(1, 4)", brain.process("midpoint between (-4, 10) and (6, -2)").reply)
+                sig = _hmac.new(b"sec", b"hello", hashlib.sha256).hexdigest()
+                self.assertIn("valid", brain.process(f"verify hmac sha256 key sec sig {sig} msg hello").reply.lower())
+                self.assertIn("invalid", brain.process("verify hmac sha256 key sec sig 0000 msg hello").reply.lower())
+                flat = brain.process('flatten json {"user": {"name": "alice", "roles": ["admin"]}}').reply
+                self.assertIn("user.name", flat)
+                self.assertIn("user.roles[0]", flat)
+                self.assertIn("alias", brain.process("explain dns CNAME").reply.lower())
+                self.assertIn("idempotent", brain.process("explain http method PUT").reply.lower())
+                self.assertIn("next(", brain.process("StopIteration: iterator exhausted in next(gen)").reply.lower())
+                self.assertIn("foreign key", brain.process("sqlite3.IntegrityError: FOREIGN KEY constraint failed").reply.lower())
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

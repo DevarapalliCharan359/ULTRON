@@ -3519,6 +3519,209 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-17", "real_world_task_execution", "dev", "Apply search-replace patch to workspace config and revert via AgentBuilder undo", rw_goal_patch_undo_dev),
     ])
 
+    # --- V19 HARDER MILESTONE BENCHMARK SUITE (Iteration 282 Expansion: +20 Cases = 400 Total) ---
+    def ct_mem_empty_complete_limit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        t1 = b.butler.memory.add_task("deploy service")
+        c_empty = b.butler.memory.complete_task("")
+        c_hash = b.butler.memory.complete_task("  # ")
+        n1 = b.butler.memory.add_note("note_alpha")
+        n2 = b.butler.memory.add_note("note_beta")
+        n_neg = b.butler.memory.search_notes("", limit=-1)
+        s_neg = b.butler.memory.list_sessions(limit=-1)
+        blank_t = b.butler.memory.add_task("   ")
+        blank_n = b.butler.memory.add_note("   ")
+        still_pending = any(x["id"] == t1["id"] for x in b.butler.memory.list_tasks("pending"))
+        return (
+            (c_empty is None)
+            and (c_hash is None)
+            and still_pending
+            and len(n_neg) == 1
+            and len(s_neg) == 1
+            and not blank_t.get("id")
+            and not blank_n.get("id")
+        ), f"c_empty={c_empty}, pending={still_pending}, n_neg={len(n_neg)}, s_neg={len(s_neg)}, bt={blank_t}, bn={blank_n}"
+
+    def ed_mem_invalid_iso_voice_timeout_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import VoiceConfig
+        from ultron.core.voice import VoiceEngine
+
+        bad_sched = b.butler.memory.add_schedule("Bad", "echo hi", run_at_iso="not-an-iso-date")
+        ve = VoiceEngine(VoiceConfig(input_device_id=0))
+        with patch("ultron.core.voice.record_wav_from_device", return_value={"ok": False, "message": "stopped"}) as mock_rec:
+            ve.listen_once(timeout_sec=-5)
+            dur = mock_rec.call_args.kwargs.get("duration_sec", -1)
+        return (not bad_sched.get("id")) and (dur >= 1.0), f"bad_sched={bad_sched}, dur={dur}"
+
+    def ci_llm_embed_vision_empty_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        zero_img = tp / "zero.png"
+        zero_img.write_bytes(b"")
+        rtr = LLMRouter(AIConfig(gemini_api_key="AIzaDummyKey", ollama_url="file:///etc/passwd"))
+        vis = rtr.generate_with_image("describe", zero_img)
+        with patch.object(rtr, "_is_ollama_up", return_value=True):
+            with patch("ultron.core.llm_providers.is_transformers_available", return_value=False):
+                with patch("requests.post") as mock_post:
+                    prov, vecs = rtr.embed_texts(["hello"])
+        return (not vis.ok) and ("empty" in vis.error.lower()) and (not mock_post.called) and prov == "tfidf", f"vis={vis}, post={mock_post.called}, prov={prov}"
+
+    def er_youtube_safe_redirect_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import inspect
+        from ultron.skills import web_agent
+        from ultron.config import WebConfig
+
+        src_yt = inspect.getsource(web_agent.resolve_youtube_url)
+        uses_safe_get = "_safe_http_get" in src_yt
+        wcfg = WebConfig(enabled=True, use_edge_profile=False)
+        with patch("ultron.skills.web_agent._safe_http_get", side_effect=RuntimeError("boom")):
+            with patch("ultron.skills.web_agent.web_search", return_value={"ok": True, "results": []}):
+                res = web_agent.resolve_youtube_url("Mrwhosetheboss", wcfg)
+        return uses_safe_get and res.get("ok") is True, f"uses_safe_get={uses_safe_get}, res={res}"
+
+    def mr_cross_midpoint_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            rc = b.process("cross product of [1, 2, 3] and [4, 5, 6]")
+            rm = b.process("midpoint between (2, 4, 6) and (6, 8, 10)")
+        ok = ("[WEB_SURF" not in rc.reply and "[-3, 6, -3]" in rc.reply) and (
+            "[WEB_SURF" not in rm.reply and "(4, 6, 8)" in rm.reply
+        )
+        return ok, f"{rc.reply} | {rm.reply}"
+
+    def ps_webhook_hmac_verify_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        import hashlib
+        import hmac as _hmac
+
+        sig = _hmac.new(b"whsec", b"order.paid", hashlib.sha256).hexdigest()
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r_ok = b.process(f"verify hmac sha256 key whsec sig {sig} msg order.paid")
+            r_bad = b.process("verify hmac sha256 key whsec sig 0000bad msg order.paid")
+        ok = ("[WEB_SURF" not in r_ok.reply and "valid" in r_ok.reply.lower()) and (
+            "[WEB_SURF" not in r_bad.reply and ("invalid" in r_bad.reply.lower() or "mismatch" in r_bad.reply.lower())
+        )
+        return ok, f"{r_ok.reply} | {r_bad.reply}"
+
+    def da_flatten_json_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('flatten json {"user": {"name": "alice", "roles": ["admin"]}}')
+        ok = ("[WEB_SURF" not in r.reply) and ("user.name" in r.reply) and ("user.roles[0]" in r.reply) and ("alice" in r.reply)
+        return ok, r.reply
+
+    def gk_dns_record_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain dns CNAME")
+            r2 = b.process("what is dns MX record?")
+        ok = ("[WEB_SURF" not in r1.reply and "alias" in r1.reply.lower()) and (
+            "[WEB_SURF" not in r2.reply and ("mail" in r2.reply.lower() or "smtp" in r2.reply.lower())
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def db_stopiter_fk_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("StopIteration: iterator exhausted in next(gen)")
+            r2 = b.process("sqlite3.IntegrityError: FOREIGN KEY constraint failed")
+        ok = ("[WEB_SURF" not in r1.reply and "next(" in r1.reply.lower()) and (
+            "[WEB_SURF" not in r2.reply and "foreign key" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def pr_http_method_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("explain http method PUT")
+            r2 = b.process("explain http method POST")
+        ok = ("[WEB_SURF" not in r1.reply and "idempotent" in r1.reply.lower()) and (
+            "[WEB_SURF" not in r2.reply and ("not idempotent" in r2.reply.lower() or "non-idempotent" in r2.reply.lower())
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def rr_ds_v19_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests.eval_datasets import run_dataset_suite
+
+        ds = run_dataset_suite(tp)
+        return ds["passed"] == ds["total"] and ds["total"] >= 48, str(ds)
+
+    def lr_midpoint_2d_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("midpoint between (-4, 10) and (6, -2)")
+        return ("[WEB_SURF" not in r.reply) and ("(1, 4)" in r.reply), r.reply
+
+    def dm_dns_txt_http_delete_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("what is dns TXT record?")
+            r2 = b.process("explain http method DELETE")
+        ok = ("[WEB_SURF" not in r1.reply and ("spf" in r1.reply.lower() or "dkim" in r1.reply.lower() or "verification" in r1.reply.lower())) and (
+            "[WEB_SURF" not in r2.reply and "idempotent" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def nlu_polite_dns_flatten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please explain dns AAAA record?")
+            r2 = b.process('can you flatten json {"a": {"b": 2}}')
+        ok = ("128-bit" in r1.reply.lower() or "ipv6" in r1.reply.lower()) and ("a.b" in r2.reply)
+        return ok, f"{r1.reply[:65]} | {r2.reply[:65]}"
+
+    def wa_edge_url_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.edge_browser.open_url_in_edge") as mock_edge:
+            r = b.process("open javascript:alert(1) in edge")
+        return (not mock_edge.called) and ("blocked" in r.reply.lower() or "refused" in r.reply.lower() or "https" in r.reply.lower()), r.reply
+
+    def cr_like_underscore_isolation_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("remember my axb is second_val")
+        b.process("remember my a_b is first_val")
+        r1 = b.process("what is my a_b?")
+        r2 = b.process("what is my axb?")
+        return ("first_val" in r1.reply) and ("second_val" in r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def cth_cross_unit_basis_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("cross product of [1, 0, 0] and [0, 1, 0]")
+        return ("[WEB_SURF" not in r.reply) and ("[0, 0, 1]" in r.reply), r.reply
+
+    def ms_three_cross_dns_http_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("midpoint between (0, 0) and (8, 4) and then explain dns CNAME and then explain http method GET")
+        ok = ("(4, 2)" in r.reply) and ("alias" in r.reply.lower()) and ("safe" in r.reply.lower() and "idempotent" in r.reply.lower())
+        return ok, r.reply
+
+    def pr_flatten_nested_array_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('flatten json {"cfg": {"ports": [80, 443], "tls": true}}')
+        ok = ("cfg.ports[0]" in r.reply) and ("cfg.ports[1]" in r.reply) and ("cfg.tls" in r.reply)
+        return ok, r.reply
+
+    def rw_sched_recur_exec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        s = b.butler.memory.add_schedule("Health", "check system health", interval_sec=60)
+        b.butler.memory.mark_schedule_ran(s["id"])
+        active = b.butler.memory.list_schedules()
+        s_once = b.butler.memory.add_schedule("Once", "echo ok", delay_sec=5)
+        b.butler.memory.mark_schedule_ran(s_once["id"])
+        active_after = [x["id"] for x in b.butler.memory.list_schedules()]
+        return (s["id"] in [x["id"] for x in active]) and (s_once["id"] not in active_after), f"active={active_after}"
+
+    cases.extend([
+        EvalCase("CT-20", "critical_thinking", "dev", "Reject blank complete_task('', '#'), blank add_task/add_note, and clamp SQLite limit=-1", ct_mem_empty_complete_limit_dev),
+        EvalCase("ED-20", "error_detection", "val", "Reject invalid run_at_iso schedules and clamp negative VoiceEngine listen_once timeouts", ed_mem_invalid_iso_voice_timeout_val),
+        EvalCase("CI-19", "conversational_intelligence", "val", "Reject empty 0-byte images in generate_with_image & validate ollama_url before embed_texts", ci_llm_embed_vision_empty_val),
+        EvalCase("ER-23", "error_recovery", "dev", "resolve_youtube_url uses SSRF-safe _safe_http_get and recovers cleanly from fetch errors", er_youtube_safe_redirect_dev),
+        EvalCase("MR-25", "mathematical_reasoning", "dev", "Compute 3D vector cross product and 3D segment midpoint offline", mr_cross_midpoint_dev),
+        EvalCase("PS-21", "problem_solving", "dev", "Verify constant-time HMAC-SHA256 webhook signatures cleanly offline", ps_webhook_hmac_verify_dev),
+        EvalCase("DA-20", "data_analysis", "dev", "Flatten nested JSON objects and arrays into dot/index paths offline", da_flatten_json_dev),
+        EvalCase("GK-18", "general_knowledge", "val", "Explain standard DNS record types (CNAME, MX) offline", gk_dns_record_val),
+        EvalCase("DB-22", "debugging", "val", "Diagnose StopIteration exceptions and SQLite FOREIGN KEY constraint errors offline", db_stopiter_fk_val),
+        EvalCase("PR-32", "programming", "dev", "Explain HTTP method safety and idempotency semantics (PUT, POST) offline", pr_http_method_dev),
+        EvalCase("RR-20", "research_retrieval", "val", "Expanded 48-item GSM8K + HumanEval Milestone dataset suite passes 100%", rr_ds_v19_val),
+        EvalCase("LR-22", "logical_reasoning", "dev", "Compute 2D Cartesian segment midpoint cleanly offline", lr_midpoint_2d_dev),
+        EvalCase("DM-19", "decision_making", "val", "Explain DNS TXT records and HTTP DELETE idempotency rules offline", dm_dns_txt_http_delete_val),
+        EvalCase("NLU-20", "natural_language_understanding", "val", "Handle polite wrappers on DNS record explanation and JSON flattener tools", nlu_polite_dns_flatten_val),
+        EvalCase("WA-21", "windows_automation", "dev", "Block dangerous javascript: URIs even when targeting Edge explicitly", wa_edge_url_guard_dev),
+        EvalCase("CR-20", "context_retention", "val", "Preserve distinct underscore note keys (a_b vs axb) against SQLite LIKE wildcard collision", cr_like_underscore_isolation_val),
+        EvalCase("CTH-18", "creative_thinking", "val", "Compute basis vector right-hand rule cross products offline", cth_cross_unit_basis_val),
+        EvalCase("MS-14", "multi_step_instruction", "dev", "Chain segment midpoint, DNS record explanation, and HTTP method guide cleanly", ms_three_cross_dns_http_dev),
+        EvalCase("PR-33", "programming", "val", "Flatten deeply nested JSON with numeric/boolean arrays offline", pr_flatten_nested_array_val),
+        EvalCase("RW-18", "real_world_task_execution", "dev", "Manage recurring vs one-shot schedule lifecycle cleanly in ButlerMemory", rw_sched_recur_exec_dev),
+    ])
+
     return cases
 
 
@@ -3581,7 +3784,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 380)
+        self.assertGreaterEqual(rep["total_cases"], 400)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

@@ -458,18 +458,23 @@ class LLMRouter:
         """Compute dense embeddings via Ollama or HuggingFace Transformers if available."""
         if not texts:
             return ("none", [])
-        if self._is_ollama_up():
+        base = self._validate_http_base(self.config.ollama_url)
+        if base and self._is_ollama_up():
             try:
                 vectors: list[list[float]] = []
-                base = self.config.ollama_url.rstrip("/")
                 for item in texts:
                     r = requests.post(
                         f"{base}/api/embeddings",
                         json={"model": self.config.ollama_model, "prompt": item},
                         timeout=6,
                     )
-                    if r.ok and isinstance(r.json().get("embedding"), list):
-                        vectors.append([float(x) for x in r.json()["embedding"]])
+                    if not r.ok:
+                        vectors = []
+                        break
+                    payload = r.json()
+                    emb = payload.get("embedding") if isinstance(payload, dict) else None
+                    if isinstance(emb, list) and emb:
+                        vectors.append([float(x) for x in emb])
                     else:
                         vectors = []
                         break
@@ -497,8 +502,14 @@ class LLMRouter:
         p = Path(image_path)
         if not p.is_file():
             return LLMResult(ok=False, provider="vision", model="", error=f"Image not found: {p}")
+        try:
+            if p.stat().st_size == 0:
+                return LLMResult(ok=False, provider="vision", model="", error=f"Image file is empty: {p.name}")
+        except OSError as exc:
+            return LLMResult(ok=False, provider="vision", model="", error=str(exc))
         b64 = base64.b64encode(p.read_bytes()).decode("ascii")
-        mime = "image/jpeg" if p.suffix.lower() in {".jpg", ".jpeg"} else "image/png"
+        mime_map = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+        mime = mime_map.get(p.suffix.lower(), "image/png")
 
         selected = (provider_override or self.config.provider or "auto").lower().strip()
         order = ["claude", "gemini", "openai", "ollama"] if selected == "auto" else [selected]

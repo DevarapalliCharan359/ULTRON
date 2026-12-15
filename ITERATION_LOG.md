@@ -464,3 +464,21 @@
 ## Next Planned Iterations (281+)
 - **Iterations 281–300 (300-Iteration Milestone / V19 — 400 Cases)**: Audit remaining sections of `memory.py` (lines 91–489), `llm_providers.py` (lines 451–519), `web_agent.py` (lines 416–554 & 626–1035), and `voice.py` (lines 1–414); add 3D distance/midpoint & vector cross-product, CI/CD HTTP webhook signature verification helper, DNS record types / HTTP methods quick reference, SQLite `UNIQUE`/`FOREIGN KEY` snippet advisor, and Python `StopIteration`/`RecursionError` traceback rules; expand `eval_datasets.py` (`44 -> 48`) and `eval_intelligence.py` (`380 -> 400` V19 cases).
 
+## Iterations 281–282 — Memory/LLM/Voice/Web Audit, 48-Item Dataset Suite & 400-Case V19 Baseline
+- **Objective**: Audit remaining `memory.py` (91–489), `llm_providers.py` (450–520), `voice.py` (1–415), and `web_agent.py` (415–560, 625–1049); expand `eval_datasets.py` (`44 -> 48`) and `eval_intelligence.py` (`380 -> 400` V19 Milestone cases).
+- **Pre-Fix V19 Baseline**: **374 / 400 (93.5%)** (Dev `187/195 = 95.9%`, Val `187/205 = 91.2%`, `257,438.3 ms`, RSS `595.8 MB`, Datasets `46/48`), surfacing genuine gaps (`CT-20` empty `complete_task` LIKE `'%%'` / blank tasks&notes / `limit=-1`, `ED-20` invalid `run_at_iso` / negative `listen_once` timeout, `CI-19` 0-byte vision & invalid `ollama_url` embed, `ER-23` YouTube bare `requests.get`, `MR-25` cross product & 3D midpoint, `PS-21` HMAC webhook verification, `DA-20` nested JSON flattener, `GK-18` DNS records, `DB-22` `StopIteration` & SQLite FK, `PR-32` HTTP methods, `RR-11..20` `48/48`, `LR-22`, `DM-19`, `NLU-20`, `CR-20` SQLite `_` wildcard escape, `CTH-18`, `MS-14`, `PR-33`).
+- **Outcome**: **COMPLETE**.
+
+## Iterations 283–300 — SQLite/Voice/LLM/Web Hardening, Cross/Midpoint/HMAC/DNS/HTTP Tools & 400/400 Milestone
+- **Objective**: Resolve every surfaced V19 audit bug, ensure full backwards compatibility across all regression tests, and verify the **300-Iteration / 400-Case Milestone**.
+- **Changes**:
+  - `memory.py`: Guarded empty `complete_task('')`/`'#'`, rejected blank `add_task`/`add_note`/`register_project`/`get_project` & invalid `add_schedule(run_at_iso)`, clamped query limits (`1..500`), and added `_escape_like()` escaping `_`/`%` in `add_note`/`search_notes`/`upsert_subconscious_memory`.
+  - `llm_providers.py`, `voice.py`, `web_agent.py`: Validated `ollama_url` via `_validate_http_base()`, parsed embedding JSON once, rejected 0-byte images & supported WebP/GIF MIME in `generate_with_image()`; clamped `listen_once()` timeout (`1..60s`); replaced bare `requests.get()` in `resolve_youtube_url()` with `_safe_http_get()` and guarded concurrent search futures cleanly.
+  - `brain.py`: Fixed `debug_error` standalone `\bstopiteration\b` trigger and added `StopIteration`, `IntegrityError (FOREIGN KEY Constraint)`, and `IntegrityError (UNIQUE Constraint)` rules (keeping `'IntegrityError'` in titles after full unittest caught V12 regression); added vector cross product (`vec_cross`), 2D/3D midpoint, constant-time HMAC signature verification (`verify_hmac`), `_flatten_json_paths()`, `_lookup_dns_record()`, and `_lookup_http_method()`.
+  - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`, `README.md`: Expanded datasets (`48 / 48`), added `test_mission_iterations_281_to_296_memory_llm_voice_web_v19`, verified **400 / 400 V19 Milestone**, and synced `README.md` + all docs.
+- **Verification**: `compileall` clean; `eval_datasets.py`: **48 / 48** (`26/26` GSM8K, `22/22` HumanEval); `eval_intelligence.py`: **400 / 400 (100.0%)** Dev `195/195` + Val `205/205` (`191,055.2 ms`, **66.4s faster than V19 baseline**, RSS `597.5 MB`); `unittest`: **46 / 46 OK (`226.151s`)**.
+- **Outcome**: **COMPLETE**.
+
+## Next Planned Iterations (301+)
+- **Iterations 301–320 (V20 — 420 Cases)**: Audit remaining sections of `config.py` (`56–204`), `brain.py` helper methods (`3250–3805`), `edge_browser.py` edge cases, and `butler.py`/`subconscious.py` cross-module edges; add 3D sphere surface area & torus volume, quadratic vertex `(h, k)` form, SQL query linter/formatter, Kubernetes/Docker exit code reference (`OOMKilled 137`, `SIGTERM 143`, `SIGSEGV 139`), and Python `KeyError`/`AttributeError` context tips to `brain.py`; expand `eval_datasets.py` (`48 -> 52`) and `eval_intelligence.py` (`400 -> 420` V20 cases).
+

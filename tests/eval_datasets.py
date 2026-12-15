@@ -37,6 +37,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-22", "question": "geometric sum first 2 ratio 3 terms 4", "answer": "#### 80"},
     {"id": "GSM-23", "question": "distance between (1, 2) and (4, 6)", "answer": "#### 5"},
     {"id": "GSM-24", "question": "compound interest on 10000 at 8% for 3 years compounded quarterly", "answer": "#### 12682.42"},
+    {"id": "GSM-25", "question": "bayes sensitivity 0.9 specificity 0.95 prevalence 0.01", "answer": "#### 15.38"},
+    {"id": "GSM-26", "question": "volume of pyramid base 6 height 5", "answer": "#### 60"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -153,6 +155,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def chunk_list(items: list[int], size: int) -> list[list[int]]:\n    if size <= 0:\n        return []\n    return [items[i:i + size] for i in range(0, len(items), size)]\n",
         "expect_clean": True,
         "tests": ["assert chunk_list([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]", "assert chunk_list([1, 2], 0) == []"],
+    },
+    {
+        "id": "HE-21",
+        "code": "def word_freq(text: str) -> dict[str, int]:\n    counts: dict[str, int] = {}\n    for tok in text.lower().split():\n        counts[tok] = counts.get(tok, 0) + 1\n    return counts\n",
+        "expect_clean": True,
+        "tests": ["assert word_freq('AI butler AI') == {'ai': 2, 'butler': 1}", "assert word_freq('') == {}"],
+    },
+    {
+        "id": "HE-22",
+        "code": "def has_unique_chars(s: str) -> bool:\n    return len(set(s)) == len(s)\n",
+        "expect_clean": True,
+        "tests": ["assert has_unique_chars('ultron') is True", "assert has_unique_chars('butler_e') is False"],
     },
 ]
 

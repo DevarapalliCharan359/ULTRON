@@ -142,7 +142,10 @@ class ButlerMemory:
     def register_project(
         self, name: str, path: str, description: str = "", stack: str = ""
     ) -> dict[str, Any]:
-        resolved = str(Path(path).expanduser().resolve())
+        raw_path = str(path).strip()
+        if not raw_path:
+            return {}
+        resolved = str(Path(raw_path).expanduser().resolve())
         clean_name = name.strip() or Path(resolved).name
         with self._connect() as conn:
             conn.execute(
@@ -160,9 +163,12 @@ class ButlerMemory:
         return self.get_project(clean_name) or {}
 
     def get_project(self, name: str) -> dict[str, Any] | None:
+        clean = name.strip()
+        if not clean:
+            return None
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM projects WHERE lower(name) = lower(?)", (name.strip(),)
+                "SELECT * FROM projects WHERE lower(name) = lower(?)", (clean,)
             ).fetchone()
             return dict(row) if row else None
 
@@ -178,6 +184,8 @@ class ButlerMemory:
         self, title: str, project_name: str = "", priority: str = "normal"
     ) -> dict[str, Any]:
         clean_title = title.strip()
+        if not clean_title:
+            return {}
         clean_proj = project_name.strip()
         with self._connect() as conn:
             dup = conn.execute(
@@ -214,7 +222,9 @@ class ButlerMemory:
             return [dict(r) for r in conn.execute(query, params).fetchall()]
 
     def complete_task(self, task_ref: str) -> dict[str, Any] | None:
-        ref = task_ref.strip().lstrip("#")
+        ref = task_ref.strip().lstrip("#").strip()
+        if not ref:
+            return None
         with self._connect() as conn:
             if ref.isdigit():
                 row = conn.execute("SELECT * FROM tasks WHERE id = ?", (int(ref),)).fetchone()
@@ -232,6 +242,10 @@ class ButlerMemory:
             updated = conn.execute("SELECT * FROM tasks WHERE id = ?", (row["id"],)).fetchone()
             return dict(updated) if updated else None
 
+    @staticmethod
+    def _escape_like(val: str) -> str:
+        return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
     # --- Notes / Long-term memory ---
     def add_note(
         self, content: str, key: str = "", project_name: str = ""
@@ -239,6 +253,8 @@ class ButlerMemory:
         import re
 
         clean_content = content.strip()
+        if not clean_content:
+            return {}
         clean_proj = project_name.strip()
         kv_m = re.match(r"^(?:my\s+)?([a-z0-9 _-]{2,32})\s+is\s+.+$", clean_content.lower())
         eff_key = key.strip() or (kv_m.group(1).strip() if kv_m else "")
@@ -246,9 +262,10 @@ class ButlerMemory:
             if eff_key:
                 conn.execute("DELETE FROM notes WHERE lower(key) = lower(?)", (eff_key,))
                 if kv_m:
+                    esc_k = self._escape_like(eff_key.lower())
                     conn.execute(
-                        "DELETE FROM notes WHERE lower(content) LIKE ? OR lower(content) LIKE ?",
-                        (f"my {eff_key} is %", f"{eff_key} is %"),
+                        "DELETE FROM notes WHERE lower(content) LIKE ? ESCAPE '\\' OR lower(content) LIKE ? ESCAPE '\\'",
+                        (f"my {esc_k} is %", f"{esc_k} is %"),
                     )
             conn.execute(
                 "DELETE FROM notes WHERE lower(content) = lower(?) AND lower(project_name) = lower(?)",
@@ -262,16 +279,18 @@ class ButlerMemory:
             return dict(row) if row else {}
 
     def search_notes(self, query: str = "", limit: int = 15) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(500, int(limit)))
         q = query.strip()
         with self._connect() as conn:
             if not q:
                 rows = conn.execute(
-                    "SELECT * FROM notes ORDER BY id DESC LIMIT ?", (limit,)
+                    "SELECT * FROM notes ORDER BY id DESC LIMIT ?", (safe_limit,)
                 ).fetchall()
             else:
+                esc_q = self._escape_like(q.lower())
                 rows = conn.execute(
-                    "SELECT * FROM notes WHERE lower(content) LIKE lower(?) OR lower(key) LIKE lower(?) OR lower(project_name) LIKE lower(?) ORDER BY id DESC LIMIT ?",
-                    (f"%{q}%", f"%{q}%", f"%{q}%", limit),
+                    "SELECT * FROM notes WHERE lower(content) LIKE ? ESCAPE '\\' OR lower(key) LIKE ? ESCAPE '\\' OR lower(project_name) LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?",
+                    (f"%{esc_q}%", f"%{esc_q}%", f"%{esc_q}%", safe_limit),
                 ).fetchall()
             return [dict(r) for r in rows]
 
@@ -291,9 +310,10 @@ class ButlerMemory:
             return dict(row) if row else {"id": sid, "title": clean}
 
     def list_sessions(self, limit: int = 20) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(500, int(limit)))
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (safe_limit,)
             ).fetchall()
             return [dict(r) for r in rows]
 
@@ -315,11 +335,12 @@ class ButlerMemory:
             )
 
     def recent_messages(self, limit: int = 12, session_id: str = "default") -> list[dict[str, Any]]:
+        safe_limit = max(1, min(500, int(limit)))
         sid = session_id.strip() or "default"
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT role, content, created_at FROM messages WHERE coalesce(session_id, 'default') = ? ORDER BY id DESC LIMIT ?",
-                (sid, limit),
+                (sid, safe_limit),
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
 
@@ -332,9 +353,15 @@ class ButlerMemory:
         interval_sec: int = 0,
         run_at_iso: str = "",
     ) -> dict[str, Any]:
+        clean_prompt = prompt.strip()
+        if not clean_prompt:
+            return {}
         now_dt = datetime.now(timezone.utc)
         if run_at_iso.strip():
-            due_dt = datetime.fromisoformat(run_at_iso.strip())
+            try:
+                due_dt = datetime.fromisoformat(run_at_iso.strip())
+            except ValueError:
+                return {}
             if due_dt.tzinfo is None:
                 due_dt = due_dt.replace(tzinfo=timezone.utc)
         else:
@@ -346,7 +373,7 @@ class ButlerMemory:
         with self._connect() as conn:
             cur = conn.execute(
                 "INSERT INTO schedules (name, prompt, run_at, interval_sec, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-                (name.strip()[:80] or "Reminder", prompt.strip(), due_str, max(0, int(interval_sec)), now_str),
+                (name.strip()[:80] or "Reminder", clean_prompt, due_str, max(0, int(interval_sec)), now_str),
             )
             row = conn.execute("SELECT * FROM schedules WHERE id = ?", (cur.lastrowid,)).fetchone()
             return dict(row) if row else {}
@@ -409,10 +436,11 @@ class ButlerMemory:
             return dict(row) if row else {}
 
     def list_audit(self, limit: int = 15) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(500, int(limit)))
         with self._connect() as conn:
             return [
                 dict(r)
-                for r in conn.execute("SELECT * FROM action_audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+                for r in conn.execute("SELECT * FROM action_audit ORDER BY id DESC LIMIT ?", (safe_limit,)).fetchall()
             ]
 
     def latest_undoable_action(self) -> dict[str, Any] | None:
@@ -454,9 +482,9 @@ class ButlerMemory:
             # Belief revision: declarative key-value statements ('my editor is Neovim') supersede prior values for the same key
             m_kv = re.match(r"^(?:my\s+)([a-z0-9 _-]{2,32})\s+is\s+.+$", low_fact)
             if m_kv:
-                kv_key = m_kv.group(1).strip()
+                kv_key = self._escape_like(m_kv.group(1).strip())
                 conn.execute(
-                    "DELETE FROM subconscious_memories WHERE (lower(fact) LIKE ? OR lower(fact) LIKE ?) AND lower(fact) != lower(?)",
+                    "DELETE FROM subconscious_memories WHERE (lower(fact) LIKE ? ESCAPE '\\' OR lower(fact) LIKE ? ESCAPE '\\') AND lower(fact) != lower(?)",
                     (f"my {kv_key} is %", f"{kv_key} is %", clean_fact),
                 )
             # Belief revision: opposite preferences ('never use X' vs 'i prefer X' / 'always use X') reconcile cleanly
