@@ -1351,6 +1351,35 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        cosd_m = re.search(
+            r"\bcosine\s+distance\b.*?\s*\[([^\]]*)\].*?\[([^\]]*)\]",
+            cmd_low,
+        )
+        if cosd_m:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cosd_m.group(1))]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cosd_m.group(2))]
+            return {"action": "cosine_dist", "a": va, "b": vb}
+
+        svar_m = re.search(
+            r"\bsample\s+variance\b.*?\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if svar_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", svar_m.group(1))]
+            return {"action": "sample_variance", "vals": vals}
+
+        asum_m = re.search(
+            r"\barithmetic\s+sum\b.*?\bstart\s*=?\s*(-?\d+(?:\.\d+)?).*?\bstep\s*=?\s*(-?\d+(?:\.\d+)?).*?\bcount\s*=?\s*(-?\d+)",
+            cmd_low,
+        )
+        if asum_m:
+            return {
+                "action": "arith_sum_v43",
+                "a": float(asum_m.group(1)),
+                "d": float(asum_m.group(2)),
+                "n": int(asum_m.group(3)),
+            }
+
         r2_m = re.search(
             r"\br2\s+score\b.*?\bactual\s*\[([^\]]*)\].*?\bpred\s*\[([^\]]*)\]",
             cmd_low,
@@ -1831,6 +1860,35 @@ class UltronBrain:
         )
         if sem_m:
             return {"action": "std_error_mean", "std": float(sem_m.group(1)), "n": float(sem_m.group(2))}
+
+        cosd_m = re.search(
+            r"\bcosine\s+distance\b.*?\s*\[([^\]]*)\].*?\[([^\]]*)\]",
+            cmd_low,
+        )
+        if cosd_m:
+            va = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cosd_m.group(1))]
+            vb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", cosd_m.group(2))]
+            return {"action": "cosine_dist", "a": va, "b": vb}
+
+        svar_m = re.search(
+            r"\bsample\s+variance\b.*?\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if svar_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", svar_m.group(1))]
+            return {"action": "sample_variance", "vals": vals}
+
+        asum_m = re.search(
+            r"\barithmetic\s+sum\b.*?\bstart\s*=?\s*(-?\d+(?:\.\d+)?).*?\bstep\s*=?\s*(-?\d+(?:\.\d+)?).*?\bcount\s*=?\s*(-?\d+)",
+            cmd_low,
+        )
+        if asum_m:
+            return {
+                "action": "arith_sum_v43",
+                "a": float(asum_m.group(1)),
+                "d": float(asum_m.group(2)),
+                "n": int(asum_m.group(3)),
+            }
 
         r2_m = re.search(
             r"\b(?:percent\s+variance\s+explained|variance\s+explained|coefficient\s+of\s+determination)\b.*?\br\s*=?\s*(-?\d+(?:\.\d+)?)",
@@ -3530,6 +3588,19 @@ class UltronBrain:
                     str(intent.get("left", "")),
                     str(intent.get("op", "")),
                     str(intent.get("right", "")),
+                )
+            )
+
+        if action == "cosine_dist":
+            return BrainResponse(reply=self._eval_cosine_dist(list(intent.get("a") or []), list(intent.get("b") or [])))
+
+        if action == "sample_variance":
+            return BrainResponse(reply=self._eval_sample_variance(list(intent.get("vals") or [])))
+
+        if action == "arith_sum_v43":
+            return BrainResponse(
+                reply=self._eval_arith_sum(
+                    float(intent.get("a", 0.0)), float(intent.get("d", 0.0)), int(intent.get("n", 0))
                 )
             )
 
@@ -6169,6 +6240,41 @@ class UltronBrain:
         val = len(vals) / sum(1.0 / v for v in vals)
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**Harmonic Mean:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_cosine_dist(a: list[float], b: list[float]) -> str:
+        """Compute cosine distance 1 - cos(theta) for non-zero equal-dimension vectors."""
+        import math
+
+        if not a or len(a) != len(b):
+            return f"Cosine distance requires non-empty equal-dimension vectors (`dim(a)={len(a)}`, `dim(b)={len(b)}`)."
+        na = math.sqrt(sum(x * x for x in a))
+        nb = math.sqrt(sum(y * y for y in b))
+        if na == 0.0 or nb == 0.0:
+            return "Cosine distance requires non-zero vectors (`||a|| > 0` and `||b|| > 0`)."
+        sim = max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / (na * nb)))
+        dist = max(0.0, 1.0 - sim)
+        fmt_d = str(int(round(dist))) if abs(dist - round(dist)) < 1e-6 else str(round(dist, 6))
+        return f"**Cosine Distance (`1 - cos`):** **`{fmt_d}`**"
+
+    @staticmethod
+    def _eval_sample_variance(vals: list[float]) -> str:
+        """Compute unbiased sample variance s^2 = sum((x - mean)^2) / (n - 1)."""
+        if len(vals) < 2:
+            return "Sample variance requires at least 2 values (`n >= 2`)."
+        mean = sum(vals) / len(vals)
+        var = sum((x - mean) ** 2 for x in vals) / (len(vals) - 1)
+        fmt_v = str(int(round(var))) if abs(var - round(var)) < 1e-6 else str(round(var, 6))
+        return f"**Sample Variance (`s²`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_arith_sum(a: float, d: float, n: int) -> str:
+        """Compute finite arithmetic series sum S_n = n/2 * (2a + (n-1)d)."""
+        if n < 1:
+            return "Arithmetic series sum requires a positive term count (`n >= 1`)."
+        val = n * (2.0 * a + (n - 1) * d) / 2.0
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Arithmetic Series Sum (`S_{n}`):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

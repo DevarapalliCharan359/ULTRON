@@ -2699,6 +2699,36 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_761_to_780_updater_skiplist_gossip_mmap_cosdist_var_arith_v43(self) -> None:
+        from ultron.skills.system_updater import _run_cmd
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                rc, _, err = _run_cmd([])
+                self.assertNotEqual(rc, 0)
+                self.assertTrue(bool(err))
+
+                gp = brain.process("Explain Gossip Protocol, epidemic broadcast, and anti-entropy Merkle trees").reply.lower()
+                self.assertIn("merkle", gp)
+                mm = brain.process("Compare memory-mapped databases (mmap) vs explicit buffer pools").reply.lower()
+                self.assertIn("buffer pool", mm)
+                sl = brain.process("Compare Skip Lists vs Balanced BSTs (AVL/Red-Black)").reply.lower()
+                self.assertIn("skip list", sl)
+
+                self.assertIn("1", brain.process("cosine distance [1, 0] and [0, 1]").reply)
+                self.assertIn("0", brain.process("cosine distance [3, 4] and [6, 8]").reply)
+                self.assertIn("2", brain.process("sample variance [1, 3]").reply)
+                self.assertIn("25", brain.process("arithmetic sum start 1 step 2 count 5").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

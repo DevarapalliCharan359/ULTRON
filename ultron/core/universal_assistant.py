@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Gossip Protocol & Anti-Entropy Merkle Trees
+    if re.search(r"\bgossip\s+protocol\b", low) or (re.search(r"\banti[- ]entropy\b", low) and re.search(r"\bmerkle\b", low)):
+        return (
+            "**Gossip Protocol & Anti-Entropy Merkle Trees:**\n"
+            "- **Gossip / Epidemic Broadcast**: Nodes periodically exchange state summaries with random peers (`O(log N)` convergence rounds) for decentralized membership and failure detection.\n"
+            "- **Anti-Entropy Repair**: Background sync compares **Merkle Trees** (hash trees over key ranges) to pinpoint and stream only divergent leaf buckets.\n"
+            "- **Benefit**: Eliminates single-coordinator bottlenecks in Dynamo/Cassandra-style clusters."
+        )
+
+    # Memory-Mapped Databases (mmap) vs Explicit Buffer Pools
+    if re.search(r"\bmmap\b", low) and re.search(r"\bbuffer\s+pools?\b", low):
+        return (
+            "**Storage Management: `mmap` vs. Explicit Buffer Pools:**\n"
+            "- **`mmap` Databases**: Delegate paging directly to the OS virtual memory manager; simple code, but risks unpredictable OS page-eviction stalls and dirty-flush ordering.\n"
+            "- **Explicit Buffer Pools**: Manage fixed-size frames in user space with custom **`LRU-K` / Clock** eviction, pin counts, and WAL-ordered dirty page flushing.\n"
+            "- **Choice**: Production OLTP engines (Postgres/InnoDB) prefer explicit buffer pools for deterministic I/O and ACID durability."
+        )
+
+    # Skip Lists vs Balanced BSTs (AVL / Red-Black)
+    if re.search(r"\bskip\s+lists?\b", low) and re.search(r"\b(?:bst|balanced|avl|red[- ]black)\b", low):
+        return (
+            "**Ordered Indexes: Skip Lists vs. Balanced BSTs (AVL / Red-Black):**\n"
+            "- **Skip List**: Layered probabilistic linked lists achieving **`O(log N)`** search/insert/delete without complex tree rotations; trivial to make lock-free (e.g., Redis Sorted Sets, MemTables).\n"
+            "- **Balanced BST (AVL / Red-Black)**: Deterministic **`O(log N)`** height via rotations, tighter memory locality without probabilistic level towers.\n"
+            "- **Tradeoff**: Prefer Skip Lists for concurrent in-memory indexes; prefer Red-Black/B-Trees for strict worst-case bounds."
+        )
+
     # Zero-Copy I/O (sendfile & mmap)
     if re.search(r"\bzero[- ]?copy\b", low) or (re.search(r"\bsendfile\b", low) and re.search(r"\bmmap\b", low)):
         return (

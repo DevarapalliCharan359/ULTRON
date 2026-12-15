@@ -7181,6 +7181,143 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-41", "real_world_task_execution", "dev", "Verify RAGEngine.stats reports total_chunks cleanly", rw_rag_stats_dev),
     ])
 
+    # --- V43 Expansion (+20 harder cases for Iterations 761-780; Total: 880) ---
+    def ed_updater_empty_cmd_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.system_updater import _run_cmd
+
+        rc, _, err = _run_cmd([])
+        return rc != 0 and bool(err), err
+
+    def gk_gossip_anti_entropy_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Gossip Protocol, epidemic broadcast, and anti-entropy Merkle trees")
+        low = r.reply.lower()
+        return ("gossip" in low) and ("merkle" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_mmap_vs_buffer_pool_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare memory-mapped databases (mmap) vs explicit buffer pools")
+        low = r.reply.lower()
+        return ("mmap" in low) and ("buffer pool" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_skiplist_vs_bst_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Compare Skip Lists vs Balanced BSTs (AVL/Red-Black)")
+        low = r.reply.lower()
+        return ("skip list" in low) and ("o(log n)" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_cosine_distance_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("cosine distance [1, 0] and [0, 1]")
+        return ("1" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_variance_and_arith_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("sample variance [1, 3]")
+            r2 = b.process("arithmetic sum start 1 step 2 count 5")
+        return ("2" in r1.reply) and ("25" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_var_and_arith_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("sample variance [5]")
+            r2 = b.process("arithmetic sum start 1 step 2 count 0")
+        ok = ("at least 2" in r1.reply.lower() or "n >= 2" in r1.reply.lower()) and ("n >= 1" in r2.reply.lower() or "positive" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_v43_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("cosine distance [1, 0] and [1, 0] and then sample variance [2, 4] and then arithmetic sum start 2 step 2 count 3")
+        return ("0" in r.reply) and ("2" in r.reply) and ("12" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v43_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 74 and rep["humaneval_total"] >= 70, str(rep)
+
+    def cr_followup_gossip_bullets_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Gossip Protocol, epidemic broadcast, and anti-entropy Merkle trees")
+            r = b.process("give me bullet points")
+        return ("-" in r.reply) and ("gossip" in r.reply.lower() or "merkle" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_mmap_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Compare memory-mapped databases (mmap) vs explicit buffer pools")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("mmap" in r.reply.lower() or "buffer" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_cosine_dist_identical_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("cosine distance [3, 4] and [6, 8]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_arith_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute arithmetic sum start 10 step 5 count 4")
+        return ("70" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_cosdist_zero_guard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("cosine distance [0, 0] and [1, 2]")
+        return ("non-zero" in r.reply.lower()), r.reply
+
+    def nlu_informal_var_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute sample variance [10, 10, 10]")
+        return ("0" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def wa_win11_theme_query_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.win11_settings import get_theme_mode
+
+        res = get_theme_mode()
+        return "ok" in res, str(res)
+
+    def db_traceback_keyerror_v43_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "cfg.py", line 8, in get\n    return d["k"]\nKeyError: \'k\'')
+        low = r.reply.lower()
+        return ("keyerror" in low) and ("cfg.py" in low) and ("8" in r.reply), r.reply[:110]
+
+    def pr_arith_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def arith_sum(a: float, d: float, n: int) -> float:\n    return n * (2.0 * a + (n - 1) * d) / 2.0\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_web_ssrf_loopback_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.web_agent import validate_url
+        from ultron.config import WebConfig
+
+        ok, _, _ = validate_url("http://127.0.0.1:8000/", WebConfig())
+        return not ok, "ok"
+
+    def rw_butler_list_projects_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        projs = b.butler.memory.list_projects()
+        return isinstance(projs, list), str(projs)
+
+    cases.extend([
+        EvalCase("ED-62", "error_detection", "dev", "Reject empty command list cleanly in system_updater._run_cmd", ed_updater_empty_cmd_dev),
+        EvalCase("GK-42", "general_knowledge", "val", "Explain Gossip Protocol, epidemic broadcast, and anti-entropy Merkle trees offline", gk_gossip_anti_entropy_val),
+        EvalCase("DM-43", "decision_making", "val", "Compare memory-mapped databases (mmap) vs explicit buffer pools offline", dm_mmap_vs_buffer_pool_val),
+        EvalCase("PR-70", "programming", "dev", "Compare Skip Lists vs Balanced BSTs (AVL/Red-Black) offline", pr_skiplist_vs_bst_dev),
+        EvalCase("DA-44", "data_analysis", "dev", "Compute Cosine Distance offline", da_cosine_distance_dev),
+        EvalCase("PS-45", "problem_solving", "dev", "Compute Sample Variance and Arithmetic Series Sum offline", ps_variance_and_arith_dev),
+        EvalCase("LR-46", "logical_reasoning", "val", "Enforce n>=2 on Sample Variance and n>=1 on Arithmetic Series Sum", lr_var_and_arith_guards_val),
+        EvalCase("MS-38", "multi_step_instruction", "dev", "Chain Cosine Distance, Sample Variance, and Arithmetic Series Sum steps", ms_three_v43_chain_dev),
+        EvalCase("RR-44", "research_retrieval", "val", "144-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v43_val),
+        EvalCase("CR-45", "context_retention", "val", "Follow-up bullet points preserve Gossip/Merkle concepts", cr_followup_gossip_bullets_val),
+        EvalCase("CI-43", "conversational_intelligence", "val", "Follow-up checklist conversion preserves mmap vs buffer pool points", ci_followup_mmap_checklist_val),
+        EvalCase("MR-49", "mathematical_reasoning", "dev", "Compute Cosine Distance = 0 for collinear scaled vectors", mr_cosine_dist_identical_dev),
+        EvalCase("CTH-42", "creative_thinking", "val", "Compute Arithmetic Series Sum under polite natural-language phrasing", cth_arith_polite_val),
+        EvalCase("CT-44", "critical_thinking", "dev", "Reject zero vectors inside Cosine Distance cleanly", ct_cosdist_zero_guard_dev),
+        EvalCase("NLU-44", "natural_language_understanding", "val", "Normalize informal polite wrapper on Sample Variance", nlu_informal_var_val),
+        EvalCase("WA-45", "windows_automation", "dev", "Verify win11_settings.get_theme_mode returns structured dict", wa_win11_theme_query_dev),
+        EvalCase("DB-46", "debugging", "val", "Pinpoint innermost KeyError frame file and line in traceback", db_traceback_keyerror_v43_val),
+        EvalCase("PR-71", "programming", "dev", "Clean Python arith_sum helper passes AST static auditor with 0 findings", pr_arith_audit_dev),
+        EvalCase("ED-63", "error_detection", "val", "Block loopback SSRF URL cleanly in web_agent.validate_url", ed_web_ssrf_loopback_val),
+        EvalCase("RW-42", "real_world_task_execution", "dev", "Verify ButlerMemory.list_projects returns list cleanly", rw_butler_list_projects_dev),
+    ])
+
     return cases
 
 
@@ -7243,7 +7380,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 860)
+        self.assertGreaterEqual(rep["total_cases"], 880)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

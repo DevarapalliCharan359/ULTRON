@@ -9,6 +9,8 @@ from typing import Any
 
 
 def _run_cmd(args: list[str], timeout: int = 120) -> tuple[int, str, str]:
+    if not args:
+        return 1, "", "Command arguments must be non-empty."
     safe_timeout = max(1, min(600, int(timeout)))
     try:
         proc = subprocess.run(

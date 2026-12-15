@@ -119,3 +119,4 @@
 | BUG-111 | Audit + Eval `ED-56` (`V40`) | `safety.py` | `eval_safe_math(None)` raised `TypeError` in `ast.parse(None)` instead of returning `None` | Fixed & Verified | Iter 703–720 |
 | BUG-112 | Audit + Eval `ED-58` (`V41`) | `subconscious.py` | `SubconsciousEngine.learn_fact(None)` passed `None` into `_looks_like_secret()` and SQLite upsert | Fixed & Verified | Iter 723–740 |
 | BUG-113 | Audit + Eval `ED-60` (`V42`) | `email_skill.py` | `send_email(cfg, None, None, None)` crashed `AttributeError` calling `to_addr.strip()` | Fixed & Verified | Iter 743–760 |
+| BUG-114 | Audit + Eval `ED-62` (`V43`) | `system_updater.py` | `_run_cmd([])` lacked an explicit empty-args guard before invoking `subprocess.run([])` | Fixed & Verified | Iter 763–780 |

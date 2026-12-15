@@ -85,6 +85,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-70", "question": "mape actual [100, 200] pred [90, 220]", "answer": "#### 10"},
     {"id": "GSM-71", "question": "harmonic mean [2, 6]", "answer": "#### 3"},
     {"id": "GSM-72", "question": "r2 score actual [1, 2, 3] pred [1, 2, 3]", "answer": "#### 1"},
+    {"id": "GSM-73", "question": "cosine distance [1, 0] and [0, 1]", "answer": "#### 1"},
+    {"id": "GSM-74", "question": "arithmetic sum start 1 step 2 count 5", "answer": "#### 25"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -489,6 +491,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def r2_score(y_true: list[float], y_pred: list[float]) -> float:\n    mean_y = sum(y_true) / len(y_true)\n    ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))\n    ss_tot = sum((a - mean_y) ** 2 for a in y_true)\n    return 1.0 - (ss_res / ss_tot) if ss_tot else 0.0\n",
         "expect_clean": True,
         "tests": ["assert r2_score([1.0, 2.0, 3.0], [1.0, 2.0, 3.0]) == 1.0", "assert r2_score([1.0, 2.0, 3.0], [2.0, 2.0, 2.0]) == 0.0"],
+    },
+    {
+        "id": "HE-69",
+        "code": "def sample_variance(xs: list[float]) -> float:\n    n = len(xs)\n    mean = sum(xs) / n\n    return sum((x - mean) ** 2 for x in xs) / (n - 1)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(sample_variance([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]) - (32.0 / 7.0)) < 1e-9", "assert sample_variance([1.0, 3.0]) == 2.0"],
+    },
+    {
+        "id": "HE-70",
+        "code": "def arith_sum(a: float, d: float, n: int) -> float:\n    return n * (2.0 * a + (n - 1) * d) / 2.0\n",
+        "expect_clean": True,
+        "tests": ["assert arith_sum(1.0, 2.0, 5) == 25.0", "assert arith_sum(3.0, 0.0, 4) == 12.0"],
     },
 ]
 
