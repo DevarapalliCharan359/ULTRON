@@ -1867,6 +1867,71 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_341_to_360_ui_settings_web_ini_cache_quad_v22(self) -> None:
+        from types import SimpleNamespace
+        from PySide6.QtCore import QUrl
+        from ultron.skills import web_agent
+        from ultron.ui import app as ui_app
+
+        _app = ui_app.QApplication.instance() or ui_app.QApplication(["ultron", "-platform", "offscreen"])
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+
+            dlg = ui_app.SettingsDialog(cfg)
+            try:
+                dlg.mcp_json_edit.setPlainText("{bad")
+                ok_bad, _ = dlg.validate_mcp_json()
+                self.assertFalse(ok_bad)
+                dlg.mcp_json_edit.setPlainText('{"srv": {"url": "https://example.com"}}')
+                ok_good, _ = dlg.validate_mcp_json()
+                self.assertTrue(ok_good)
+                dlg.mic_combo.insertItem(0, "NoneMic", None)
+                dlg.mic_combo.setCurrentIndex(0)
+                with patch("ultron.ui.app.save_config"):
+                    dlg.apply_to_config()
+                self.assertEqual(cfg.voice.input_device_id, -1)
+            finally:
+                dlg.close()
+
+            statuses: list[str] = []
+            dummy_win = SimpleNamespace(cfg=cfg, _set_status=lambda m, c="#ef4444": statuses.append(m))
+            ui_app.UltronWindow._on_link_clicked(dummy_win, QUrl(""))
+            ui_app.UltronWindow._on_link_clicked(dummy_win, QUrl("javascript:alert(1)"))
+            self.assertEqual(len(statuses), 2)
+
+            ddg = web_agent._parse_duckduckgo_lite_results(
+                '<a class="result-link" href="http://127.0.0.1:8080/">Local</a><td class="result-snippet">x</td>'
+                '<a class="result-link" href="https://docs.python.org/3/">Python</a><td class="result-snippet">y</td>',
+                5,
+            )
+            self.assertEqual([x["url"] for x in ddg], ["https://docs.python.org/3/"])
+
+            brain = UltronBrain(cfg)
+            try:
+                self.assertIn("100%", brain._execute_intent({"action": "set_volume", "percent": 180}, "set volume 180").pending_action.title)
+                self.assertIn("0%", brain._execute_intent({"action": "set_brightness", "percent": -25}, "set brightness -25").pending_action.title)
+                self.assertIn("empty", brain._execute_intent({"action": "add_schedule", "interval_sec": 60, "prompt": "  "}, "every 60s").reply.lower())
+                self.assertIn("quote", brain.process('add mcp server bad "unclosed').reply.lower())
+                self.assertIn("invalid json", brain.process("call mcp fs read_file {bad}").reply.lower())
+                self.assertIn("specify", brain.process("focus window   ").reply.lower())
+                self.assertIn("disk", brain.process("OSError: [Errno 28] No space left on device").reply.lower())
+                self.assertIn("port", brain.process("OSError: [WinError 10048] Only one usage of each socket address").reply.lower())
+                self.assertIn('"port": 8080', brain.process("parse ini:\n[server]\nport = 8080\ntls = true").reply)
+                self.assertIn("304", brain.process("how does HTTP ETag and If-None-Match work?").reply)
+                self.assertIn("23", brain.process("mean and variance of uniform distribution a 14 b 32").reply)
+                self.assertIn("625", brain.process("mean and variance of exponential distribution rate 0.04").reply)
+                q_real = brain.process("solve quadratic 2x^2 - 7x + 6 = 0").reply
+                self.assertIn("1.5", q_real)
+                self.assertIn("3.5", q_real)
+                self.assertIn("-1 + 2i", brain.process("roots of x^2 + 2x + 5 = 0").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

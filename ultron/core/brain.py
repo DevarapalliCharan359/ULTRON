@@ -437,6 +437,13 @@ class UltronBrain:
                 "q2": syll_m.group(6),
             }
 
+        quad_m = re.match(
+            r"^(?:(?:could\s+you\s+)?(?:please\s+)?)?(?:solve\s+quadratic|roots\s+of(?:\s+quadratic)?)\s+(.+)$",
+            low,
+        )
+        if quad_m:
+            return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
+
         # Linear & quadratic equation solver ("solve 3x + 5 = 20", "solve x^2 - 5x + 6 = 0")
         eq_m = re.match(r"^(?:solve|find\s+x\s+(?:in|for))\s+([^=]+)=([^=]+)$", low)
         if eq_m and "x" in eq_m.group(0):
@@ -1243,6 +1250,43 @@ class UltronBrain:
                 "from_unit": unit_m.group(2),
                 "to_unit": unit_m.group(3),
             }
+        ini_m = re.match(
+            r"^(?:please\s+)?(?:(?:parse|convert|format)\s+ini(?:\s+to\s+json)?|ini\s+to\s+json)\s*[:\s]+([\s\S]+)$",
+            text.strip(),
+            re.IGNORECASE,
+        )
+        if ini_m:
+            return {"action": "ini_to_json", "raw": ini_m.group(1).strip()}
+
+        if re.search(r"\b(?:cache-control|etag|if-none-match|http\s+cache)\b", low) and (
+            is_question_like or bool(re.search(r"\b(?:explain|what|how|when|why|contrast|compare|difference)\b", low))
+        ):
+            return {"action": "http_cache_guide", "text": text}
+
+        unif_m = re.search(
+            r"(?:mean|variance|std|standard\s+deviation).*?\buniform\s+distribution\b.*?\ba\s*=?\s*(-?\d+(?:\.\d+)?).*?\bb\s*=?\s*(-?\d+(?:\.\d+)?)",
+            low,
+        )
+        if unif_m:
+            return {"action": "uniform_moments", "a": float(unif_m.group(1)), "b": float(unif_m.group(2))}
+
+        exp_m = re.search(
+            r"(?:mean|variance|std|standard\s+deviation).*?\bexponential\s+distribution\b.*?\b(?:rate|lambda)\s*=?\s*(-?\d+(?:\.\d+)?)",
+            low,
+        ) or re.search(
+            r"\bexponential\s+distribution\b.*?\bmean\b.*?\b(?:rate|lambda)\s*=?\s*(-?\d+(?:\.\d+)?)",
+            low,
+        )
+        if exp_m:
+            return {"action": "exponential_moments", "rate": float(exp_m.group(1))}
+
+        quad_m = re.match(
+            r"^(?:(?:could\s+you\s+)?(?:please\s+)?)?(?:solve\s+quadratic|roots\s+of(?:\s+quadratic)?)\s+(.+)$",
+            low,
+        )
+        if quad_m:
+            return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
+
         expanded_math = re.sub(
             r"(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)",
             r"((\1 / 100.0) * \2)",
@@ -1259,7 +1303,9 @@ class UltronBrain:
             r"(?:modulenotfound|syntax|indentation|type|value|key|index|attribute|import|name|zerodivision|filenotfound|permission|reference|range|uri|recursion|memory|overflow|runtime|unicode|unicodedecode|unicodeencode|jsondecode|connectionrefused|timeout|ssl|os|brokenpipe|eof|operational|integrity|assertion)error|"
             r"\b(?:stopiteration|systemexit|keyboardinterrupt)\b|"
             r"nullpointerexception|classnotfoundexception|commandnotfoundexception|undefined\s+reference|segmentation\s+fault|"
-            r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
+            r"error\s+ts\d{4}|ts\d{4}\s*:|\benoent\b|\benospc\b|\beaddrinuse\b|errno\s*(?:13|28|98|10048)|winerror\s*10048|"
+            r"no\s+space\s+left\s+on\s+device|address\s+already\s+in\s+use|access\s+is\s+denied|"
+            r"fatal:\s+not\s+a\s+git\s+repository|error\[e\d{4}\]|borrow\s+of\s+moved\s+value|"
             r"database\s+is\s+locked|(?:unique|foreign\s+key)\s+constraint\s+failed|crashloopbackoff|http\s+429|too\s+many\s+requests|"
             r"conflict\s*\([^)]+\):\s*merge\s+conflict|merge\s+conflict\s+in|rebase-merge|currently\s+rebasing|detached\s+head)",
             low,
@@ -1393,13 +1439,13 @@ class UltronBrain:
 
         if re.search(r"\b(?:list|show)\s+(?:open\s+)?windows\b", low):
             return {"action": "list_windows"}
-        focus_win = re.search(r"^(?:focus|switch\s+to)\s+window\s+(.+)$", text, re.IGNORECASE)
+        focus_win = re.search(r"^(?:focus|switch\s+to)\s+window(?:\s+(.*))?$", text, re.IGNORECASE)
         if focus_win:
-            return {"action": "focus_window", "query": focus_win.group(1).strip()}
+            return {"action": "focus_window", "query": (focus_win.group(1) or "").strip()}
 
-        find_file = re.search(r"^(?:find|search|locate)\s+files?\s+(?:(?:named|called|matching|like)\s+)?(.+)$", text, re.IGNORECASE)
+        find_file = re.search(r"^(?:find|search|locate)\s+files?(?:\s+(?:(?:named|called|matching|like)\s+)?(.*))?$", text, re.IGNORECASE)
         if find_file:
-            return {"action": "find_files", "query": find_file.group(1).strip()}
+            return {"action": "find_files", "query": (find_file.group(1) or "").strip()}
         if re.search(r"\borganize\s+downloads\b", low):
             return {"action": "organize_downloads"}
 
@@ -2901,9 +2947,24 @@ class UltronBrain:
                 )
             )
 
+        if action == "ini_to_json":
+            return BrainResponse(reply=self._parse_ini_to_json(str(intent.get("raw", ""))))
+
+        if action == "http_cache_guide":
+            return BrainResponse(reply=self._explain_http_cache(str(intent.get("text", ""))))
+
+        if action == "uniform_moments":
+            return BrainResponse(reply=self._uniform_moments(float(intent.get("a", 0.0)), float(intent.get("b", 1.0))))
+
+        if action == "exponential_moments":
+            return BrainResponse(reply=self._exponential_moments(float(intent.get("rate", 1.0))))
+
+        if action == "quadratic_solve":
+            return BrainResponse(reply=self._solve_quadratic_roots(str(intent.get("expr", ""))))
+
         if action == "set_volume":
             self._last_domain = "volume"
-            pct = int(intent.get("percent", 50))
+            pct = max(0, min(100, int(intent.get("percent", 50))))
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
                 title=f"Set Windows volume to {pct}%",
@@ -3157,7 +3218,7 @@ class UltronBrain:
 
         if action == "set_brightness":
             self._last_domain = "brightness"
-            pct = int(intent.get("percent", 70))
+            pct = max(0, min(100, int(intent.get("percent", 70))))
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
                 title=f"Set screen brightness to {pct}%",
@@ -3171,11 +3232,15 @@ class UltronBrain:
             return BrainResponse(reply=win11_settings.list_open_windows()["message"])
 
         if action == "focus_window":
-            q = str(intent.get("query", ""))
+            q = str(intent.get("query", "")).strip()
+            if not q:
+                return BrainResponse(reply="Specify a window title to focus.")
             return BrainResponse(reply=win11_settings.focus_window(q)["message"])
 
         if action == "find_files":
-            q = str(intent.get("query", ""))
+            q = str(intent.get("query", "")).strip()
+            if not q:
+                return BrainResponse(reply="Specify a filename or pattern to search.")
             proj = self.butler.get_active_project()
             extra = [proj["path"]] if proj else []
             return BrainResponse(reply=win11_settings.find_local_files(q, extra_dirs=extra)["message"])
@@ -3298,6 +3363,8 @@ class UltronBrain:
                 raw_interval = 300
             interval_s = max(5, min(3650 * 86400, raw_interval))
             prompt = str(intent.get("prompt", "")).strip()
+            if not prompt:
+                return BrainResponse(reply="Schedule prompt cannot be empty.")
             if check_command_safety(prompt) == RiskLevel.BLOCKED:
                 return BrainResponse(reply=f"Blocked unsafe command in schedule: `{prompt}`")
             rec = self.butler.memory.add_schedule(
@@ -3392,7 +3459,12 @@ class UltronBrain:
             else:
                 import shlex
 
-                parts = shlex.split(spec_str, posix=False)
+                try:
+                    parts = shlex.split(spec_str, posix=False)
+                except ValueError as exc:
+                    return BrainResponse(reply=f"Invalid MCP server command quotes: `{exc}`.")
+                if not parts:
+                    return BrainResponse(reply="Specify a valid MCP server command or HTTPS URL.")
                 self.config.mcp.servers[name] = {"command": parts[0], "args": parts[1:]}
             save_config(self.config)
             return BrainResponse(reply=f"Saved MCP server **`{name}`**.")
@@ -3407,8 +3479,10 @@ class UltronBrain:
             raw_args = str(intent.get("args_json", "{}")).strip()
             try:
                 parsed_args = json.loads(raw_args) if raw_args else {}
-            except ValueError:
-                parsed_args = {}
+            except ValueError as exc:
+                return BrainResponse(reply=f"Invalid JSON arguments for MCP tool `{srv}.{tool}`: `{exc}`.")
+            if not isinstance(parsed_args, dict):
+                return BrainResponse(reply=f"Invalid JSON arguments for MCP tool `{srv}.{tool}`: expected a JSON object.")
             pending = PendingAction(
                 action_id=str(uuid.uuid4())[:8],
                 title=f"Run MCP tool '{srv}.{tool}'",
@@ -4242,6 +4316,13 @@ class UltronBrain:
             ("eoferror", "EOFError", "Input stream reached unexpected End-Of-File — wrap `input()` in `try/except EOFError:`, handle empty stdin/pipe streams, or check file truncation."),
             ("brokenpipeerror", "BrokenPipeError", "Peer closed the socket/pipe early — handle disconnect cleanly or stop writing once EOF occurs."),
             ("assertionerror", "AssertionError", "An expected runtime invariant assertion failed — inspect the condition values, boundary test inputs, and state leading to `assert`."),
+            ("no space left on device", "OSError (ENOSPC / Errno 28)", "Disk or filesystem is full — free disk space, clear temp/cache directories, or write to another volume."),
+            ("errno 28", "OSError (ENOSPC / Errno 28)", "Disk or filesystem is full — free disk space or write to another volume."),
+            ("enospc", "OSError (ENOSPC / Errno 28)", "Disk or filesystem is full — free disk space or target another volume."),
+            ("address already in use", "OSError (EADDRINUSE / Port Conflict)", "Another process is already listening on that port — find/stop the conflicting PID (`netstat -ano` / `Get-NetTCPConnection`) or bind to a different port."),
+            ("winerror 10048", "OSError (EADDRINUSE / WinError 10048)", "Socket port is already bound by another process — stop the conflicting PID or choose a free port."),
+            ("eaddrinuse", "OSError (EADDRINUSE / Port Conflict)", "Port is already in use by another listening process — stop that PID or switch ports."),
+            ("access is denied", "PermissionError (EACCES / Errno 13)", "Insufficient OS privileges or file locked by another process — close open handles, check ACLs, or choose a user-writable path."),
         ]
         for token, title, advice in rules:
             if token in low:
@@ -4286,6 +4367,137 @@ class UltronBrain:
             else ("one repeated real root" if disc == 0 else "two complex conjugate roots")
         )
         return f"**Discriminant (`b^2 - 4ac`):** `({fmt_n(b)})^2 - 4*({fmt_n(a)})*({fmt_n(c)})` = **`{fmt_n(disc)}`** ({nature})."
+
+    @staticmethod
+    def _parse_ini_to_json(raw: str) -> str:
+        """Parse INI sections and typed key-value pairs into formatted JSON."""
+        data: dict[str, Any] = {}
+        current: dict[str, Any] = data
+        for line in raw.splitlines():
+            s = line.strip()
+            if not s or s.startswith(("#", ";")):
+                continue
+            if s.startswith("[") and s.endswith("]") and len(s) >= 3:
+                sec = s[1:-1].strip()
+                if sec not in data or not isinstance(data[sec], dict):
+                    data[sec] = {}
+                current = data[sec]
+                continue
+            sep = "=" if "=" in s else (":" if ":" in s else "")
+            if not sep:
+                continue
+            k, v = s.split(sep, 1)
+            key = k.strip()
+            val_raw = v.strip().strip('"').strip("'")
+            low_v = val_raw.lower()
+            if low_v == "true":
+                val: Any = True
+            elif low_v == "false":
+                val = False
+            elif re.match(r"^-?\d+$", val_raw):
+                val = int(val_raw)
+            elif re.match(r"^-?\d+\.\d+$", val_raw):
+                val = float(val_raw)
+            else:
+                val = val_raw
+            current[key] = val
+        return f"**Parsed INI → JSON:**\n```json\n{json.dumps(data, indent=2)}\n```"
+
+    @staticmethod
+    def _explain_http_cache(text: str) -> str:
+        """Explain HTTP Cache-Control directives and ETag / If-None-Match 304 revalidation."""
+        return (
+            "**HTTP Caching & Conditional Validation Guide:**\n"
+            "- **`Cache-Control: max-age=<sec>`**: Browser/CDN reuses the cached response for `<sec>` seconds without contacting the origin.\n"
+            "- **`Cache-Control: no-cache`**: Allows storing the response, but forces origin revalidation before every reuse.\n"
+            "- **`Cache-Control: no-store`**: Prohibits storing the response on disk or in shared/private caches (use for sensitive payloads).\n"
+            "- **`Cache-Control: immutable`**: Tells browsers never to revalidate a fresh asset during its `max-age` lifetime (ideal for hashed static bundles).\n"
+            "- **`ETag` + `If-None-Match` → `304 Not Modified`**: Origin returns `ETag: \"v1\"`; client sends `If-None-Match: \"v1\"`; if unchanged, server replies `304 Not Modified` with an empty body."
+        )
+
+    @staticmethod
+    def _uniform_moments(a: float, b: float) -> str:
+        """Compute mean, variance, and standard deviation for Uniform(a, b)."""
+        import math
+
+        if b <= a:
+            return f"Continuous Uniform(a, b) requires `a < b` (got `a={a:g}`, `b={b:g}`)."
+        mean = (a + b) / 2.0
+        var = ((b - a) ** 2) / 12.0
+        std = math.sqrt(var)
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return (
+            f"**Uniform({a:g}, {b:g}) Moments:**\n"
+            f"- **Mean**: `{fmt_n(mean)}`\n"
+            f"- **Variance**: `{fmt_n(var)}`\n"
+            f"- **Std Dev**: `{fmt_n(std)}`"
+        )
+
+    @staticmethod
+    def _exponential_moments(rate: float) -> str:
+        """Compute mean, variance, and standard deviation for Exponential(lambda)."""
+        if rate <= 0:
+            return f"Exponential distribution requires positive rate `lambda > 0` (got `{rate:g}`)."
+        mean = 1.0 / rate
+        var = 1.0 / (rate * rate)
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        return (
+            f"**Exponential(rate={rate:g}) Moments:**\n"
+            f"- **Mean (`1/λ`)**: `{fmt_n(mean)}`\n"
+            f"- **Variance (`1/λ²`)**: `{fmt_n(var)}`\n"
+            f"- **Std Dev**: `{fmt_n(mean)}`"
+        )
+
+    @staticmethod
+    def _solve_quadratic_roots(expr: str) -> str:
+        """Solve ax^2 + bx + c = 0 (real or complex conjugate roots) plus Vieta sum/product."""
+        import math
+
+        compact = re.sub(r"\s+", "", expr.lower()).replace("**", "^").split("=", 1)[0]
+        tokens = re.findall(r"[+-]?[^+-]+", compact)
+        if not tokens or "".join(tokens) != compact:
+            return f"Could not parse quadratic `{expr}` (expected form like `2x^2 - 7x + 6 = 0`)."
+        a = b = c = 0.0
+        vars_seen: set[str] = set()
+        for tok in tokens:
+            m2 = re.match(r"^([+-]?\d*(?:\.\d+)?)\*?([a-z])\^2$", tok)
+            if m2:
+                raw_c, var = m2.group(1), m2.group(2)
+                vars_seen.add(var)
+                a += 1.0 if raw_c in {"", "+"} else (-1.0 if raw_c == "-" else float(raw_c))
+                continue
+            m1 = re.match(r"^([+-]?\d*(?:\.\d+)?)\*?([a-z])(?:\^1)?$", tok)
+            if m1:
+                raw_c, var = m1.group(1), m1.group(2)
+                vars_seen.add(var)
+                b += 1.0 if raw_c in {"", "+"} else (-1.0 if raw_c == "-" else float(raw_c))
+                continue
+            mc = re.match(r"^([+-]?\d+(?:\.\d+)?)$", tok)
+            if mc:
+                c += float(mc.group(1))
+                continue
+            return f"Could not parse term `{tok}` in quadratic `{expr}`."
+        if len(vars_seen) > 1 or a == 0.0:
+            return f"Quadratic solver requires one variable with non-zero `x^2` coefficient (got `{expr}`)."
+        disc = b * b - 4.0 * a * c
+        fmt_n = lambda v: str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 6))
+        vieta_sum = -b / a
+        vieta_prod = c / a
+        if disc >= 0:
+            sq = math.sqrt(disc)
+            r1 = (-b + sq) / (2.0 * a)
+            r2 = (-b - sq) / (2.0 * a)
+            roots_str = f"`{fmt_n(r1)}` and `{fmt_n(r2)}`"
+        else:
+            real_p = -b / (2.0 * a)
+            imag_p = math.sqrt(-disc) / (2.0 * a)
+            roots_str = f"`{fmt_n(real_p)} + {fmt_n(imag_p)}i` and `{fmt_n(real_p)} - {fmt_n(imag_p)}i`"
+        return (
+            f"**Quadratic Solution (`{expr}`):**\n"
+            f"- **Roots**: {roots_str}\n"
+            f"- **Discriminant**: `{fmt_n(disc)}`\n"
+            f"- **Vieta**: sum = `{fmt_n(vieta_sum)}`, product = `{fmt_n(vieta_prod)}`"
+        )
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

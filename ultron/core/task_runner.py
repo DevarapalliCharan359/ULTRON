@@ -84,6 +84,7 @@ class AutonomousTaskRunner:
         max_steps: int = 6,
     ) -> dict[str, Any]:
         """Autonomously plan, execute tools, observe outputs, and complete a multi-step goal."""
+        max_steps = max(1, min(20, int(max_steps)))
         clean_goal = goal.strip()
         if check_command_safety(clean_goal) == RiskLevel.BLOCKED:
             return {

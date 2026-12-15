@@ -498,6 +498,23 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
 
+    def validate_mcp_json(self) -> tuple[bool, str]:
+        raw = self.mcp_json_edit.toPlainText().strip() or "{}"
+        try:
+            parsed = json.loads(raw)
+        except ValueError as exc:
+            return False, f"Invalid MCP Servers JSON: {exc}"
+        if not isinstance(parsed, dict):
+            return False, "MCP Servers JSON must be a JSON object mapping server names to configs."
+        return True, ""
+
+    def accept(self) -> None:
+        ok, err = self.validate_mcp_json()
+        if not ok:
+            QMessageBox.warning(self, "Invalid MCP Servers JSON", err)
+            return
+        super().accept()
+
     def apply_to_config(self) -> None:
         self.cfg.user_name = self.user_name.text().strip() or "Sir"
         self.cfg.ai.provider = self.provider_combo.currentText()
@@ -514,9 +531,11 @@ class SettingsDialog(QDialog):
         self.cfg.ai.transformers_embed_model = self.tf_embed.text().strip() or "sentence-transformers/all-MiniLM-L6-v2"
         self.cfg.ai.use_rag_by_default = self.rag_chk.isChecked()
 
-        self.cfg.voice.input_device_id = int(self.mic_combo.currentData())
+        mic_data = self.mic_combo.currentData()
+        self.cfg.voice.input_device_id = int(mic_data) if mic_data is not None else -1
         self.cfg.voice.input_device_name = self.mic_combo.currentText()
-        self.cfg.voice.output_device_id = int(self.spk_combo.currentData())
+        spk_data = self.spk_combo.currentData()
+        self.cfg.voice.output_device_id = int(spk_data) if spk_data is not None else -1
         self.cfg.voice.output_device_name = self.spk_combo.currentText()
         self.cfg.voice.tts_backend = self.tts_backend_combo.currentText()
         self.cfg.voice.edge_tts_voice = self.edge_tts_voice.text().strip() or "en-US-AndrewMultilingualNeural"
@@ -1486,7 +1505,13 @@ class UltronWindow(QMainWindow):
             self._set_status("COPIED LAST REPLY TO CLIPBOARD", "#22c55e")
 
     def _on_link_clicked(self, url: QUrl) -> None:
-        edge_browser.open_url_in_edge(url.toString(), self.cfg.web)
+        raw = url.toString().strip()
+        if not raw or not raw.lower().startswith(("http://", "https://")):
+            self._set_status("Blocked empty or non-HTTP(S) link", "#ef4444")
+            return
+        res = edge_browser.open_url_in_edge(raw, self.cfg.web)
+        if not res.get("ok"):
+            self._set_status(res.get("message", "Could not open link in Edge"), "#ef4444")
 
     def _update_sources_panel(self, sources: list[str]) -> None:
         self.sources_combo.clear()

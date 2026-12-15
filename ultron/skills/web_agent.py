@@ -179,6 +179,24 @@ def _filter_relevant_results(
     return [r for _, r in scored]
 
 
+def _is_safe_search_result_url(url: str) -> bool:
+    import ipaddress
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip(".")
+    if host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return False
+    except ValueError:
+        pass
+    return True
+
+
 def _parse_duckduckgo_lite_results(html_text: str, max_results: int) -> list[dict[str, str]]:
     soup = BeautifulSoup(html_text, "html.parser")
     results: list[dict[str, str]] = []
@@ -192,10 +210,11 @@ def _parse_duckduckgo_lite_results(html_text: str, max_results: int) -> list[dic
                 href = qs["uddg"][0]
         if href.startswith("//"):
             href = "https:" + href
-        if not href.startswith(("http://", "https://")):
+        title = a.get_text(" ", strip=True)
+        if not title or not _is_safe_search_result_url(href):
             continue
         snip = snippets[idx].get_text(" ", strip=True) if idx < len(snippets) else ""
-        results.append({"title": a.get_text(" ", strip=True), "url": href, "snippet": snip})
+        results.append({"title": title, "url": href, "snippet": snip})
         if len(results) >= max_results:
             break
     return results
@@ -209,12 +228,13 @@ def _parse_bing_results(html_text: str, max_results: int) -> list[dict[str, str]
         if not a:
             continue
         href = _decode_bing_ck_url(str(a.get("href", "")))
-        if not href.startswith(("http://", "https://")):
+        title = a.get_text(" ", strip=True)
+        if not title or not _is_safe_search_result_url(href):
             continue
         snip_el = item.select_one(".b_caption p") or item.select_one("p")
         results.append(
             {
-                "title": a.get_text(" ", strip=True),
+                "title": title,
                 "url": href,
                 "snippet": snip_el.get_text(" ", strip=True) if snip_el else "",
             }

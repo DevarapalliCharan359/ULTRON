@@ -4068,6 +4068,232 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-20", "real_world_task_execution", "dev", "Static AST auditor catches mutable defaults and division-by-zero simultaneously", rw_auditor_v21_dev),
     ])
 
+    # --- V22 HARDER BENCHMARK SUITE (Iterations 341-360: +20 Cases = 460 Total) ---
+    def ed_ui_settings_validate_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import UltronConfig
+        from ultron.ui import app as ui_app
+
+        _app = ui_app.QApplication.instance() or ui_app.QApplication(["ultron", "-platform", "offscreen"])
+        cfg = UltronConfig(output_dir=str(tp / "out"))
+        cfg.butler.db_path = str(tp / "s_b.db")
+        cfg.butler.rag_db_path = str(tp / "s_r.db")
+        dlg = ui_app.SettingsDialog(cfg)
+        try:
+            if not hasattr(dlg, "validate_mcp_json"):
+                return False, "SettingsDialog.validate_mcp_json missing"
+            dlg.mcp_json_edit.setPlainText("{invalid json")
+            v_bad, err_bad = dlg.validate_mcp_json()
+            dlg.mcp_json_edit.setPlainText('{"fs": {"command": "npx", "args": []}}')
+            v_ok, _ = dlg.validate_mcp_json()
+            dlg.mic_combo.insertItem(0, "Unbound Mic", None)
+            dlg.mic_combo.setCurrentIndex(0)
+            dlg.spk_combo.insertItem(0, "Unbound Spk", None)
+            dlg.spk_combo.setCurrentIndex(0)
+            with patch("ultron.ui.app.save_config"):
+                dlg.apply_to_config()
+            ok = (not v_bad) and bool(err_bad) and v_ok and (cfg.voice.input_device_id == -1) and (cfg.voice.output_device_id == -1)
+            return ok, f"v_bad={v_bad} v_ok={v_ok} mic={cfg.voice.input_device_id}"
+        finally:
+            dlg.close()
+
+    def wa_vol_bright_clamp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b._execute_intent({"action": "set_volume", "percent": 180}, "set volume to 180%")
+        r2 = b._execute_intent({"action": "set_brightness", "percent": -25}, "set brightness to -25%")
+        p1 = r1.pending_action.title if r1.pending_action else r1.reply
+        p2 = r2.pending_action.title if r2.pending_action else r2.reply
+        return ("100%" in p1) and ("180%" not in p1) and ("0%" in p2) and ("-25%" not in p2), f"{p1} | {p2}"
+
+    def ct_schedule_mcp_guards_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b._execute_intent({"action": "add_schedule", "interval_sec": 60, "prompt": "   "}, "every 60s")
+        r2 = b.process('add mcp server broken "unclosed quote')
+        r3 = b.process("call mcp fs read_file {not_json}")
+        ok = (
+            ("empty" in r1.reply.lower() or "specify" in r1.reply.lower())
+            and ("quote" in r2.reply.lower() or "invalid" in r2.reply.lower())
+            and ("invalid json" in r3.reply.lower() or r3.pending_action is None)
+        )
+        return ok, f"{r1.reply[:45]} | {r2.reply[:45]} | {r3.reply[:45]}"
+
+    def ed_web_parser_ssrf_filter_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills import web_agent
+
+        ddg_html = (
+            '<a class="result-link" href="http://127.0.0.1:8080/admin">Local</a>'
+            '<td class="result-snippet">local</td>'
+            '<a class="result-link" href="http://169.254.169.254/latest/meta-data">Meta</a>'
+            '<td class="result-snippet">meta</td>'
+            '<a class="result-link" href="https://example.org/blank"></a>'
+            '<td class="result-snippet">blank</td>'
+            '<a class="result-link" href="https://docs.python.org/3/">Python Docs</a>'
+            '<td class="result-snippet">Official docs</td>'
+        )
+        bing_html = (
+            '<li class="b_algo"><h2><a href="http://localhost:9000/x">Localhost</a></h2><p>bad</p></li>'
+            '<li class="b_algo"><h2><a href="https://docs.python.org/3/">Python Docs</a></h2><p>Official docs</p></li>'
+        )
+        d_res = web_agent._parse_duckduckgo_lite_results(ddg_html, 5)
+        b_res = web_agent._parse_bing_results(bing_html, 5)
+        ok = (
+            len(d_res) == 1
+            and d_res[0]["url"] == "https://docs.python.org/3/"
+            and len(b_res) == 1
+            and b_res[0]["url"] == "https://docs.python.org/3/"
+        )
+        return ok, f"ddg={len(d_res)} bing={len(b_res)}"
+
+    def er_os_errno_diag_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("OSError: [Errno 28] No space left on device")
+        r2 = b.process("OSError: [WinError 10048] Only one usage of each socket address is normally permitted")
+        ok = ("disk" in r1.reply.lower() or "space" in r1.reply.lower()) and ("port" in r2.reply.lower() or "socket" in r2.reply.lower())
+        return ok, f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def db_eaddrinuse_enoent_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("OSError: [Errno 98] Address already in use on port 8000")
+        r2 = b.process("PermissionError: [Errno 13] Access is denied: 'C:\\Windows\\System32\\x.txt'")
+        ok = ("port" in r1.reply.lower() and "pid" in r1.reply.lower() or "listen" in r1.reply.lower()) and (
+            "privileges" in r2.reply.lower() or "permission" in r2.reply.lower()
+        )
+        return ok, f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def pr_ini_to_json_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("parse ini:\n[server]\nhost = 127.0.0.1\nport = 8080\ntls = true\n# comment")
+        ok = ('"server"' in r.reply) and ('"host": "127.0.0.1"' in r.reply) and ('"port": 8080' in r.reply) and ('"tls": true' in r.reply)
+        return ok, r.reply[:110]
+
+    def cth_ini_quoted_comment_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("ini to json:\n[model]\n; semicolon comment\nratio = 0.75\nenabled = false")
+        ok = ('"ratio": 0.75' in r.reply) and ('"enabled": false' in r.reply)
+        return ok, r.reply[:110]
+
+    def gk_http_cache_control_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("explain http Cache-Control max-age and no-store")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("max-age" in low) and ("no-store" in low) and ("revalidat" in low or "disk" in low or "store" in low)
+        return ok, r.reply[:110]
+
+    def ci_etag_304_flow_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("how does HTTP ETag and If-None-Match work?")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("etag" in low) and ("if-none-match" in low) and ("304" in low)
+        return ok, r.reply[:110]
+
+    def mr_uniform_moments_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("mean and variance of uniform distribution a 14 b 32")
+        ok = ("23" in r.reply) and ("27" in r.reply)
+        return ok, r.reply
+
+    def da_exponential_moments_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("mean and variance of exponential distribution rate 0.04")
+        ok = ("25" in r.reply) and ("625" in r.reply)
+        return ok, r.reply
+
+    def ps_quadratic_roots_vieta_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("solve quadratic 2x^2 - 7x + 6 = 0")
+        ok = ("2" in r.reply) and ("1.5" in r.reply) and ("3.5" in r.reply) and ("3" in r.reply)
+        return ok, r.reply
+
+    def lr_quadratic_complex_roots_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.process("roots of x^2 + 2x + 5 = 0")
+        r2 = b.process("solve quadratic 0x^2 + 2x + 4 = 0")
+        ok = ("-1 + 2i" in r1.reply or "-1+2i" in r1.reply) and ("-1 - 2i" in r1.reply or "-1-2i" in r1.reply) and ("non-zero" in r2.reply.lower())
+        return ok, f"{r1.reply[:60]} | {r2.reply[:60]}"
+
+    def nlu_polite_quad_uniform_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("could you please solve quadratic x^2 - 5x + 6 = 0")
+            r2 = b.process("what is the mean of uniform distribution a 14 b 32")
+        ok = ("[WEB_SURF" not in r1.reply) and ("3" in r1.reply and "2" in r1.reply) and ("23" in r2.reply)
+        return ok, f"{r1.reply[:55]} | {r2.reply[:55]}"
+
+    def dm_cache_directive_choice_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("when should I use Cache-Control no-cache vs no-store or immutable?")
+        low = r.reply.lower()
+        ok = ("[WEB_SURF" not in r.reply) and ("no-cache" in low) and ("no-store" in low) and ("immutable" in low)
+        return ok, r.reply[:110]
+
+    def rw_task_runner_max_steps_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import LLMResult
+
+        mock_llm = lambda prompt, **kw: LLMResult(
+            ok=True,
+            text='{"thought": "finish directly", "tool": "final", "args": {}, "final_answer": "Completed bounded goal."}',
+            provider="mock",
+            model="mock",
+        )
+        with patch.object(b.butler.llm, "has_fast_llm", return_value=True), patch.object(
+            b.butler.llm, "generate", side_effect=mock_llm
+        ):
+            res = b.butler.task_runner.run_goal("audit arbitrary workflow state", max_steps=0)
+        return bool(res.get("ok")) and ("Completed bounded goal" in res.get("message", "")), str(res)
+
+    def ms_three_ini_exp_quad_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("parse ini: [app]\nport = 443 and then exponential distribution mean rate 0.25 and then solve quadratic x^2 - 9 = 0")
+        ok = ('"port": 443' in r.reply) and ("4" in r.reply) and ("3" in r.reply) and ("-3" in r.reply)
+        return ok, r.reply[:120]
+
+    def rr_ds_v22_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return (
+            rep["passed"] == rep["total"]
+            and rep["gsm8k_total"] >= 32
+            and rep["humaneval_total"] >= 28
+        ), str(rep)
+
+    def cr_task_note_recall_v22_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from types import SimpleNamespace
+        from PySide6.QtCore import QUrl
+        from ultron.ui import app as ui_app
+
+        r_blank_win = b.process("focus window   ")
+        r_blank_file = b.process("find files   ")
+        b.process("teach subconscious my build target is win11-x64")
+        r_rec = b.process("what is my build target")
+        statuses: list[str] = []
+        dummy_win = SimpleNamespace(
+            cfg=b.config,
+            _set_status=lambda msg, color="#ef4444": statuses.append(str(msg)),
+        )
+        ui_app.UltronWindow._on_link_clicked(dummy_win, QUrl(""))
+        ui_app.UltronWindow._on_link_clicked(dummy_win, QUrl("javascript:alert(1)"))
+        link_empty_ok = len(statuses) >= 2 and any("blocked" in s.lower() or "empty" in s.lower() or "invalid" in s.lower() for s in statuses)
+        ok = (
+            ("specify" in r_blank_win.reply.lower() or "empty" in r_blank_win.reply.lower())
+            and ("specify" in r_blank_file.reply.lower() or "empty" in r_blank_file.reply.lower())
+            and ("win11-x64" in r_rec.reply.lower())
+            and link_empty_ok
+        )
+        return ok, f"{r_blank_win.reply[:35]} | {r_rec.reply[:35]} | statuses={statuses}"
+
+    cases.extend([
+        EvalCase("ED-23", "error_detection", "val", "SettingsDialog validates MCP JSON instead of dropping errors and handles unbound None combo data", ed_ui_settings_validate_val),
+        EvalCase("WA-24", "windows_automation", "dev", "Clamp volume & brightness confirmation prompts strictly within 0..100%", wa_vol_bright_clamp_dev),
+        EvalCase("CT-23", "critical_thinking", "dev", "Reject blank schedule prompts, unclosed MCP quotes, and invalid MCP call JSON args", ct_schedule_mcp_guards_dev),
+        EvalCase("ED-24", "error_detection", "val", "Filter loopback/link-local SSRF URLs and empty titles from search HTML parsers", ed_web_parser_ssrf_filter_val),
+        EvalCase("ER-26", "error_recovery", "dev", "Diagnose ENOSPC Errno 28 and WinError 10048 socket address conflicts offline", er_os_errno_diag_dev),
+        EvalCase("DB-25", "debugging", "val", "Diagnose EADDRINUSE Errno 98 and PermissionError Errno 13 offline", db_eaddrinuse_enoent_val),
+        EvalCase("PR-38", "programming", "dev", "Parse multi-line INI key-value sections with typed values into JSON offline", pr_ini_to_json_dev),
+        EvalCase("CTH-21", "creative_thinking", "val", "Parse INI with semicolon comments and float/bool normalization into JSON", cth_ini_quoted_comment_val),
+        EvalCase("GK-21", "general_knowledge", "val", "Explain HTTP Cache-Control max-age, no-cache, and no-store directives offline", gk_http_cache_control_val),
+        EvalCase("CI-22", "conversational_intelligence", "val", "Explain HTTP ETag, If-None-Match, and 304 Not Modified validation flow offline", ci_etag_304_flow_val),
+        EvalCase("MR-28", "mathematical_reasoning", "dev", "Compute continuous Uniform(a, b) exact mean and variance offline", mr_uniform_moments_dev),
+        EvalCase("DA-23", "data_analysis", "dev", "Compute Exponential(lambda) distribution exact mean and variance offline", da_exponential_moments_dev),
+        EvalCase("PS-24", "problem_solving", "dev", "Solve real quadratic equation roots plus Vieta sum and product offline", ps_quadratic_roots_vieta_dev),
+        EvalCase("LR-25", "logical_reasoning", "dev", "Solve complex conjugate quadratic roots and enforce non-zero a=0 guard", lr_quadratic_complex_roots_val),
+        EvalCase("NLU-23", "natural_language_understanding", "val", "Handle polite wrappers on quadratic solver and Uniform distribution calculator", nlu_polite_quad_uniform_val),
+        EvalCase("DM-22", "decision_making", "val", "Contrast Cache-Control no-cache, no-store, and immutable security tradeoffs", dm_cache_directive_choice_val),
+        EvalCase("RW-21", "real_world_task_execution", "dev", "Clamp AutonomousTaskRunner max_steps >= 1 so bounded ReAct goals always execute", rw_task_runner_max_steps_dev),
+        EvalCase("MS-17", "multi_step_instruction", "dev", "Chain INI->JSON parser, Exponential mean, and Quadratic root solver cleanly", ms_three_ini_exp_quad_dev),
+        EvalCase("RR-23", "research_retrieval", "val", "Expanded 60-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v22_val),
+        EvalCase("CR-23", "context_retention", "val", "Guard blank window/file queries, empty UI links, and recall multi-turn build preferences", cr_task_note_recall_v22_val),
+    ])
+
     return cases
 
 
@@ -4130,7 +4356,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 440)
+        self.assertGreaterEqual(rep["total_cases"], 460)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

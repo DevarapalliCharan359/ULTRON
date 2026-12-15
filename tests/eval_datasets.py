@@ -43,6 +43,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-28", "question": "area of trapezoid bases 6 and 10 height 4", "answer": "#### 32"},
     {"id": "GSM-29", "question": "binomial probability n 5 k 2 p 0.5", "answer": "#### 0.3125"},
     {"id": "GSM-30", "question": "z score x 85 mean 75 std 5", "answer": "#### 2"},
+    {"id": "GSM-31", "question": "mean of uniform distribution a 14 b 32", "answer": "#### 23"},
+    {"id": "GSM-32", "question": "exponential distribution mean rate 0.04", "answer": "#### 25"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -195,6 +197,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def clamp_values(vals: list[int], lo: int, hi: int) -> list[int]:\n    return [max(lo, min(hi, v)) for v in vals]\n",
         "expect_clean": True,
         "tests": ["assert clamp_values([-3, 5, 12], 0, 10) == [0, 5, 10]", "assert clamp_values([], 0, 1) == []"],
+    },
+    {
+        "id": "HE-27",
+        "code": "def is_palindrome_num(n: int) -> bool:\n    if n < 0:\n        return False\n    s = str(n)\n    return s == s[::-1]\n",
+        "expect_clean": True,
+        "tests": ["assert is_palindrome_num(12321) is True", "assert is_palindrome_num(-121) is False", "assert is_palindrome_num(123) is False"],
+    },
+    {
+        "id": "HE-28",
+        "code": "def merge_sorted_unique(a: list[int], b: list[int]) -> list[int]:\n    return sorted(set(a) | set(b))\n",
+        "expect_clean": True,
+        "tests": ["assert merge_sorted_unique([3, 1, 2], [2, 4]) == [1, 2, 3, 4]", "assert merge_sorted_unique([], [5, 5]) == [5]"],
     },
 ]
 
