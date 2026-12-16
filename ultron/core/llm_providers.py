@@ -267,6 +267,32 @@ class LLMRouter:
         except Exception as exc:
             return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error=str(exc))
 
+    @staticmethod
+    def _build_gemini_rest_payload(
+        prompt: str,
+        system_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        messages: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Build structured multi-turn Gemini REST payload with systemInstruction."""
+        src = messages or [{"role": "user", "content": prompt}]
+        contents = [
+            {
+                "role": "model" if str(m.get("role", "user")).lower() == "assistant" else "user",
+                "parts": [{"text": str(m.get("content", ""))}],
+            }
+            for m in src
+            if str(m.get("content", "")).strip()
+        ] or [{"role": "user", "parts": [{"text": prompt}]}]
+        payload: dict[str, Any] = {
+            "contents": contents,
+            "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+        }
+        if system_prompt:
+            payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+        return payload
+
     def _call_gemini(
         self,
         prompt: str,
@@ -282,6 +308,9 @@ class LLMRouter:
             combined = f"{system_prompt}\n\n{conv}".strip() if system_prompt else conv
         else:
             combined = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
+        rest_payload = self._build_gemini_rest_payload(
+            prompt, system_prompt, temperature, max_tokens, messages=messages
+        )
 
         models_to_try = [model]
         if model != "gemini-3.5-flash-lite":
@@ -314,10 +343,7 @@ class LLMRouter:
                 resp = requests.post(
                     url,
                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                    json={
-                        "contents": [{"parts": [{"text": combined}]}],
-                        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
-                    },
+                    json=rest_payload,
                     timeout=30,
                 )
                 if not resp.ok:
@@ -648,10 +674,16 @@ class LLMRouter:
         provider_override: str = "",
         temperature: float = 0.2,
         max_tokens: int = 1200,
+        messages: list[dict[str, str]] | None = None,
     ) -> Iterator[str]:
-        """Yield streamed text chunks from Claude, Gemini, OpenAI, or Ollama when available."""
+        """Yield streamed text chunks from Claude, Gemini, OpenAI, or Ollama with full multi-turn support."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
         order = ["claude", "gemini", "openai", "ollama"] if selected == "auto" else [selected]
+        clean_msgs = [
+            {"role": "assistant" if str(m.get("role", "user")).lower() == "assistant" else "user", "content": str(m.get("content", ""))}
+            for m in (messages or [{"role": "user", "content": prompt}])
+            if str(m.get("content", "")).strip()
+        ] or [{"role": "user", "content": prompt}]
 
         for prov in order:
             if prov == "claude" and self.config.anthropic_api_key.strip():
@@ -670,7 +702,7 @@ class LLMRouter:
                             "temperature": temperature,
                             "stream": True,
                             "system": system_prompt,
-                            "messages": [{"role": "user", "content": prompt}],
+                            "messages": clean_msgs,
                         },
                         stream=True,
                         timeout=30,
@@ -695,7 +727,9 @@ class LLMRouter:
             if prov == "gemini" and self.config.gemini_api_key.strip():
                 g_model = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
                 g_key = self.config.gemini_api_key.strip()
-                combined = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
+                gem_payload = self._build_gemini_rest_payload(
+                    prompt, system_prompt, temperature, max_tokens, messages=clean_msgs
+                )
                 models_to_try = [g_model] if g_model == "gemini-3.5-flash-lite" else [g_model, "gemini-3.5-flash-lite"]
                 for idx, candidate_model in enumerate(models_to_try):
                     try:
@@ -704,10 +738,7 @@ class LLMRouter:
                         with requests.post(
                             url,
                             headers={"x-goog-api-key": g_key, "Content-Type": "application/json"},
-                            json={
-                                "contents": [{"parts": [{"text": combined}]}],
-                                "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
-                            },
+                            json=gem_payload,
                             stream=True,
                             timeout=30,
                         ) as r:
@@ -737,7 +768,7 @@ class LLMRouter:
                 if base:
                     try:
                         yielded = False
-                        msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + [{"role": "user", "content": prompt}]
+                        msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + clean_msgs
                         with requests.post(
                             f"{base}/chat/completions",
                             headers={"Authorization": f"Bearer {self.config.openai_api_key.strip()}", "Content-Type": "application/json"},
@@ -772,11 +803,14 @@ class LLMRouter:
                 if o_base:
                     try:
                         yielded = False
+                        body_prompt = "\n".join(
+                            f"{m['role'].title()}: {m['content']}" for m in clean_msgs
+                        ) if messages else prompt
                         with requests.post(
                             f"{o_base}/api/generate",
                             json={
                                 "model": self.config.ollama_model,
-                                "prompt": f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt,
+                                "prompt": f"{system_prompt}\n\n{body_prompt}".strip() if system_prompt else body_prompt,
                                 "stream": True,
                                 "options": {"temperature": temperature},
                             },
@@ -801,7 +835,14 @@ class LLMRouter:
                     except Exception:
                         pass
 
-        res = self.generate(prompt, system_prompt=system_prompt, provider_override=provider_override, temperature=temperature, max_tokens=max_tokens)
+        res = self.generate(
+            prompt,
+            system_prompt=system_prompt,
+            provider_override=provider_override,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            messages=clean_msgs if messages else None,
+        )
         if res.ok and res.text:
             yield res.text
 

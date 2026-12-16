@@ -88,8 +88,14 @@ class SubconsciousEngine:
         learned: list[dict[str, Any]] = []
         low = text.lower()
 
-        # Skip credential/secret strings cleanly and never re-learn or re-log forget requests
-        if _looks_like_secret(text) or str(action_name).startswith("subconscious_forget"):
+        # Skip credential/secret strings, sarcasm, and forget requests so memory isn't polluted
+        from ultron.core.cognition import analyze_emotion
+
+        if (
+            _looks_like_secret(text)
+            or str(action_name).startswith("subconscious_forget")
+            or analyze_emotion(text).is_sarcastic
+        ):
             return []
 
         # Fast path for trivial smalltalk/help/time turns: skip heavy habit/LLM distillation work

@@ -548,6 +548,8 @@ class ButlerMemory:
         for r in rows:
             hay = f"{r['topic']} {r['fact']} {r['kind']}".lower()
             overlap = sum(1 for t in tokens if t in hay)
+            if overlap == 0:
+                continue
             score = overlap * 2.0 + float(r.get("confidence", 0.5)) + min(3.0, 0.2 * int(r.get("hits", 1)))
             scored.append((score, r))
         scored.sort(key=lambda item: item[0], reverse=True)

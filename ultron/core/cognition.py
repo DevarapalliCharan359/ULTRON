@@ -1,0 +1,576 @@
+"""Cognitive Architecture for ULTRON: emotional intelligence, pragmatic intent classification, context resolution, and adaptive reasoning."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class EmotionalProfile:
+    """Detected emotional state and pragmatic tone signals from a user message."""
+
+    primary_emotion: str = "neutral"  # happy_excited|sad_down|frustrated_angry|stressed_anxious|confused_uncertain|playful_sarcastic|neutral
+    intensity: str = "low"  # low|medium|high
+    is_sarcastic: bool = False
+    is_humor: bool = False
+    needs_support_first: bool = False
+    cues: list[str] = field(default_factory=list)
+
+
+@dataclass
+class CognitiveAnalysis:
+    """Unified cognitive classification guiding routing, memory selection, tone, and reasoning."""
+
+    intent_category: str  # emotional_support|humor_sarcasm|casual_conversation|opinion_critique|troubleshooting_problem|logical_reasoning|coding_engineering|creative|knowledge_qa|system_command
+    tone_mode: str  # empathetic|witty_playful|warm_casual|analytical|diagnostic|concise_technical|creative|executive_formal
+    temperature: float = 0.25
+    emotion: EmotionalProfile = field(default_factory=EmotionalProfile)
+    suppress_project_rag: bool = False
+    suppress_web_search: bool = False
+    skip_command_router: bool = False
+    resolved_subject: str = ""
+    session_topic: str = ""
+    prior_failed_attempt: bool = False
+    contradicts_prior: bool = False
+    is_meta_memory_query: bool = False
+    is_repeat_request: bool = False
+    missing_info_hint: str = ""
+
+
+_RE_SARCASM = re.compile(
+    r"(?:^(?:oh|ah|wow|yay)[,\s]+(?:great|wonderful|fantastic|awesome|brilliant|perfect|amazing|lovely)\b|"
+    r"\b(?:just\s+what\s+i\s+needed|totally\s+love\s+(?:it\s+)?when|nothing\s+like\s+a|yeah[,\s]+right|sure[,\s]+that\s+helped)\b|"
+    r"/s\b)",
+    re.IGNORECASE,
+)
+_RE_HUMOR = re.compile(
+    r"(?:\b(?:tell\s+(?:me\s+)?a\s+joke|make\s+me\s+laugh|funny|hilarious|humor|humour|sarcasm|roast\s+me|kidding|joking)\b|"
+    r"(?:^|\s)(?:lol|lmao|rofl|haha+|hehe+|xd)(?:\s|[!?.]|$))",
+    re.IGNORECASE,
+)
+_RE_SAD = re.compile(
+    r"\b(?:terrible\s+day|awful\s+day|bad\s+day|worst\s+day|horrible\s+day|feeling\s+(?:down|low|sad|empty|hopeless|alone|lonely)|"
+    r"i(?:'m|\s+am)\s+(?:so\s+)?(?:sad|depressed|heartbroken|disappointed|bummed|devastated|exhausted|burned\s*out|burnt\s*out|tired\s+of\s+this)|"
+    r"failed\s+my|lost\s+my\s+job|miss\s+(?:them|her|him)|nothing\s+is\s+going\s+right)\b",
+    re.IGNORECASE,
+)
+_RE_FRUSTRATED = re.compile(
+    r"\b(?:so\s+frustrated|frustrating|pissed(?:\s+off)?|furious|livid|fed\s+up|sick\s+of\s+(?:this|it)|"
+    r"drives\s+me\s+crazy|keeps?\s+(?:breaking|failing|crashing)|piece\s+of\s+(?:junk|trash|garbage)|why\s+won'?t\s+this|ugh+)\b",
+    re.IGNORECASE,
+)
+_RE_ANXIOUS = re.compile(
+    r"\b(?:stressed(?:\s+out)?|anxious|anxiety|overwhelmed|panick(?:ing|ed)?|freaking\s+out|terrified|"
+    r"worried\s+(?:sick|about)|nervous\s+about|deadline\s+is|losing\s+my\s+mind|under\s+(?:so\s+much\s+)?pressure)\b",
+    re.IGNORECASE,
+)
+_RE_CONFUSED = re.compile(
+    r"\b(?:i(?:'m|\s+am)\s+(?:so\s+)?(?:confused|lost)|makes\s+no\s+sense|don'?t\s+(?:even\s+)?understand|"
+    r"no\s+idea\s+(?:what|how|why)|completely\s+lost)\b",
+    re.IGNORECASE,
+)
+_RE_HAPPY = re.compile(
+    r"\b(?:so\s+excited|thrilled|ecstatic|pumped|amazing\s+news|great\s+news|finally\s+worked|i\s+got\s+the\s+job|"
+    r"nailed\s+it|passed\s+(?:my|the)\s+exam|celebrat(?:e|ing)|best\s+day|made\s+my\s+day)\b",
+    re.IGNORECASE,
+)
+_RE_EXPLICIT_CMD = re.compile(
+    r"^(?:open|launch|start|close|turn\s+(?:on|off)|enable|disable|set\s+(?:volume|brightness|power|ai|llm)|"
+    r"mute|unmute|add\s+task|complete\s+task|delete|remove|remember\s+(?:that|my)|teach\s+subconscious|forget|"
+    r"search\s+(?:web|for)|fetch|download|run\s+task|execute\s+goal|index\s+rag|install|verify\s+app)\b",
+    re.IGNORECASE,
+)
+_RE_CASUAL_CHAT = re.compile(
+    r"^(?:(?:hey|hi|hello)(?:\s+ultron)?[,\s!?.]*(?:how\s+(?:are\s+you|have\s+you\s+been|is\s+it\s+going)|what(?:'s|\s+is)\s+up|how\s+are\s+things)?[!?. ]*|"
+    r"how\s+are\s+you(?:\s+doing)?(?:\s+today)?[!?. ]*|"
+    r"(?:just\s+(?:wanted\s+to\s+say|checking\s+in|got\s+back|chatting)|nice\s+to\s+meet\s+you|good\s+(?:to\s+talk|chatting))[!?. ]*|"
+    r"(?:what\s+do\s+you\s+like|are\s+you\s+awake|you\s+there\??|anyone\s+there\??))$",
+    re.IGNORECASE,
+)
+_RE_OPINION = re.compile(
+    r"\b(?:what\s+do\s+you\s+think(?:\s+about|\s+of)?|your\s+(?:honest\s+)?(?:opinion|take|thoughts)\s+(?:on|about)|"
+    r"do\s+you\s+agree|critique|evaluate|is\s+(?:this|that|it)\s+a\s+good\s+idea|should\s+i\s+(?:use|build|choose|quit|switch))\b",
+    re.IGNORECASE,
+)
+_RE_TROUBLESHOOT = re.compile(
+    r"\b(?:isn'?t\s+working|not\s+working|doesn'?t\s+work|stopped\s+working|keeps?\s+(?:crashing|failing|hanging|freezing)|"
+    r"won'?t\s+(?:run|start|boot|connect|compile|install)|still\s+(?:failing|broken|not\s+working)|that\s+didn'?t\s+work|"
+    r"tried\s+that|throws?\s+an?\s+error|bug\s+in\s+my)\b",
+    re.IGNORECASE,
+)
+_RE_META_MEMORY = re.compile(
+    r"\b(?:what\s+did\s+i\s+(?:just\s+)?(?:say|ask|mention|tell\s+you)\s*(?:earlier|before|previously)?|"
+    r"what\s+(?:were\s+we|are\s+we)\s+talking\s+about|do\s+you\s+remember\s+what\s+i|"
+    r"what\s+was\s+my\s+(?:first|previous|last)\s+(?:question|idea|message))\b",
+    re.IGNORECASE,
+)
+_RE_REPEAT = re.compile(
+    r"^(?:do\s+(?:it|that)\s+again|run\s+(?:it|that)\s+again|repeat\s+(?:it|that|the\s+last(?:\s+one)?)|one\s+more\s+time)[!?. ]*$",
+    re.IGNORECASE,
+)
+_RE_CORRECTION = re.compile(
+    r"^(?:actually[,\s]+(?:no|i\s+meant|wait|use)|wait[,\s]+no\b|sorry[,\s]+i\s+meant|no[,\s]+not\s+that)\b",
+    re.IGNORECASE,
+)
+_RE_CODING = re.compile(
+    r"(?:\b(?:write|implement|create|refactor|optimize)\s+(?:a|an|the)?\s*(?:python|js|javascript|typescript|java|c\+\+|c#|go|rust|sql|function|class|program|algorithm|script)\b|"
+    r"```|\bdef\s+\w+\s*\(|\bclass\s+\w+|traceback\s*\()",
+    re.IGNORECASE,
+)
+_RE_CREATIVE = re.compile(
+    r"\b(?:write\s+(?:a\s+)?(?:story|poem|essay|email|speech|song|dialogue|script)|brainstorm|imagine|sci-fi|fiction)\b",
+    re.IGNORECASE,
+)
+_RE_LOGIC = re.compile(
+    r"\b(?:if\s+all|necessarily|syllogism|contradict|logical|fallacy|assume|assumption|deduce|paradox|why\s+would)\b",
+    re.IGNORECASE,
+)
+_RE_STOPWORDS = {
+    "what", "when", "where", "which", "who", "whom", "this", "that", "these", "those",
+    "have", "with", "from", "about", "think", "your", "you", "they", "them", "been",
+    "were", "would", "could", "should", "just", "very", "really", "actually", "today",
+    "there", "here", "make", "made", "want", "need", "know", "like", "good", "well",
+}
+
+
+def analyze_emotion(text: str) -> EmotionalProfile:
+    """Detect user emotional state, intensity, sarcasm, and humor cues."""
+    s = (text or "").strip()
+    if not s:
+        return EmotionalProfile()
+
+    cues: list[str] = []
+    is_sarcastic = bool(_RE_SARCASM.search(s))
+    is_humor = bool(_RE_HUMOR.search(s))
+    sad = bool(_RE_SAD.search(s))
+    frustrated = bool(_RE_FRUSTRATED.search(s))
+    anxious = bool(_RE_ANXIOUS.search(s))
+    confused = bool(_RE_CONFUSED.search(s))
+    happy = bool(_RE_HAPPY.search(s))
+
+    # Sarcasm paired with negative event (e.g., "oh great, crashed again") -> frustrated + sarcastic
+    if is_sarcastic:
+        cues.append("sarcasm")
+    if is_humor:
+        cues.append("humor")
+    if sad:
+        cues.append("sadness")
+    if frustrated:
+        cues.append("frustration")
+    if anxious:
+        cues.append("stress_anxiety")
+    if confused:
+        cues.append("confusion")
+    if happy:
+        cues.append("excitement")
+
+    exclam_or_caps = s.count("!") >= 2 or (len(s) >= 12 and sum(1 for c in s if c.isupper()) / len(s) > 0.45)
+
+    primary = "neutral"
+    needs_support = False
+    if sad:
+        primary = "sad_down"
+        needs_support = True
+    elif anxious:
+        primary = "stressed_anxious"
+        needs_support = True
+    elif frustrated:
+        primary = "frustrated_angry"
+        needs_support = not bool(_RE_EXPLICIT_CMD.match(s))
+    elif is_sarcastic or is_humor:
+        primary = "playful_sarcastic"
+    elif confused:
+        primary = "confused_uncertain"
+    elif happy:
+        primary = "happy_excited"
+
+    intensity = "high" if (len(cues) >= 2 or exclam_or_caps or re.search(r"\b(?:extremely|so\s+much|completely|worst|devastated|furious|panicking)\b", s, re.I)) else ("medium" if cues else "low")
+    return EmotionalProfile(
+        primary_emotion=primary,
+        intensity=intensity,
+        is_sarcastic=is_sarcastic,
+        is_humor=is_humor,
+        needs_support_first=needs_support,
+        cues=cues,
+    )
+
+
+def _extract_subject_from_history(history: list[dict[str, str]]) -> str:
+    """Extract the most salient topic or entity discussed in recent turns."""
+    for msg in reversed(history):
+        if msg.get("role") != "user":
+            continue
+        content = str(msg.get("content", "")).strip()
+        if not content or len(content) < 4:
+            continue
+        if _RE_REPEAT.match(content) or _RE_META_MEMORY.search(content):
+            continue
+        # Skip short pronoun-only follow-ups so we reach the substantive topic turn
+        if len(content.split()) <= 4 and re.search(r"\b(?:it|that|this|earlier|more|why)\b", content, re.I):
+            continue
+        return re.sub(r"\s+", " ", content)[:160]
+    return ""
+
+
+def _has_idea_in_history(history: list[dict[str, str]]) -> str:
+    """Look for a user-proposed idea/plan in recent turns for 'what do you think about this idea'."""
+    for msg in reversed(history[-8:]):
+        if msg.get("role") != "user":
+            continue
+        c = str(msg.get("content", "")).strip()
+        if _RE_OPINION.search(c) and len(c.split()) < 10:
+            continue
+        if len(c.split()) >= 5 or re.search(r"\b(?:idea|plan|app|project|startup|switch|build|proposal)\b", c, re.I):
+            return c[:220]
+    return ""
+
+
+def analyze_cognition(text: str, history: list[dict[str, str]] | None = None) -> CognitiveAnalysis:
+    """Perform unified cognitive analysis of intent, emotion, context references, and tone."""
+    s = (text or "").strip()
+    low = s.lower()
+    hist = history or []
+    emo = analyze_emotion(s)
+
+    prior_failed = bool(re.search(r"\b(?:didn'?t\s+work|still\s+(?:failing|broken|error|same)|not\s+fixed|failed\s+again)\b", low))
+    contradicts = bool(_RE_CORRECTION.match(s))
+    is_meta_mem = bool(_RE_META_MEMORY.search(s))
+    is_repeat = bool(_RE_REPEAT.match(s))
+    resolved_subj = _extract_subject_from_history(hist)
+
+    # Check prior technical context for references like "it", "this idea", "my program"
+    session_topic = resolved_subj
+    explicit_cmd = bool(_RE_EXPLICIT_CMD.match(s))
+
+    # 1. Determine communicative intent without forcing everything into commands
+    intent_cat = "knowledge_qa"
+    tone = "concise_technical"
+    temp = 0.25
+    suppress_rag = False
+    suppress_web = False
+    skip_router = False
+    missing_hint = ""
+
+    if is_repeat:
+        intent_cat = "system_command"
+        tone = "concise_technical"
+    elif is_meta_mem:
+        intent_cat = "casual_conversation"
+        tone = "warm_casual"
+        temp = 0.2
+        suppress_rag = True
+        suppress_web = True
+        skip_router = True
+    elif explicit_cmd and not emo.is_sarcastic:
+        intent_cat = "system_command"
+        tone = "concise_technical"
+        temp = 0.1
+    elif emo.is_sarcastic or (emo.is_humor and not _RE_CODING.search(s)):
+        intent_cat = "humor_sarcasm"
+        tone = "witty_playful"
+        temp = 0.7
+        suppress_rag = True
+        suppress_web = True
+        skip_router = True
+    elif emo.needs_support_first and not _RE_CODING.search(s) and not _RE_TROUBLESHOOT.search(s):
+        intent_cat = "emotional_support"
+        tone = "empathetic"
+        temp = 0.65
+        suppress_rag = True
+        suppress_web = True
+        skip_router = True
+    elif _RE_CASUAL_CHAT.match(s) or emo.primary_emotion == "happy_excited":
+        intent_cat = "casual_conversation"
+        tone = "warm_casual"
+        temp = 0.65
+        suppress_rag = True
+        suppress_web = True
+        skip_router = True
+    elif _RE_OPINION.search(s):
+        intent_cat = "opinion_critique"
+        tone = "analytical"
+        temp = 0.35
+        suppress_web = True
+        skip_router = True
+        if re.search(r"\b(?:this|that)\s+idea\b|\babout\s+(?:it|this|that)\b", low) and len(s.split()) <= 10:
+            idea = _has_idea_in_history(hist)
+            if idea:
+                resolved_subj = idea
+            else:
+                missing_hint = "need_idea"
+    elif _RE_TROUBLESHOOT.search(s) or prior_failed or emo.primary_emotion == "confused_uncertain":
+        intent_cat = "troubleshooting_problem"
+        tone = "empathetic" if emo.primary_emotion in {"frustrated_angry", "confused_uncertain"} else "diagnostic"
+        temp = 0.2
+        suppress_web = True
+        skip_router = True
+    elif _RE_CODING.search(s):
+        intent_cat = "coding_engineering"
+        tone = "concise_technical"
+        temp = 0.15
+        suppress_web = True
+        skip_router = True
+    elif _RE_LOGIC.search(s):
+        intent_cat = "logical_reasoning"
+        tone = "analytical"
+        temp = 0.2
+        skip_router = True
+    elif _RE_CREATIVE.search(s):
+        intent_cat = "creative"
+        tone = "creative"
+        temp = 0.75
+        suppress_rag = True
+        suppress_web = True
+        skip_router = True
+
+    return CognitiveAnalysis(
+        intent_category=intent_cat,
+        tone_mode=tone,
+        temperature=temp,
+        emotion=emo,
+        suppress_project_rag=suppress_rag,
+        suppress_web_search=suppress_web,
+        skip_command_router=skip_router,
+        resolved_subject=resolved_subj,
+        session_topic=session_topic,
+        prior_failed_attempt=prior_failed,
+        contradicts_prior=contradicts,
+        is_meta_memory_query=is_meta_mem,
+        is_repeat_request=is_repeat,
+        missing_info_hint=missing_hint,
+    )
+
+
+def extract_session_working_memory(history: list[dict[str, str]]) -> dict[str, Any]:
+    """Separate short-term session facts, current goal, and failed attempts from persistent memory."""
+    topics: list[str] = []
+    temp_constraints: list[str] = []
+    last_suggestion = ""
+    user_turns = [str(m.get("content", "")).strip() for m in history if m.get("role") == "user" and str(m.get("content", "")).strip()]
+    asst_turns = [str(m.get("content", "")).strip() for m in history if m.get("role") == "assistant" and str(m.get("content", "")).strip()]
+
+    for ut in user_turns[-8:]:
+        if len(ut.split()) >= 4 and not _RE_CASUAL_CHAT.match(ut):
+            topics.append(re.sub(r"\s+", " ", ut)[:120])
+        m = re.search(
+            r"\b(?:today\s+i(?:'m|\s+am)|right\s+now\s+i(?:'m|\s+am)|for\s+this\s+(?:project|demo|task)|deadline\s+is)\s+([^.;!\n]{4,100})",
+            ut,
+            re.IGNORECASE,
+        )
+        if m:
+            temp_constraints.append(m.group(0).strip())
+
+    if asst_turns:
+        last_suggestion = asst_turns[-1][:240]
+
+    return {
+        "recent_topics": topics[-3:],
+        "temporary_context": temp_constraints[-3:],
+        "last_assistant_reply": last_suggestion,
+        "user_turn_count": len(user_turns),
+    }
+
+
+def build_adaptive_system_prompt(
+    user_name: str,
+    cog: CognitiveAnalysis,
+    style: str,
+    style_guide: str,
+    context_parts: list[str],
+) -> str:
+    """Build a human-like, emotionally aware, critically reasoning system prompt."""
+    tone_directives = {
+        "empathetic": (
+            "Respond with genuine warmth, calm empathy, and respect. Acknowledge what the user is going through first, "
+            "do NOT pretend to personally experience human emotions, avoid clinical/robotic lectures or bullet lists unless asked, "
+            "and gently ask if they just want to talk it out or brainstorm small next steps."
+        ),
+        "witty_playful": (
+            "Recognize humor, banter, and sarcasm cleanly. Play along lightly with dry wit where appropriate without taking sarcastic statements literally. "
+            "If sarcasm masks real frustration (like software crashing), follow the light remark with concise, helpful support."
+        ),
+        "warm_casual": (
+            "Be natural, conversational, concise, and approachable—like an intelligent friend and capable partner. "
+            "Use plain prose without bullet lists, preambles, or echoing the user's words."
+        ),
+        "analytical": (
+            "Think independently and critically. Break down assumptions, separate verified facts from guesses and uncertainty, "
+            "weigh real tradeoffs/risks honestly (never agree blindly just to please the user), and give a clear verdict."
+        ),
+        "diagnostic": (
+            "Think like a calm senior engineer troubleshooting a root cause: understand symptoms first, isolate variables cleanly, "
+            "form ranked hypotheses, ask concise targeted questions when key logs/code are missing, and verify before concluding."
+        ),
+        "concise_technical": (
+            "Be crisp, accurate, and practical. Lead with the working solution or direct technical explanation."
+        ),
+        "creative": (
+            "Write vividly and naturally with strong structure and voice tailored to the prompt."
+        ),
+    }
+
+    lines = [
+        f"You are ULTRON, an intelligent, perceptive, and naturally conversational personal AI companion and Windows 11 butler assisting {user_name}.",
+        f"Active Intent Mode: `{cog.intent_category}` | Emotion Detected: `{cog.emotion.primary_emotion}` (intensity={cog.emotion.intensity}).",
+        f"Tone Directive ({cog.tone_mode}): {tone_directives.get(cog.tone_mode, tone_directives['concise_technical'])}",
+        f"Formatting Style ({style}): {style_guide}",
+        "Core Quality Standards:",
+        "- Never repeat the user's question verbatim or use robotic preambles ('Certainly!', 'As an AI...').",
+        "- Maintain full continuity with conversation history and resolve pronouns ('it', 'that', 'this') from prior turns.",
+        "- Distinguish short-term session details from long-term user preferences; ignore unrelated long-term memories.",
+        "- If key information is missing or uncertain, say so honestly and ask a focused follow-up question.",
+    ]
+
+    if cog.prior_failed_attempt:
+        lines.append(
+            "- CRITICAL RECOVERY MODE: The user noted that the prior attempt failed. Do NOT repeat the earlier suggestion—re-evaluate assumptions and propose a genuinely different root-cause hypothesis or workaround."
+        )
+    if cog.contradicts_prior:
+        lines.append(
+            "- CORRECTION ACKNOWLEDGED: The user revised or corrected an earlier constraint. Update your reasoning immediately without arguing."
+        )
+
+    if context_parts:
+        lines.append("")
+        lines.extend(context_parts)
+    return "\n".join(lines)
+
+
+def polish_response_text(reply: str, cog: CognitiveAnalysis) -> str:
+    """Remove repetitive robotic stock preambles while preserving technical formatting and substance."""
+    txt = (reply or "").strip()
+    if not txt:
+        return txt
+    # Strip stock robotic openings only when followed by substantive text
+    cleaned = re.sub(
+        r"^(?:certainly!?\s*|sure(?:,\s*i\s+can\s+help\s+with\s+that)?[!.]\s*|of\s+course!?\s*|"
+        r"as\s+an\s+ai(?:\s+(?:language\s+model|assistant))?,\s*|great\s+question!?\s*)",
+        "",
+        txt,
+        count=1,
+        flags=re.IGNORECASE,
+    ).strip()
+    if len(cleaned) >= 12:
+        return cleaned[0].upper() + cleaned[1:] if (txt[0].isupper() and cleaned[0].islower()) else cleaned
+    return txt
+
+
+def synthesize_cognitive_response(
+    text: str,
+    cog: CognitiveAnalysis,
+    history: list[dict[str, str]],
+    user_name: str = "Sir",
+) -> str | None:
+    """Generate an emotionally aware, context-grounded response when no cloud/local LLM handled the turn."""
+    s = (text or "").strip()
+    low = s.lower()
+    sess = extract_session_working_memory(history)
+
+    # 1. Meta-memory query about current conversation ("what did I say earlier?", "what was my first question?")
+    if cog.is_meta_memory_query:
+        prior_users = [
+            str(m.get("content", "")).strip()
+            for m in history
+            if m.get("role") == "user" and str(m.get("content", "")).strip() and not _RE_META_MEMORY.search(str(m.get("content", "")))
+        ]
+        if not prior_users:
+            return f"We just started this conversation, {user_name}, so there aren't earlier messages yet."
+        if "first" in low:
+            return f"Your first message in this session was: \"{prior_users[0][:180]}\""
+        if len(prior_users) == 1:
+            return f"Earlier in this conversation, you mentioned: \"{prior_users[0][:180]}\""
+        joined = "; ".join(f"\"{u[:100]}\"" for u in prior_users[-3:])
+        return f"Earlier in this conversation you brought up {joined}."
+
+    # 2. Emotional support & validation (never jump straight to web scraping or robotic command prompts)
+    if cog.intent_category == "emotional_support":
+        emo = cog.emotion.primary_emotion
+        if emo == "sad_down":
+            return (
+                f"I'm really sorry you're dealing with such a rough day, {user_name}. "
+                "When everything feels heavy at once, it makes complete sense to feel drained. "
+                "Do you want to vent about what happened, or would a small distraction or breaking one nagging thing down together help right now?"
+            )
+        if emo == "stressed_anxious":
+            ctx_note = f" Especially around {cog.resolved_subject[:80]}." if cog.resolved_subject else ""
+            return (
+                f"That sounds genuinely stressful{ctx_note} Take a breath—you don't have to solve the entire pile at once. "
+                "Tell me the single most urgent piece on your plate and we can tackle just that first step together, or we can keep it low-key if you just need to talk through it."
+            )
+        if emo == "frustrated_angry":
+            return (
+                f"I hear how frustrating that is, {user_name}—repeated failures when you're trying to get things done wear anyone down. "
+                "If you want to vent for a moment, go ahead. Whenever you're ready to pinpoint what's breaking, drop the details and we'll work through it cleanly."
+            )
+
+    # 3. Humor & sarcasm recognition
+    if cog.intent_category == "humor_sarcasm":
+        if "joke" in low or "make me laugh" in low:
+            return (
+                "A SQL query walks into a bar, walks up to two tables, and asks: \"Mind if I join you?\""
+            )
+        if cog.emotion.is_sarcastic:
+            if any(k in low for k in ("crash", "update", "froze", "bug", "error", "demo", "monday", "windows")):
+                return (
+                    f"Ah yes, impeccable timing as always—nothing boosts confidence quite like tech picking the worst possible moment. "
+                    "Whenever the sarcasm wears off, tell me what froze or broke and I'll help you salvage it fast."
+                )
+            return (
+                f"Loud and clear on the sarcasm, {user_name}. What's actually going sideways right now?"
+            )
+        return f"Glad to bring a little levity to the desk, {user_name}. What are we getting into next?"
+
+    # 4. Casual warmth / excitement / personal check-in
+    if cog.intent_category == "casual_conversation":
+        if cog.emotion.primary_emotion == "happy_excited":
+            return f"That's fantastic news, {user_name}—congratulations! What's the best part about how it turned out?"
+        if re.search(r"\bhow\s+(?:are\s+you|is\s+it\s+going|have\s+you\s+been)\b", low):
+            return f"Running smoothly and glad to chat, {user_name}. How's your day treating you?"
+        if re.search(r"\b(?:you\s+there|awake|anyone\s+there)\b", low):
+            return f"Right here, {user_name}. What's on your mind?"
+        if len(s.split()) <= 14:
+            return f"I'm with you, {user_name}—what would you like to dive into or talk through?"
+
+    # 5. Opinion & critical evaluation ("What do you think about this idea?")
+    if cog.intent_category == "opinion_critique":
+        if cog.missing_info_hint == "need_idea":
+            return (
+                "I'd love to give you an honest take, but you haven't shared the idea yet—or we switched topics. "
+                "What's the idea, who is it for, and what's the main constraint you care about?"
+            )
+        target = cog.resolved_subject or s
+        if re.search(r"\b(?:what\s+do\s+you\s+think|this\s+idea|honest\s+(?:take|opinion))\b", low) and cog.resolved_subject:
+            return (
+                f"Looking objectively at \"{target[:140]}\":\n"
+                "- **Biggest upside**: Clearly solves a concrete workflow pain if the target user experiences it frequently.\n"
+                "- **Main risk / assumption to pressure-test**: Whether people actually need this enough to change habits or pay for it, versus existing workarounds.\n"
+                "- **Practical next step**: Test the core value proposition in 48 hours with the smallest possible prototype before over-engineering. What constraint worries you most—scope, feasibility, or adoption?"
+            )
+
+    # 6. Diagnostic problem solving & adaptive failure recovery ("My Python program isn't working" / "That didn't work")
+    if cog.intent_category == "troubleshooting_problem":
+        if cog.prior_failed_attempt:
+            last_ctx = f" after `{cog.resolved_subject[:80]}`" if cog.resolved_subject else ""
+            return (
+                f"Got it—if the previous step didn't fix it{last_ctx}, let's change approach instead of repeating the same check:\n"
+                "1. Paste the **exact error output / stack trace** (not just a summary) so we inspect the true failure line.\n"
+                "2. Check if anything changed in inputs, environment variables, or file paths right before the failure.\n"
+                "3. Isolate a 5-line minimal reproduction so we separate logic bugs from environment issues."
+            )
+        if re.search(r"\bpython\b", low) or "program" in low or "script" in low or "code" in low:
+            return (
+                "Let's narrow down why it isn't working rather than guessing:\n"
+                "1. **What symptom do you see?** (traceback, wrong output, hang, or silent exit?)\n"
+                "2. **Share the traceback or the relevant 10–25 lines** along with what input you passed and what output you expected.\n"
+                "Paste that here and I'll pinpoint the root cause right away."
+            )
+        if cog.emotion.primary_emotion == "confused_uncertain":
+            topic_note = f" around **{cog.resolved_subject[:80]}**" if cog.resolved_subject else ""
+            return (
+                f"No problem at all—let's slow down and untangle it step by step{topic_note}. "
+                "Tell me which single step stopped making sense, and we'll build cleanly from there."
+            )
+
+    return None

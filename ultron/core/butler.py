@@ -158,46 +158,54 @@ class AIButler:
         )
         return {"ok": True, "message": msg, "speak_text": speak}
 
-    def chat_with_context(
+    def prepare_chat_payload(
         self,
         user_text: str,
-        provider_override: str = "",
         session_id: str = "default",
         extra_history: list[dict[str, str]] | None = None,
-    ) -> dict[str, Any]:
-        """Answer general work/project questions using persistent memory + RAG + multi-turn LLM."""
-        proj = self.get_active_project()
-        coll = proj["name"] if proj else ""
-        rag_ctx = ""
-        if self.config.ai.use_rag_by_default:
-            rag_ctx = self.rag.format_context(
-                user_text, top_k=self.config.ai.rag_top_k, collection=coll
-            )
-            if not rag_ctx and coll:
-                rag_ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k)
-
-        tasks = self.memory.list_tasks(status="pending")[:5]
-        notes = self.memory.search_notes(user_text, limit=3)
-        sub_ctx = self.subconscious.recall_context(user_text, limit=5)
-        all_recent = self.memory.recent_messages(limit=24, session_id=session_id)
-        if extra_history and len(all_recent) <= 1:
-            all_recent = [*extra_history[-16:], *all_recent]
-
+    ) -> tuple[str, list[dict[str, str]], float, str]:
+        """Build emotionally aware system prompt, compacted multi-turn messages, and adaptive temperature."""
+        from ultron.core.cognition import (
+            analyze_cognition,
+            build_adaptive_system_prompt,
+            extract_session_working_memory,
+        )
         from ultron.core.universal_assistant import (
             compact_conversation_messages,
             detect_response_style,
             style_instruction,
         )
 
-        compacted_summary, recent = compact_conversation_messages(all_recent, keep_recent=8)
-        style = detect_response_style(user_text)
+        all_recent = self.memory.recent_messages(limit=24, session_id=session_id)
+        if extra_history and len(all_recent) <= 1:
+            all_recent = [*extra_history[-16:], *all_recent]
 
-        context_parts = [
-            f"User name: {self.config.user_name}",
-            f"Response style ({style}): {style_instruction(style)}",
-        ]
-        if proj:
+        cog = analyze_cognition(user_text, history=all_recent[:-1] if all_recent else [])
+        compacted_summary, recent = compact_conversation_messages(all_recent, keep_recent=8)
+        sess_mem = extract_session_working_memory(all_recent[:-1] if all_recent else [])
+
+        proj = self.get_active_project()
+        coll = proj["name"] if proj else ""
+        rag_ctx = ""
+        if self.config.ai.use_rag_by_default and not cog.suppress_project_rag:
+            rag_ctx = self.rag.format_context(
+                user_text, top_k=self.config.ai.rag_top_k, collection=coll
+            )
+            if not rag_ctx and coll:
+                rag_ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k)
+
+        tasks = [] if cog.intent_category in {"emotional_support", "humor_sarcasm"} else self.memory.list_tasks(status="pending")[:5]
+        notes = [] if cog.intent_category in {"emotional_support", "humor_sarcasm"} else self.memory.search_notes(user_text, limit=3)
+        sub_ctx = "" if cog.intent_category == "emotional_support" else self.subconscious.recall_context(user_text, limit=5)
+
+        style = detect_response_style(user_text)
+        context_parts: list[str] = []
+        if proj and not cog.suppress_project_rag:
             context_parts.append(f"Active project: {proj['name']} at {proj['path']} ({proj['stack']})")
+        if sess_mem.get("temporary_context"):
+            context_parts.append("Temporary Session Context: " + "; ".join(sess_mem["temporary_context"]))
+        if cog.resolved_subject:
+            context_parts.append(f"Resolved Conversation Subject: {cog.resolved_subject}")
         if sub_ctx:
             context_parts.append(sub_ctx)
         if compacted_summary:
@@ -209,12 +217,12 @@ class AIButler:
         if rag_ctx:
             context_parts.append(f"RAG Context:\n{rag_ctx}")
 
-        sys_prompt = (
-            "You are ULTRON, a universal, intelligent personal AI assistant and Windows 11 butler. "
-            "Handle any general knowledge, programming, reasoning, creative, productivity, or system question naturally, "
-            "resolve follow-up references across conversation history cleanly, ask brief clarifying questions if genuinely ambiguous, "
-            "and never hallucinate tool outputs.\n\n"
-            + "\n\n".join(context_parts)
+        sys_prompt = build_adaptive_system_prompt(
+            self.config.user_name,
+            cog,
+            style,
+            style_instruction(style),
+            context_parts,
         )
         msgs = list(recent)
         if all_recent and all_recent[-1].get("role") == "user" and all_recent[-1].get("content", "").strip() == user_text.strip():
@@ -222,10 +230,24 @@ class AIButler:
             msgs[-1]["content"] = user_text
         else:
             msgs.append({"role": "user", "content": user_text})
+        return sys_prompt, msgs, cog.temperature, rag_ctx
+
+    def chat_with_context(
+        self,
+        user_text: str,
+        provider_override: str = "",
+        session_id: str = "default",
+        extra_history: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Answer general work/project questions using persistent memory + RAG + multi-turn LLM."""
+        sys_prompt, msgs, temp, rag_ctx = self.prepare_chat_payload(
+            user_text, session_id=session_id, extra_history=extra_history
+        )
         res = self.llm.generate_messages(
             msgs,
             system_prompt=sys_prompt,
             provider_override=provider_override,
+            temperature=temp,
             max_tokens=1400,
         )
         if res.ok:
