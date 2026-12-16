@@ -120,3 +120,4 @@
 | BUG-112 | Audit + Eval `ED-58` (`V41`) | `subconscious.py` | `SubconsciousEngine.learn_fact(None)` passed `None` into `_looks_like_secret()` and SQLite upsert | Fixed & Verified | Iter 723–740 |
 | BUG-113 | Audit + Eval `ED-60` (`V42`) | `email_skill.py` | `send_email(cfg, None, None, None)` crashed `AttributeError` calling `to_addr.strip()` | Fixed & Verified | Iter 743–760 |
 | BUG-114 | Audit + Eval `ED-62` (`V43`) | `system_updater.py` | `_run_cmd([])` lacked an explicit empty-args guard before invoking `subprocess.run([])` | Fixed & Verified | Iter 763–780 |
+| BUG-115 | Audit + Eval `ED-64` (`V44`) | `win11_architect.py` | `_slugify(None)` crashed `AttributeError` calling `name.strip()` | Fixed & Verified | Iter 783–800 |
