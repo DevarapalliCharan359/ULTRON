@@ -104,6 +104,8 @@ class TransformersEngine:
         """Summarize text locally using HuggingFace Transformers."""
         if not is_transformers_available():
             raise RuntimeError("HuggingFace `transformers` is not installed.")
+        if not text or not isinstance(text, str):
+            return ""
         trimmed = text.strip()[:3500]
         if not trimmed:
             return ""

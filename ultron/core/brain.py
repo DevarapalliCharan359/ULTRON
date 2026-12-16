@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        man_m = re.search(r"\bmanhattan\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if man_m:
+            return {"action": "manhattan_dist", "a": man_m.group(1), "b": man_m.group(2)}
+
+        cheb_m = re.search(r"\bchebyshev\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if cheb_m:
+            return {"action": "chebyshev_dist", "a": cheb_m.group(1), "b": cheb_m.group(2)}
+
+        mink_m = re.search(r"\bminkowski\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\].*?\bp\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if mink_m:
+            return {"action": "minkowski_dist", "a": mink_m.group(1), "b": mink_m.group(2), "p": mink_m.group(3)}
+
         jac_m = re.search(r"\bjaccard\s+similarity\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if jac_m:
             return {"action": "jaccard_sim", "a": jac_m.group(1), "b": jac_m.group(2)}
@@ -1945,6 +1957,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        man_m = re.search(r"\bmanhattan\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if man_m:
+            return {"action": "manhattan_dist", "a": man_m.group(1), "b": man_m.group(2)}
+
+        cheb_m = re.search(r"\bchebyshev\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if cheb_m:
+            return {"action": "chebyshev_dist", "a": cheb_m.group(1), "b": cheb_m.group(2)}
+
+        mink_m = re.search(r"\bminkowski\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\].*?\bp\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if mink_m:
+            return {"action": "minkowski_dist", "a": mink_m.group(1), "b": mink_m.group(2), "p": mink_m.group(3)}
+
         jac_m = re.search(r"\bjaccard\s+similarity\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if jac_m:
             return {"action": "jaccard_sim", "a": jac_m.group(1), "b": jac_m.group(2)}
@@ -3751,6 +3775,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "manhattan_dist":
+            return BrainResponse(reply=self._compute_manhattan_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "chebyshev_dist":
+            return BrainResponse(reply=self._compute_chebyshev_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "minkowski_dist":
+            return BrainResponse(reply=self._compute_minkowski_dist(intent.get("a", ""), intent.get("b", ""), intent.get("p", "2")))
         if action == "jaccard_sim":
             return BrainResponse(reply=self._compute_jaccard_sim(intent.get("a", ""), intent.get("b", "")))
         if action == "hamming_dist":
@@ -3909,6 +3939,12 @@ class UltronBrain:
         if action == "vector_proj":
             return BrainResponse(reply=self._eval_vector_proj(list(intent.get("a") or []), list(intent.get("b") or [])))
 
+        if action == "manhattan_dist":
+            return BrainResponse(reply=self._compute_manhattan_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "chebyshev_dist":
+            return BrainResponse(reply=self._compute_chebyshev_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "minkowski_dist":
+            return BrainResponse(reply=self._compute_minkowski_dist(intent.get("a", ""), intent.get("b", ""), intent.get("p", "2")))
         if action == "jaccard_sim":
             return BrainResponse(reply=self._eval_jaccard_sim(list(intent.get("a") or []), list(intent.get("b") or [])))
 
@@ -3918,6 +3954,12 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "manhattan_dist":
+            return BrainResponse(reply=self._compute_manhattan_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "chebyshev_dist":
+            return BrainResponse(reply=self._compute_chebyshev_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "minkowski_dist":
+            return BrainResponse(reply=self._compute_minkowski_dist(intent.get("a", ""), intent.get("b", ""), intent.get("p", "2")))
         if action == "jaccard_sim":
             return BrainResponse(reply=self._compute_jaccard_sim(intent.get("a", ""), intent.get("b", "")))
         if action == "hamming_dist":
@@ -6714,6 +6756,48 @@ class UltronBrain:
         val = sum((x - y) ** 2 for x, y in zip(la, lb)) ** 0.5
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
         return f"**Euclidean Distance:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_manhattan_dist(a_str: str, b_str: str) -> str:
+        try:
+            la = [float(v.strip()) for v in a_str.split(",") if v.strip()]
+            lb = [float(v.strip()) for v in b_str.split(",") if v.strip()]
+        except ValueError:
+            return "Manhattan distance error: vectors must contain numeric values."
+        if len(la) != len(lb) or not la:
+            return "Manhattan distance error: vectors must have the same non-zero length."
+        val = sum(abs(x - y) for x, y in zip(la, lb))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Manhattan Distance (`L1`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_chebyshev_dist(a_str: str, b_str: str) -> str:
+        try:
+            la = [float(v.strip()) for v in a_str.split(",") if v.strip()]
+            lb = [float(v.strip()) for v in b_str.split(",") if v.strip()]
+        except ValueError:
+            return "Chebyshev distance error: vectors must contain numeric values."
+        if len(la) != len(lb) or not la:
+            return "Chebyshev distance error: vectors must have the same non-zero length."
+        val = max(abs(x - y) for x, y in zip(la, lb))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Chebyshev Distance (`L_inf`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_minkowski_dist(a_str: str, b_str: str, p_str: str) -> str:
+        try:
+            la = [float(v.strip()) for v in a_str.split(",") if v.strip()]
+            lb = [float(v.strip()) for v in b_str.split(",") if v.strip()]
+            p = float(p_str)
+        except ValueError:
+            return "Minkowski distance error: vectors and p must be numeric."
+        if p <= 0.0:
+            return "Minkowski distance error: p must be greater than 0."
+        if len(la) != len(lb) or not la:
+            return "Minkowski distance error: vectors must have the same non-zero length."
+        val = sum(abs(x - y) ** p for x, y in zip(la, lb)) ** (1.0 / p)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Minkowski Distance (`Lp`):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

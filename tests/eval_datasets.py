@@ -97,6 +97,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-82", "question": "chi-square of observed [10, 20] and expected [10, 10]", "answer": "#### 10"},
     {"id": "GSM-83", "question": "hamming distance of [1, 0, 1, 1] and [1, 1, 1, 0]", "answer": "#### 2"},
     {"id": "GSM-84", "question": "euclidean distance of [0, 0] and [3, 4]", "answer": "#### 5"},
+    {"id": "GSM-85", "question": "manhattan distance of [1, 2] and [4, 6]", "answer": "#### 7"},
+    {"id": "GSM-86", "question": "chebyshev distance of [1, 5] and [4, 1]", "answer": "#### 4"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -573,6 +575,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def hamming(a: list[int], b: list[int]) -> int:\n    return sum(x != y for x, y in zip(a, b))\n",
         "expect_clean": True,
         "tests": ["assert hamming([1, 0, 1, 1], [1, 1, 1, 0]) == 2"],
+    },
+    {
+        "id": "HE-81",
+        "code": "def manhattan(a: list[float], b: list[float]) -> float:\n    return sum(abs(x - y) for x, y in zip(a, b))\n",
+        "expect_clean": True,
+        "tests": ["assert manhattan([1.0, 2.0], [4.0, 6.0]) == 7.0"],
+    },
+    {
+        "id": "HE-82",
+        "code": "def chebyshev(a: list[float], b: list[float]) -> float:\n    return max(abs(x - y) for x, y in zip(a, b))\n",
+        "expect_clean": True,
+        "tests": ["assert chebyshev([1.0, 5.0], [4.0, 1.0]) == 4.0"],
     },
 ]
 

@@ -2870,6 +2870,36 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_881_to_900_milestone_tf_none_saga_columnar_suffix_manhattan_cheb_mink_v49(self) -> None:
+        from ultron.core.transformers_engine import TransformersEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+
+            eng = TransformersEngine(cfg.ai)
+            self.assertEqual(eng.summarize(None), "")  # type: ignore[arg-type]
+            self.assertEqual(eng.embed_texts([]), [])
+
+            brain = UltronBrain(cfg)
+            try:
+                sg = brain.process("Explain Saga Orchestration vs Choreography in microservices").reply.lower()
+                self.assertIn("choreography", sg)
+                col = brain.process("Explain Columnar Storage (Parquet and ORC) vs Row-Oriented Storage").reply.lower()
+                self.assertIn("parquet", col)
+                sa = brain.process("Explain Suffix Automaton and Suffix Array with LCP").reply.lower()
+                self.assertIn("suffix automaton", sa)
+
+                self.assertIn("7", brain.process("manhattan distance of [1, 2] and [4, 6]").reply)
+                self.assertIn("4", brain.process("chebyshev distance of [1, 5] and [4, 1]").reply)
+                self.assertIn("5", brain.process("minkowski distance of [0, 0] and [3, 4] p=2").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

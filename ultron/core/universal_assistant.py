@@ -241,6 +241,30 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Saga Orchestration vs Choreography
+    if any(k in low for k in ("saga orchestration", "orchestration vs choreography")):
+        return (
+            "**Saga Orchestration vs Choreography:**\n"
+            "- **Choreography**: Services react to domain events asynchronously without a central coordinator; loose coupling, but hard to trace end-to-end workflows and detect cyclic dependencies.\n"
+            "- **Orchestration**: A central Saga Orchestrator commands each participant step and triggers **compensating transactions** on failure; easier observability and error handling, with a single coordinator component."
+        )
+
+    # Columnar Storage (Parquet/ORC) vs Row-Oriented Storage
+    if any(k in low for k in ("columnar storage", "parquet", "orc vs row")):
+        return (
+            "**Columnar Storage (Parquet/ORC) vs Row-Oriented Storage:**\n"
+            "- **Columnar (OLAP)**: Stores values of each column contiguously, enabling high compression (RLE, dictionary encoding), **predicate pushdown**, and vectorized scans over subsets of columns.\n"
+            "- **Row-Oriented (OLTP)**: Stores full records together, optimizing point reads, single-row inserts, and transactional updates."
+        )
+
+    # Suffix Automaton & Suffix Array (LCP)
+    if any(k in low for k in ("suffix automaton", "suffix array")):
+        return (
+            "**Suffix Automaton & Suffix Array (LCP):**\n"
+            "- **Suffix Automaton (SAM)**: Minimal DFA accepting all substrings of a string `S` in `O(N)` states and `O(N)` construction time.\n"
+            "- **Suffix Array + LCP**: Sorted array of all suffixes (`O(N log N)` or `O(N)` SA-IS) paired with Kasai's `O(N)` **Longest Common Prefix (LCP)** array for fast substring search and distinct-substring counting."
+        )
+
     # Raft Leader Election & Split-Brain Prevention
     if any(k in low for k in ("split-brain", "raft leader", "leader election")):
         return (

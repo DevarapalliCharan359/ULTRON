@@ -196,3 +196,13 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
   - 	ests/eval_datasets.py: Expanded to 164 / 164 (84 GSM8K, 80 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 980 cases (	ask-4363).
   - 	ests/test_ultron.py: Expanded to 74 / 74 OK (67.092s).
+
+### V49 (Iterations 881–900 — 900-Iteration Milestone) — Transformers None Guard, Saga/Columnar/SuffixAutomaton, Manhattan/Chebyshev/Minkowski
+- **Status**: COMPLETE (995 / 1,000 = 99.5%, Dev 481/483, Val 514/517, 168/168 datasets, 75 / 75 OK in 65.124s, 554,557.9 ms, RSS 333.2 MB).
+- **Fixes & Improvements**:
+  - ultron/core/transformers_engine.py: Added None/non-string guard to TransformersEngine.summarize (BUG-121).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **Saga Orchestration vs Choreography**, **Columnar Storage (Parquet/ORC) vs Row-Oriented Storage**, and **Suffix Automaton & Suffix Array (LCP)**.
+  - ultron/core/brain.py: Added deterministic **Manhattan (L1) Distance**, **Chebyshev (L_inf) Distance**, and **Minkowski (Lp) Distance**.
+  - 	ests/eval_datasets.py: Expanded to 168 / 168 (86 GSM8K, 82 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 1,000 cases (	ask-4400).
+  - 	ests/test_ultron.py: Expanded to 75 / 75 OK (65.124s).

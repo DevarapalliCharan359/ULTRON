@@ -7990,6 +7990,138 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-47", "real_world_task_execution", "dev", "Verify save_config writes JSON cleanly with Path argument", rw_config_save_path_dev),
     ])
 
+    # --- V49 (Iterations 881-900 — 900-Iteration Milestone): Transformers None Guard, Saga/Columnar/SuffixAutomaton, Manhattan/Chebyshev/Minkowski ---
+    def ed_transformers_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.transformers_engine import TransformersEngine
+        eng = TransformersEngine(b.config.ai)
+        ok = eng.summarize(None) == "" and eng.embed_texts([]) == []  # type: ignore[arg-type]
+        return ok, f"tf_none_ok={ok}"
+
+    def gk_saga_patterns_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Saga Orchestration vs Choreography in microservices").reply.lower()
+        ok = "orchestration" in r and "choreography" in r
+        return ok, r[:120]
+
+    def gk_columnar_parquet_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Columnar Storage (Parquet and ORC) vs Row-Oriented Storage").reply.lower()
+        ok = "parquet" in r and "row-oriented" in r
+        return ok, r[:120]
+
+    def pr_suffix_automaton_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Suffix Automaton and Suffix Array with LCP").reply.lower()
+        ok = "suffix automaton" in r and "lcp" in r
+        return ok, r[:120]
+
+    def mr_manhattan_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("manhattan distance of [1, 2] and [4, 6]").reply
+        ok = "7" in r
+        return ok, r[:100]
+
+    def mr_chebyshev_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("chebyshev distance of [1, 5] and [4, 1]").reply
+        ok = "4" in r
+        return ok, r[:100]
+
+    def mr_minkowski_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("minkowski distance of [0, 0] and [3, 4] p=2").reply
+        ok = "5" in r
+        return ok, r[:100]
+
+    def ms_three_v49_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("manhattan distance of [1, 2] and [4, 6] and then chebyshev distance of [1, 5] and [4, 1] and then minkowski distance of [0, 0] and [3, 4] p=2").reply
+        ok = "7" in r and "4" in r and "5" in r
+        return ok, r[:120]
+
+    def rr_ds_v49_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 86 and rep["humaneval_total"] >= 82
+        return ok, str(rep)
+
+    def cr_followup_saga_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Saga Orchestration vs Choreography in microservices")
+        r = b.process("make that shorter").reply.lower()
+        ok = "orchestration" in r or "choreography" in r
+        return ok, r[:120]
+
+    def ci_followup_columnar_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Columnar Storage (Parquet and ORC) vs Row-Oriented Storage")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "parquet" in r
+        return ok, r[:120]
+
+    def ct_manhattan_mismatch_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("manhattan distance of [1, 2] and [1, 2, 3]").reply.lower()
+        ok = "same" in r or "error" in r
+        return ok, r[:100]
+
+    def ct_minkowski_bad_p_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("minkowski distance of [0, 0] and [3, 4] p=0").reply.lower()
+        ok = "greater than 0" in r or "positive" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_chebyshev_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron please compute chebyshev distance of [2, 9] and [5, 1]").reply
+        ok = "8" in r
+        return ok, r[:100]
+
+    def cth_minkowski_p1_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("minkowski distance of [1, 2] and [4, 6] p=1").reply
+        ok = "7" in r
+        return ok, r[:100]
+
+    def wa_win11_launcher_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.launcher import resolve_target
+        r = resolve_target(None)  # type: ignore[arg-type]
+        ok = isinstance(r, tuple) and len(r) == 2
+        return ok, str(r)
+
+    def db_traceback_attributeerror_v49_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "svc.py", line 7, in run\n    return x.strip()\nAttributeError: \'NoneType\' object has no attribute \'strip\''
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "svc.py" in r and "7" in r and "attributeerror" in r
+        return ok, r[:120]
+
+    def pr_manhattan_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def manhattan(a: list[float], b: list[float]) -> float:\n    return sum(abs(x - y) for x, y in zip(a, b))\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_safety_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.safety import eval_safe_math
+        res = eval_safe_math(None)  # type: ignore[arg-type]
+        ok = res is None
+        return ok, str(res)
+
+    def rw_transformers_status_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.transformers_engine import TransformersEngine
+        st = TransformersEngine(b.config.ai).status()
+        ok = isinstance(st, dict) and len(st) > 0
+        return ok, str(st.get("available"))
+
+    cases.extend([
+        EvalCase("ED-74", "error_detection", "val", "Handle None/empty cleanly in LocalTransformersEngine.summarize and embed_texts", ed_transformers_none_val),
+        EvalCase("GK-55", "general_knowledge", "dev", "Explain Saga Orchestration vs Choreography in microservices", gk_saga_patterns_dev),
+        EvalCase("GK-56", "general_knowledge", "val", "Explain Columnar Storage (Parquet/ORC) vs Row-Oriented Storage", gk_columnar_parquet_val),
+        EvalCase("PR-82", "programming", "dev", "Explain Suffix Automaton and Suffix Array with LCP", pr_suffix_automaton_dev),
+        EvalCase("MR-63", "mathematical_reasoning", "dev", "Compute Manhattan (L1) Distance of two vectors", mr_manhattan_dev),
+        EvalCase("MR-64", "mathematical_reasoning", "val", "Compute Chebyshev (L_inf) Distance of two vectors", mr_chebyshev_val),
+        EvalCase("MR-65", "mathematical_reasoning", "dev", "Compute Minkowski (Lp) Distance of two vectors", mr_minkowski_dev),
+        EvalCase("MS-44", "multi_step_instruction", "dev", "Chain Manhattan, Chebyshev, and Minkowski Distance steps", ms_three_v49_chain_dev),
+        EvalCase("RR-50", "research_retrieval", "val", "168-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v49_val),
+        EvalCase("CR-51", "context_retention", "val", "Follow-up concise transform preserves Saga Orchestration vs Choreography", cr_followup_saga_shorten_val),
+        EvalCase("CI-49", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Columnar Storage concepts", ci_followup_columnar_checklist_val),
+        EvalCase("CT-54", "critical_thinking", "dev", "Reject mismatched vector lengths in Manhattan Distance", ct_manhattan_mismatch_dev),
+        EvalCase("CT-55", "critical_thinking", "val", "Reject non-positive p in Minkowski Distance", ct_minkowski_bad_p_val),
+        EvalCase("NLU-50", "natural_language_understanding", "val", "Normalize informal polite wrapper on Chebyshev Distance", nlu_informal_chebyshev_val),
+        EvalCase("CTH-48", "creative_thinking", "val", "Compute Minkowski Distance with p=1 cleanly", cth_minkowski_p1_val),
+        EvalCase("WA-51", "windows_automation", "dev", "Reject None cleanly in launcher.resolve_target", wa_win11_launcher_none_dev),
+        EvalCase("DB-52", "debugging", "val", "Pinpoint AttributeError frame file and line in traceback", db_traceback_attributeerror_v49_val),
+        EvalCase("PR-83", "programming", "dev", "Clean Python manhattan helper passes AST static auditor with 0 findings", pr_manhattan_audit_dev),
+        EvalCase("ED-75", "error_detection", "val", "Return None cleanly for None in safety.eval_safe_math", ed_safety_none_val),
+        EvalCase("RW-48", "real_world_task_execution", "dev", "Verify LocalTransformersEngine.status returns dict cleanly", rw_transformers_status_dev),
+    ])
+
     return cases
 
 
@@ -8052,7 +8184,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 980)
+        self.assertGreaterEqual(rep["total_cases"], 1000)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

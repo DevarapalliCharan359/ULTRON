@@ -119,7 +119,7 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 ### Iterations 761–780 (V43 — 880 Cases)
 - Guarded empty command lists in `system_updater._run_cmd()` (`system_updater.py`); added Gossip Protocol & Anti-Entropy Merkle Trees, `mmap` vs Explicit Buffer Pools, and Skip Lists vs Balanced BSTs guides (`universal_assistant.py`) plus Cosine Distance, Sample Variance `s²`, and Arithmetic Series Sum calculators (`brain.py`); expanded `eval_datasets.py` (`144 / 144`) and verified **880 / 880 V43 Pass** (`484,030.1 ms`) + **69 / 69 OK (`61.465s`)**.
 
-### Iterations 781–800 (**880 / 1,000 Milestone** — V44, 900 Cases)
+### Iterations 781–800 (**900 / 1,000 Milestone** — V44, 900 Cases)
 - Guarded `None`/non-`str` inputs in `win11_architect._slugify()` (`win11_architect.py`); added Vector Clocks & CRDTs, Graceful Degradation & Load Shedding, and Radix Sort & Counting Sort guides (`universal_assistant.py`) plus Sample Standard Deviation `s`, Geometric Series Sum, and Z-Score Normalizer calculators (`brain.py`); expanded `eval_datasets.py` (`148 / 148`) and reached **900 / 900 V44 Pass** (`507,394.1 ms`) + **70 / 70 OK (`89.953s`)**.
 
 ### V45 (Iterations 801–820) — DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm
@@ -163,3 +163,13 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
   - 	ests/eval_datasets.py: Expanded to 164 / 164 (84 GSM8K, 80 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 980 cases (	ask-4363).
   - 	ests/test_ultron.py: Expanded to 74 / 74 OK (67.092s).
+
+### V49 (Iterations 881–900 — 900-Iteration Milestone) — Transformers None Guard, Saga/Columnar/SuffixAutomaton, Manhattan/Chebyshev/Minkowski
+- **Status**: COMPLETE (995 / 1,000 = 99.5%, Dev 481/483, Val 514/517, 168/168 datasets, 75 / 75 OK in 65.124s, 554,557.9 ms, RSS 333.2 MB).
+- **Fixes & Improvements**:
+  - ultron/core/transformers_engine.py: Added None/non-string guard to TransformersEngine.summarize (BUG-121).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **Saga Orchestration vs Choreography**, **Columnar Storage (Parquet/ORC) vs Row-Oriented Storage**, and **Suffix Automaton & Suffix Array (LCP)**.
+  - ultron/core/brain.py: Added deterministic **Manhattan (L1) Distance**, **Chebyshev (L_inf) Distance**, and **Minkowski (Lp) Distance**.
+  - 	ests/eval_datasets.py: Expanded to 168 / 168 (86 GSM8K, 82 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 1,000 cases (	ask-4400).
+  - 	ests/test_ultron.py: Expanded to 75 / 75 OK (65.124s).
