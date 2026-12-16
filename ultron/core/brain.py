@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        pr_m = re.search(r"\bpearson\s+correlation\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if pr_m:
+            return {"action": "pearson_corr", "x": pr_m.group(1), "y": pr_m.group(2)}
+
+        cov_m = re.search(r"\b(?:sample\s+)?covariance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if cov_m:
+            return {"action": "sample_covariance", "x": cov_m.group(1), "y": cov_m.group(2)}
+
+        mm_m = re.search(r"\bmin-max\s+normaliz\w*\b.*?\[([^\]]*)\]", cmd_low)
+        if mm_m:
+            return {"action": "min_max_norm", "values": mm_m.group(1)}
+
         if std_m:
             vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", std_m.group(1))]
             return {"action": "sample_std", "vals": vals}
@@ -1897,6 +1909,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        pr_m = re.search(r"\bpearson\s+correlation\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if pr_m:
+            return {"action": "pearson_corr", "x": pr_m.group(1), "y": pr_m.group(2)}
+
+        cov_m = re.search(r"\b(?:sample\s+)?covariance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if cov_m:
+            return {"action": "sample_covariance", "x": cov_m.group(1), "y": cov_m.group(2)}
+
+        mm_m = re.search(r"\bmin-max\s+normaliz\w*\b.*?\[([^\]]*)\]", cmd_low)
+        if mm_m:
+            return {"action": "min_max_norm", "values": mm_m.group(1)}
+
         if std_m:
             vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", std_m.group(1))]
             return {"action": "sample_std", "vals": vals}
@@ -3655,6 +3679,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "pearson_corr":
+            return BrainResponse(reply=self._compute_pearson_corr(intent.get("x", ""), intent.get("y", "")))
+        if action == "sample_covariance":
+            return BrainResponse(reply=self._compute_sample_covariance(intent.get("x", ""), intent.get("y", "")))
+        if action == "min_max_norm":
+            return BrainResponse(reply=self._compute_min_max_norm(intent.get("values", "")))
         if action == "sample_std":
             return BrainResponse(reply=self._eval_sample_std(list(intent.get("vals") or [])))
 
@@ -6386,6 +6416,54 @@ class UltronBrain:
         val = (x - mean) / std
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**Z-Score (`z`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_pearson_corr(x_str: str, y_str: str) -> str:
+        try:
+            xs = [float(v.strip()) for v in x_str.split(",") if v.strip()]
+            ys = [float(v.strip()) for v in y_str.split(",") if v.strip()]
+        except ValueError:
+            return "Pearson correlation error: vectors must contain numeric values."
+        if len(xs) != len(ys) or len(xs) < 2:
+            return "Pearson correlation error: vectors must have the same length and at least 2 elements."
+        mx = sum(xs) / len(xs)
+        my = sum(ys) / len(ys)
+        num = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
+        den = (sum((a - mx) ** 2 for a in xs) * sum((b - my) ** 2 for b in ys)) ** 0.5
+        if den == 0.0:
+            return "Pearson correlation error: zero variance in one or both vectors."
+        val = num / den
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Pearson Correlation (`r`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_sample_covariance(x_str: str, y_str: str) -> str:
+        try:
+            xs = [float(v.strip()) for v in x_str.split(",") if v.strip()]
+            ys = [float(v.strip()) for v in y_str.split(",") if v.strip()]
+        except ValueError:
+            return "Sample covariance error: vectors must contain numeric values."
+        if len(xs) != len(ys) or len(xs) < 2:
+            return "Sample covariance error: vectors must have the same length and at least 2 elements."
+        mx = sum(xs) / len(xs)
+        my = sum(ys) / len(ys)
+        val = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / (len(xs) - 1)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Sample Covariance (`cov`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_min_max_norm(val_str: str) -> str:
+        try:
+            xs = [float(v.strip()) for v in val_str.split(",") if v.strip()]
+        except ValueError:
+            return "Min-max normalization error: list must contain numeric values."
+        if not xs:
+            return "Min-max normalization error: list must contain at least 1 element."
+        lo, hi = min(xs), max(xs)
+        span = hi - lo
+        res = [0.0 if span == 0.0 else (x - lo) / span for x in xs]
+        fmt_list = [str(int(round(v))) if abs(v - round(v)) < 1e-9 else f"{v:.6f}".rstrip("0").rstrip(".") for v in res]
+        return f"**Min-Max Normalized:** **`[{', '.join(fmt_list)}]`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

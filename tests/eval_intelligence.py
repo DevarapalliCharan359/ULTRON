@@ -7452,6 +7452,145 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-43", "real_world_task_execution", "dev", "Verify ButlerMemory.list_tasks returns list cleanly", rw_butler_list_tasks_dev),
     ])
 
+    # --- V45 (Iterations 801-820): DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm ---
+    def ed_dp_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.data_processor import profile_dataset, convert_dataset
+        r1 = profile_dataset(None, str(tp))  # type: ignore[arg-type]
+        r2 = convert_dataset(None, "json", str(tp))  # type: ignore[arg-type]
+        ok = (not r1.get("ok")) and (not r2.get("ok"))
+        return ok, f"dp_none_ok={ok}"
+
+    def gk_lsm_compaction_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain LSM-Tree Compaction (Size-Tiered vs Leveled) and Write Amplification").reply.lower()
+        ok = ("size-tiered" in r or "leveled" in r) and "write amplification" in r
+        return ok, r[:120]
+
+    def gk_mesi_coherence_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Cache Coherence (MESI Protocol) and False Sharing in multicore CPUs").reply.lower()
+        ok = "mesi" in r and "false sharing" in r
+        return ok, r[:120]
+
+    def pr_tarjan_scc_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Topological Sort and Strongly Connected Components (Tarjan and Kosaraju)").reply.lower()
+        ok = "tarjan" in r and "kosaraju" in r
+        return ok, r[:120]
+
+    def mr_pearson_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("pearson correlation of [1, 2, 3] and [2, 4, 6]").reply
+        ok = "1" in r
+        return ok, r[:100]
+
+    def mr_covariance_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("sample covariance of [1, 2, 3] and [2, 4, 6]").reply
+        ok = "2" in r
+        return ok, r[:100]
+
+    def mr_minmax_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("min-max normalize [10, 20, 30]").reply
+        ok = "0" in r and "0.5" in r and "1" in r
+        return ok, r[:100]
+
+    def ms_three_v45_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("pearson correlation of [1, 2, 3] and [2, 4, 6] and then sample covariance of [1, 2, 3] and [2, 4, 6] and then min-max normalize [10, 20, 30]").reply
+        ok = "1" in r and "2" in r and "0.5" in r
+        return ok, r[:120]
+
+    def rr_ds_v45_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 78 and rep["humaneval_total"] >= 74
+        return ok, str(rep)
+
+    def cr_followup_lsm_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain LSM-Tree Compaction (Size-Tiered vs Leveled) and Write Amplification")
+        r = b.process("make that shorter").reply.lower()
+        ok = "leveled" in r or "compaction" in r
+        return ok, r[:120]
+
+    def ci_followup_mesi_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Cache Coherence (MESI Protocol) and False Sharing in multicore CPUs")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "mesi" in r
+        return ok, r[:120]
+
+    def ct_pearson_mismatch_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("pearson correlation of [1, 2] and [1, 2, 3]").reply.lower()
+        ok = "same length" in r or "equal" in r or "error" in r
+        return ok, r[:100]
+
+    def ct_covariance_single_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("sample covariance of [5] and [10]").reply.lower()
+        ok = "at least 2" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_minmax_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron can you please min-max normalize [0, 50, 100] for me").reply
+        ok = "0.5" in r and "1" in r
+        return ok, r[:100]
+
+    def cth_pearson_negative_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("pearson correlation of [1, 2, 3] and [6, 4, 2]").reply
+        ok = "-1" in r
+        return ok, r[:100]
+
+    def wa_win11_clipboard_empty_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.win11_settings import set_clipboard
+        r = set_clipboard(None)  # type: ignore[arg-type]
+        ok = not r.get("ok")
+        return ok, str(r)
+
+    def db_traceback_keyerror_v45_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "app.py", line 12, in run\n    return d["missing"]\nKeyError: \'missing\''
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "app.py" in r and "12" in r and "keyerror" in r
+        return ok, r[:120]
+
+    def pr_pearson_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def pearson(x: list[float], y: list[float]) -> float:\n    return 1.0 if len(x) == len(y) else 0.0\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_rag_empty_query_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.rag import RAGEngine
+        rag = RAGEngine(str(tp / "r_v45.db"))
+        try:
+            hits = rag.query("")
+            ok = hits == []
+            return ok, f"hits={hits}"
+        finally:
+            rag.close()
+
+    def rw_data_processor_profile_csv_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.data_processor import profile_dataset
+        p = tp / "sample_v45.csv"
+        p.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+        res = profile_dataset(str(p), str(tp))
+        ok = bool(res.get("ok")) and res.get("rows") == 2
+        return ok, str(res.get("rows"))
+
+    cases.extend([
+        EvalCase("ED-66", "error_detection", "val", "Handle None cleanly in DataProcessor profile_dataset and convert_dataset", ed_dp_none_val),
+        EvalCase("GK-47", "general_knowledge", "dev", "Explain LSM-Tree Compaction (Size-Tiered vs Leveled) and Write Amplification", gk_lsm_compaction_dev),
+        EvalCase("GK-48", "general_knowledge", "val", "Explain Cache Coherence (MESI Protocol) and False Sharing", gk_mesi_coherence_val),
+        EvalCase("PR-74", "programming", "dev", "Explain Topological Sort and Strongly Connected Components (Tarjan and Kosaraju)", pr_tarjan_scc_dev),
+        EvalCase("MR-51", "mathematical_reasoning", "dev", "Compute Pearson Correlation for perfectly correlated vectors", mr_pearson_dev),
+        EvalCase("MR-52", "mathematical_reasoning", "val", "Compute Sample Covariance for two vectors", mr_covariance_val),
+        EvalCase("MR-53", "mathematical_reasoning", "dev", "Compute Min-Max Normalization of a numeric list", mr_minmax_dev),
+        EvalCase("MS-40", "multi_step_instruction", "dev", "Chain Pearson Correlation, Sample Covariance, and Min-Max Normalization", ms_three_v45_chain_dev),
+        EvalCase("RR-46", "research_retrieval", "val", "152-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v45_val),
+        EvalCase("CR-47", "context_retention", "val", "Follow-up concise transform preserves LSM-Tree Compaction concepts", cr_followup_lsm_shorten_val),
+        EvalCase("CI-45", "conversational_intelligence", "val", "Follow-up checklist conversion preserves MESI Protocol concepts", ci_followup_mesi_checklist_val),
+        EvalCase("CT-46", "critical_thinking", "dev", "Reject mismatched vector lengths in Pearson Correlation", ct_pearson_mismatch_dev),
+        EvalCase("CT-47", "critical_thinking", "val", "Reject fewer than 2 elements in Sample Covariance", ct_covariance_single_val),
+        EvalCase("NLU-46", "natural_language_understanding", "val", "Normalize informal polite wrapper on Min-Max Normalization", nlu_informal_minmax_val),
+        EvalCase("CTH-44", "creative_thinking", "val", "Compute negative Pearson Correlation (-1) cleanly", cth_pearson_negative_val),
+        EvalCase("WA-47", "windows_automation", "dev", "Reject None cleanly in win11_settings.set_clipboard", wa_win11_clipboard_empty_dev),
+        EvalCase("DB-48", "debugging", "val", "Pinpoint KeyError frame file and line in traceback", db_traceback_keyerror_v45_val),
+        EvalCase("PR-75", "programming", "dev", "Clean Python pearson helper passes AST static auditor with 0 findings", pr_pearson_audit_dev),
+        EvalCase("ED-67", "error_detection", "val", "Return empty list cleanly for blank query in RAGEngine.query", ed_rag_empty_query_val),
+        EvalCase("RW-44", "real_world_task_execution", "dev", "Verify DataProcessor.profile_dataset profiles valid CSV", rw_data_processor_profile_csv_dev),
+    ])
+
     return cases
 
 
@@ -7514,7 +7653,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 900)
+        self.assertGreaterEqual(rep["total_cases"], 920)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

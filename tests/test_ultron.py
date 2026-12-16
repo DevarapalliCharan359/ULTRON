@@ -2757,6 +2757,35 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_801_to_820_dp_none_lsm_mesi_tarjan_pearson_cov_minmax_v45(self) -> None:
+        from ultron.skills.data_processor import profile_dataset, convert_dataset
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            self.assertFalse(profile_dataset(None, str(tp)).get("ok"))  # type: ignore[arg-type]
+            self.assertFalse(convert_dataset(None, "json", str(tp)).get("ok"))  # type: ignore[arg-type]
+
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                lsm = brain.process("Explain LSM-Tree Compaction (Size-Tiered vs Leveled) and Write Amplification").reply.lower()
+                self.assertIn("write amplification", lsm)
+                mesi = brain.process("Explain Cache Coherence (MESI Protocol) and False Sharing").reply.lower()
+                self.assertIn("mesi", mesi)
+                tarjan = brain.process("Explain Topological Sort and Strongly Connected Components (Tarjan and Kosaraju)").reply.lower()
+                self.assertIn("tarjan", tarjan)
+
+                self.assertIn("1", brain.process("pearson correlation of [1, 2, 3] and [2, 4, 6]").reply)
+                self.assertIn("2", brain.process("sample covariance of [1, 2, 3] and [2, 4, 6]").reply)
+                mm = brain.process("min-max normalize [10, 20, 30]").reply
+                self.assertIn("0.5", mm)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

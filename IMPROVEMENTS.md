@@ -119,5 +119,16 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 ### Iterations 761–780 (V43 — 880 Cases)
 - Guarded empty command lists in `system_updater._run_cmd()` (`system_updater.py`); added Gossip Protocol & Anti-Entropy Merkle Trees, `mmap` vs Explicit Buffer Pools, and Skip Lists vs Balanced BSTs guides (`universal_assistant.py`) plus Cosine Distance, Sample Variance `s²`, and Arithmetic Series Sum calculators (`brain.py`); expanded `eval_datasets.py` (`144 / 144`) and verified **880 / 880 V43 Pass** (`484,030.1 ms`) + **69 / 69 OK (`61.465s`)**.
 
-### Iterations 781–800 (**800 / 1,000 Milestone** — V44, 900 Cases)
+### Iterations 781–800 (**820 / 1,000 Milestone** — V44, 900 Cases)
 - Guarded `None`/non-`str` inputs in `win11_architect._slugify()` (`win11_architect.py`); added Vector Clocks & CRDTs, Graceful Degradation & Load Shedding, and Radix Sort & Counting Sort guides (`universal_assistant.py`) plus Sample Standard Deviation `s`, Geometric Series Sum, and Z-Score Normalizer calculators (`brain.py`); expanded `eval_datasets.py` (`148 / 148`) and reached **900 / 900 V44 Pass** (`507,394.1 ms`) + **70 / 70 OK (`89.953s`)**.
+
+### V45 (Iterations 801–820) — DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm
+- **Status**: COMPLETE (920 / 920 = 100.0%, Dev 447/447, Val 473/473, 152/152 datasets, 71/71 OK in 74.458s, 491,910.1 ms, RSS 620.1 MB).
+- **Fixes & Improvements**:
+  - ultron/skills/data_processor.py: Added None/blank-string guards to profile_dataset and convert_dataset (BUG-116).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **LSM-Tree Compaction (Size-Tiered vs Leveled) & Write Amplification**, **Cache Coherence (MESI Protocol) & False Sharing**, and **Topological Sort & Strongly Connected Components (Tarjan/Kosaraju)**.
+  - ultron/core/brain.py: Added deterministic **Pearson Correlation (
+)**, **Sample Covariance (cov)**, and **Min-Max Normalization** ([0, 1]) with input validation.
+  - 	ests/eval_datasets.py: Expanded to 152 / 152 (78 GSM8K, 74 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 920 / 920 (	ask-4201).
+  - 	ests/test_ultron.py: Expanded to 71 / 71 OK (74.458s).

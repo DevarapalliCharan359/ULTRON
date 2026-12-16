@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # LSM-Tree Compaction (Size-Tiered vs Leveled) & Write Amplification
+    if any(k in low for k in ("lsm-tree compaction", "size-tiered", "leveled compaction", "write amplification")):
+        return (
+            "**LSM-Tree Compaction & Write Amplification:**\n"
+            "- **Size-Tiered Compaction (STCS)**: Merges SSTables of similar size into a larger tier. Low **write amplification**, higher **space amplification** (up to ~50% temporary overhead), and slower point reads.\n"
+            "- **Leveled Compaction (LCS)**: Organizes SSTables into exponentially growing levels (`L0`, `L1`, ...) with non-overlapping key ranges per level. Low **space amplification** (~10%) and fast reads, at the cost of higher **write amplification**.\n"
+            "- **Tuning**: Use STCS for write-heavy time-series workloads and LCS for read-heavy point-lookup workloads."
+        )
+
+    # Cache Coherence (MESI Protocol) & False Sharing
+    if any(k in low for k in ("mesi", "cache coherence", "false sharing")):
+        return (
+            "**Cache Coherence (MESI Protocol) & False Sharing:**\n"
+            "- **MESI States**: Each CPU cache line is in one of four states: **Modified** (dirty, exclusive), **Exclusive** (clean, only copy), **Shared** (clean, multiple cores), or **Invalid** (stale).\n"
+            "- **False Sharing**: Occurs when two threads on different cores modify independent variables that happen to reside on the same 64-byte cache line, causing repeated invalidations and coherence traffic.\n"
+            "- **Mitigation**: Pad or align hot per-thread variables (`alignas(64)`) so each resides on its own cache line."
+        )
+
+    # Topological Sort & Strongly Connected Components (Tarjan / Kosaraju)
+    if any(k in low for k in ("tarjan", "kosaraju", "strongly connected components", "topological sort")):
+        return (
+            "**Topological Sort & Strongly Connected Components (SCC):**\n"
+            "- **Topological Sort**: Orders vertices of a **DAG** (`O(V + E)`) via Kahn's BFS (in-degree queue) or DFS post-order.\n"
+            "- **Tarjan's Algorithm**: Finds all **SCCs** in a single DFS pass (`O(V + E)`) using discovery times (`disc`), low-link values (`low`), and an active stack.\n"
+            "- **Kosaraju's Algorithm**: Runs two DFS passes (`O(V + E)`): one on `G` to compute finish-time order, and one on the transposed graph `G^T`."
+        )
+
     # Vector Clocks & CRDTs (Conflict-Free Replicated Data Types)
     if re.search(r"\bvector\s+clocks?\b", low) or re.search(r"\bcrdts?\b", low):
         return (

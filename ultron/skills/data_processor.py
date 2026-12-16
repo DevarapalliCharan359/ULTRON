@@ -44,6 +44,8 @@ def _load_dataframe(path: Path) -> pd.DataFrame:
 
 def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
     """Analyze a dataset (CSV/TSV/JSON/Excel) or text file and optionally generate a summary chart."""
+    if not file_path or not isinstance(file_path, str) or not file_path.strip():
+        return {"ok": False, "message": "File path is required."}
     p = Path(file_path.strip().strip('"').strip("'")).expanduser()
     if not p.is_file():
         return {"ok": False, "message": f"File not found: {p}"}
@@ -148,6 +150,8 @@ def profile_dataset(file_path: str, output_dir: str) -> dict[str, Any]:
 
 def convert_dataset(source_path: str, target_format: str, output_dir: str) -> dict[str, Any]:
     """Convert a dataset between CSV, JSON, and Excel formats."""
+    if not source_path or not isinstance(source_path, str) or not source_path.strip():
+        return {"ok": False, "message": "Source file path is required."}
     src = Path(source_path.strip().strip('"').strip("'")).expanduser()
     if not src.is_file():
         return {"ok": False, "message": f"Source file not found: {src}"}

@@ -1,6 +1,6 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **800 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
+**Mission Progress:** **820 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
 
 This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–800**.
 
@@ -224,3 +224,14 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 .\.venv\Scripts\python.exe -m compileall -q ultron tests
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "*.py" -v
 ```
+
+### V45 (Iterations 801–820) — DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm
+- **Status**: COMPLETE (920 / 920 = 100.0%, Dev 447/447, Val 473/473, 152/152 datasets, 71/71 OK in 74.458s, 491,910.1 ms, RSS 620.1 MB).
+- **Fixes & Improvements**:
+  - ultron/skills/data_processor.py: Added None/blank-string guards to profile_dataset and convert_dataset (BUG-116).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **LSM-Tree Compaction (Size-Tiered vs Leveled) & Write Amplification**, **Cache Coherence (MESI Protocol) & False Sharing**, and **Topological Sort & Strongly Connected Components (Tarjan/Kosaraju)**.
+  - ultron/core/brain.py: Added deterministic **Pearson Correlation (
+)**, **Sample Covariance (cov)**, and **Min-Max Normalization** ([0, 1]) with input validation.
+  - 	ests/eval_datasets.py: Expanded to 152 / 152 (78 GSM8K, 74 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 920 / 920 (	ask-4201).
+  - 	ests/test_ultron.py: Expanded to 71 / 71 OK (74.458s).

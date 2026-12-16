@@ -89,6 +89,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-74", "question": "arithmetic sum start 1 step 2 count 5", "answer": "#### 25"},
     {"id": "GSM-75", "question": "geometric sum start 2 ratio 3 count 4", "answer": "#### 80"},
     {"id": "GSM-76", "question": "z-score value 85 mean 70 std 10", "answer": "#### 1.5"},
+    {"id": "GSM-77", "question": "pearson correlation of [1, 2, 3] and [2, 4, 6]", "answer": "#### 1"},
+    {"id": "GSM-78", "question": "sample covariance of [1, 2, 3] and [2, 4, 6]", "answer": "#### 2"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -517,6 +519,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def z_score(x: float, mean: float, std: float) -> float:\n    return (x - mean) / std\n",
         "expect_clean": True,
         "tests": ["assert z_score(85.0, 70.0, 10.0) == 1.5", "assert z_score(70.0, 70.0, 5.0) == 0.0"],
+    },
+    {
+        "id": "HE-73",
+        "code": "def pearson_corr(x: list[float], y: list[float]) -> float:\n    mx = sum(x) / len(x)\n    my = sum(y) / len(y)\n    num = sum((a - mx) * (b - my) for a, b in zip(x, y))\n    den = (sum((a - mx) ** 2 for a in x) * sum((b - my) ** 2 for b in y)) ** 0.5\n    return num / den if den else 0.0\n",
+        "expect_clean": True,
+        "tests": ["assert abs(pearson_corr([1, 2, 3], [2, 4, 6]) - 1.0) < 1e-9"],
+    },
+    {
+        "id": "HE-74",
+        "code": "def min_max_norm(xs: list[float]) -> list[float]:\n    lo, hi = min(xs), max(xs)\n    span = hi - lo\n    return [0.0 if span == 0 else (x - lo) / span for x in xs]\n",
+        "expect_clean": True,
+        "tests": ["assert min_max_norm([10.0, 20.0, 30.0]) == [0.0, 0.5, 1.0]"],
     },
 ]
 

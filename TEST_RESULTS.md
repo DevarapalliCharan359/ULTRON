@@ -91,3 +91,14 @@
 | 2026-12-15 | Iterations 763–780 | **69 / 69 OK** (`tests/*.py`, `61.465s`) | **880 / 880 (`100.0%`: Dev 428/428, Val 452/452)** | **484.0s** | **880/880 V43 Verified** (+144/144 Datasets) |
 | 2026-12-15 | Iteration 782 (V44 Baseline) | — | 853 / 900 (`94.8%`: Dev 431/438, Val 422/462) | 488.7s | Iter 782 Baseline (+146/148 Datasets) |
 | 2026-12-16 | Iterations 783–800 (**800 Milestone**) | **70 / 70 OK** (`tests/*.py`, `89.953s`) | **900 / 900 (`100.0%`: Dev 438/438, Val 462/462)** | **507.4s** | **900/900 V44 800-Milestone** (+148/148 Datasets) |
+
+### V45 (Iterations 801–820) — DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm
+- **Status**: COMPLETE (920 / 920 = 100.0%, Dev 447/447, Val 473/473, 152/152 datasets, 71/71 OK in 74.458s, 491,910.1 ms, RSS 620.1 MB).
+- **Fixes & Improvements**:
+  - ultron/skills/data_processor.py: Added None/blank-string guards to profile_dataset and convert_dataset (BUG-116).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **LSM-Tree Compaction (Size-Tiered vs Leveled) & Write Amplification**, **Cache Coherence (MESI Protocol) & False Sharing**, and **Topological Sort & Strongly Connected Components (Tarjan/Kosaraju)**.
+  - ultron/core/brain.py: Added deterministic **Pearson Correlation (
+)**, **Sample Covariance (cov)**, and **Min-Max Normalization** ([0, 1]) with input validation.
+  - 	ests/eval_datasets.py: Expanded to 152 / 152 (78 GSM8K, 74 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 920 / 920 (	ask-4201).
+  - 	ests/test_ultron.py: Expanded to 71 / 71 OK (74.458s).
