@@ -7591,6 +7591,139 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-44", "real_world_task_execution", "dev", "Verify DataProcessor.profile_dataset profiles valid CSV", rw_data_processor_profile_csv_dev),
     ])
 
+    # --- V46 (Iterations 821-840): TaskRunner None Guard, TLS 1.3/Consistent Hash/A*, LinearReg/IQR/MAD ---
+    def ed_taskrunner_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.butler.task_runner.run_goal(None)  # type: ignore[arg-type]
+        r2 = b.butler.task_runner.run_goal("   ")
+        ok = (not r1.get("ok")) and (not r2.get("ok"))
+        return ok, f"tr_none_ok={ok}"
+
+    def gk_tls13_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain TLS 1.3 Handshake and 0-RTT Resumption").reply.lower()
+        ok = "tls 1.3" in r and ("1-rtt" in r or "0-rtt" in r)
+        return ok, r[:120]
+
+    def gk_consistent_hash_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Consistent Hashing with Bounded Loads and Virtual Nodes").reply.lower()
+        ok = "virtual nodes" in r and "bounded loads" in r
+        return ok, r[:120]
+
+    def pr_astar_bfs_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain A* Search and Bidirectional BFS Pathfinding").reply.lower()
+        ok = "a*" in r and "bidirectional bfs" in r
+        return ok, r[:120]
+
+    def mr_linreg_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("linear regression of [1, 2, 3] and [3, 5, 7]").reply.lower()
+        ok = "2" in r and "1" in r
+        return ok, r[:100]
+
+    def mr_iqr_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("interquartile range of [1, 2, 3, 4, 5, 6, 7, 8]").reply
+        ok = "4" in r
+        return ok, r[:100]
+
+    def mr_mad_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("median absolute deviation of [1, 1, 2, 2, 4, 6, 9]").reply
+        ok = "1" in r
+        return ok, r[:100]
+
+    def ms_three_v46_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("linear regression of [1, 2, 3] and [3, 5, 7] and then interquartile range of [1, 2, 3, 4, 5, 6, 7, 8] and then median absolute deviation of [1, 1, 2, 2, 4, 6, 9]").reply
+        ok = "2" in r and "4" in r and "1" in r
+        return ok, r[:120]
+
+    def rr_ds_v46_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 80 and rep["humaneval_total"] >= 76
+        return ok, str(rep)
+
+    def cr_followup_tls_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain TLS 1.3 Handshake and 0-RTT Resumption")
+        r = b.process("make that shorter").reply.lower()
+        ok = "tls 1.3" in r or "handshake" in r
+        return ok, r[:120]
+
+    def ci_followup_chash_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Consistent Hashing with Bounded Loads and Virtual Nodes")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "virtual nodes" in r
+        return ok, r[:120]
+
+    def ct_linreg_zero_var_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("linear regression of [2, 2, 2] and [1, 2, 3]").reply.lower()
+        ok = "zero variance" in r or "error" in r
+        return ok, r[:100]
+
+    def ct_iqr_small_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("interquartile range of [5]").reply.lower()
+        ok = "at least 2" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_mad_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron can you compute median absolute deviation of [1, 1, 2, 2, 4, 6, 9] please").reply
+        ok = "1" in r
+        return ok, r[:100]
+
+    def cth_linreg_negative_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("linear regression of [1, 2, 3] and [7, 5, 3]").reply
+        ok = "-2" in r and "9" in r
+        return ok, r[:100]
+
+    def wa_win11_find_files_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.win11_settings import find_local_files
+        r = find_local_files(None)  # type: ignore[arg-type]
+        ok = not r.get("ok")
+        return ok, str(r)
+
+    def db_traceback_indexerror_v46_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "worker.py", line 88, in step\n    return arr[9]\nIndexError: list index out of range'
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "worker.py" in r and "88" in r and "indexerror" in r
+        return ok, r[:120]
+
+    def pr_linreg_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def slope(x: list[float], y: list[float]) -> float:\n    return 2.0 if x and y else 0.0\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_memory_add_task_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.memory.add_task(None)  # type: ignore[arg-type]
+        ok = not res.get("ok")
+        return ok, str(res)
+
+    def rw_data_processor_convert_json_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.data_processor import convert_dataset
+        p = tp / "conv_v46.csv"
+        p.write_text("k,v\nx,1\ny,2\n", encoding="utf-8")
+        res = convert_dataset(str(p), "json", str(tp))
+        ok = bool(res.get("ok")) and res.get("rows") == 2
+        return ok, str(res.get("rows"))
+
+    cases.extend([
+        EvalCase("ED-68", "error_detection", "val", "Handle None and blank goal cleanly in AutonomousTaskRunner.run_goal", ed_taskrunner_none_val),
+        EvalCase("GK-49", "general_knowledge", "dev", "Explain TLS 1.3 Handshake and 0-RTT Resumption", gk_tls13_dev),
+        EvalCase("GK-50", "general_knowledge", "val", "Explain Consistent Hashing with Bounded Loads and Virtual Nodes", gk_consistent_hash_val),
+        EvalCase("PR-76", "programming", "dev", "Explain A* Search and Bidirectional BFS Pathfinding", pr_astar_bfs_dev),
+        EvalCase("MR-54", "mathematical_reasoning", "dev", "Compute Simple Linear Regression slope and intercept", mr_linreg_dev),
+        EvalCase("MR-55", "mathematical_reasoning", "val", "Compute Interquartile Range (IQR)", mr_iqr_val),
+        EvalCase("MR-56", "mathematical_reasoning", "dev", "Compute Median Absolute Deviation (MAD)", mr_mad_dev),
+        EvalCase("MS-41", "multi_step_instruction", "dev", "Chain Linear Regression, IQR, and MAD steps", ms_three_v46_chain_dev),
+        EvalCase("RR-47", "research_retrieval", "val", "156-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v46_val),
+        EvalCase("CR-48", "context_retention", "val", "Follow-up concise transform preserves TLS 1.3 Handshake concepts", cr_followup_tls_shorten_val),
+        EvalCase("CI-46", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Consistent Hashing concepts", ci_followup_chash_checklist_val),
+        EvalCase("CT-48", "critical_thinking", "dev", "Reject zero variance X in Linear Regression", ct_linreg_zero_var_dev),
+        EvalCase("CT-49", "critical_thinking", "val", "Reject fewer than 2 elements in IQR", ct_iqr_small_val),
+        EvalCase("NLU-47", "natural_language_understanding", "val", "Normalize informal polite wrapper on MAD", nlu_informal_mad_val),
+        EvalCase("CTH-45", "creative_thinking", "val", "Compute negative-slope Linear Regression cleanly", cth_linreg_negative_val),
+        EvalCase("WA-48", "windows_automation", "dev", "Reject None cleanly in win11_settings.find_local_files", wa_win11_find_files_none_dev),
+        EvalCase("DB-49", "debugging", "val", "Pinpoint IndexError frame file and line in traceback", db_traceback_indexerror_v46_val),
+        EvalCase("PR-77", "programming", "dev", "Clean Python slope helper passes AST static auditor with 0 findings", pr_linreg_audit_dev),
+        EvalCase("ED-69", "error_detection", "val", "Reject None cleanly in ButlerMemory.add_task", ed_memory_add_task_none_val),
+        EvalCase("RW-45", "real_world_task_execution", "dev", "Verify DataProcessor.convert_dataset converts CSV to JSON", rw_data_processor_convert_json_dev),
+    ])
+
     return cases
 
 
@@ -7653,7 +7786,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 920)
+        self.assertGreaterEqual(rep["total_cases"], 940)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

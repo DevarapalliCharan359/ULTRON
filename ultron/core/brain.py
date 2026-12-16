@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        lr_m = re.search(r"\blinear\s+regression\s+of\s+\[([^\]]*)\]\s+and\s+\[([^\]]*)\]", cmd_low)
+        if lr_m and "predict" not in cmd_low:
+            return {"action": "linear_regression_vec", "x": lr_m.group(1), "y": lr_m.group(2)}
+
+        iqr_m = re.search(r"\binterquartile\s+range\b.*?\[([^\]]*)\]", cmd_low)
+        if iqr_m:
+            return {"action": "iqr", "values": iqr_m.group(1)}
+
+        mad_m = re.search(r"\bmedian\s+absolute\s+deviation\b.*?\[([^\]]*)\]", cmd_low)
+        if mad_m:
+            return {"action": "mad", "values": mad_m.group(1)}
+
         pr_m = re.search(r"\bpearson\s+correlation\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if pr_m:
             return {"action": "pearson_corr", "x": pr_m.group(1), "y": pr_m.group(2)}
@@ -1909,6 +1921,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        lr_m = re.search(r"\blinear\s+regression\s+of\s+\[([^\]]*)\]\s+and\s+\[([^\]]*)\]", cmd_low)
+        if lr_m and "predict" not in cmd_low:
+            return {"action": "linear_regression_vec", "x": lr_m.group(1), "y": lr_m.group(2)}
+
+        iqr_m = re.search(r"\binterquartile\s+range\b.*?\[([^\]]*)\]", cmd_low)
+        if iqr_m:
+            return {"action": "iqr", "values": iqr_m.group(1)}
+
+        mad_m = re.search(r"\bmedian\s+absolute\s+deviation\b.*?\[([^\]]*)\]", cmd_low)
+        if mad_m:
+            return {"action": "mad", "values": mad_m.group(1)}
+
         pr_m = re.search(r"\bpearson\s+correlation\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if pr_m:
             return {"action": "pearson_corr", "x": pr_m.group(1), "y": pr_m.group(2)}
@@ -3679,6 +3703,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "linear_regression_vec":
+            return BrainResponse(reply=self._compute_linear_regression(intent.get("x", ""), intent.get("y", "")))
+        if action == "iqr":
+            return BrainResponse(reply=self._compute_iqr(intent.get("values", "")))
+        if action == "mad":
+            return BrainResponse(reply=self._compute_mad(intent.get("values", "")))
         if action == "pearson_corr":
             return BrainResponse(reply=self._compute_pearson_corr(intent.get("x", ""), intent.get("y", "")))
         if action == "sample_covariance":
@@ -3828,6 +3858,12 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "linear_regression_vec":
+            return BrainResponse(reply=self._compute_linear_regression(intent.get("x", ""), intent.get("y", "")))
+        if action == "iqr":
+            return BrainResponse(reply=self._compute_iqr(intent.get("values", "")))
+        if action == "mad":
+            return BrainResponse(reply=self._compute_mad(intent.get("values", "")))
         if action == "pearson_corr":
             return BrainResponse(reply=self._eval_pearson_corr(list(intent.get("x") or []), list(intent.get("y") or [])))
 
@@ -6464,6 +6500,63 @@ class UltronBrain:
         res = [0.0 if span == 0.0 else (x - lo) / span for x in xs]
         fmt_list = [str(int(round(v))) if abs(v - round(v)) < 1e-9 else f"{v:.6f}".rstrip("0").rstrip(".") for v in res]
         return f"**Min-Max Normalized:** **`[{', '.join(fmt_list)}]`**"
+
+    @staticmethod
+    def _compute_linear_regression(x_str: str, y_str: str) -> str:
+        try:
+            xs = [float(v.strip()) for v in x_str.split(",") if v.strip()]
+            ys = [float(v.strip()) for v in y_str.split(",") if v.strip()]
+        except ValueError:
+            return "Linear regression error: vectors must contain numeric values."
+        if len(xs) != len(ys) or len(xs) < 2:
+            return "Linear regression error: vectors must have the same length and at least 2 elements."
+        mx = sum(xs) / len(xs)
+        my = sum(ys) / len(ys)
+        den = sum((a - mx) ** 2 for a in xs)
+        if den == 0.0:
+            return "Linear regression error: zero variance in X."
+        m = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / den
+        b = my - m * mx
+        fmt_m = str(int(round(m))) if abs(m - round(m)) < 1e-9 else f"{m:.6f}".rstrip("0").rstrip(".")
+        fmt_b = str(int(round(b))) if abs(b - round(b)) < 1e-9 else f"{b:.6f}".rstrip("0").rstrip(".")
+        return f"**Linear Regression (`y = mx + b`):** **`m = {fmt_m}, b = {fmt_b}`**"
+
+    @staticmethod
+    def _compute_iqr(val_str: str) -> str:
+        try:
+            xs = sorted(float(v.strip()) for v in val_str.split(",") if v.strip())
+        except ValueError:
+            return "IQR error: list must contain numeric values."
+        if len(xs) < 2:
+            return "IQR error: list must contain at least 2 elements."
+        def _median(arr: list[float]) -> float:
+            n = len(arr)
+            mid = n // 2
+            return arr[mid] if n % 2 == 1 else (arr[mid - 1] + arr[mid]) / 2.0
+        mid = len(xs) // 2
+        lower = xs[:mid]
+        upper = xs[mid:] if len(xs) % 2 == 0 else xs[mid + 1:]
+        val = _median(upper) - _median(lower)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Interquartile Range (IQR):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_mad(val_str: str) -> str:
+        try:
+            xs = sorted(float(v.strip()) for v in val_str.split(",") if v.strip())
+        except ValueError:
+            return "MAD error: list must contain numeric values."
+        if not xs:
+            return "MAD error: list must contain at least 1 element."
+        def _median(arr: list[float]) -> float:
+            n = len(arr)
+            mid = n // 2
+            return arr[mid] if n % 2 == 1 else (arr[mid - 1] + arr[mid]) / 2.0
+        med = _median(xs)
+        devs = sorted(abs(x - med) for x in xs)
+        val = _median(devs)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Median Absolute Deviation (MAD):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

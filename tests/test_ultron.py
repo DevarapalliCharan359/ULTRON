@@ -2786,6 +2786,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_821_to_840_taskrunner_none_tls13_chash_astar_linreg_iqr_mad_v46(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertFalse(brain.butler.task_runner.run_goal(None).get("ok"))  # type: ignore[arg-type]
+                self.assertFalse(brain.butler.task_runner.run_goal("  ").get("ok"))
+
+                tls = brain.process("Explain TLS 1.3 Handshake and 0-RTT Resumption").reply.lower()
+                self.assertIn("tls 1.3", tls)
+                chash = brain.process("Explain Consistent Hashing with Bounded Loads and Virtual Nodes").reply.lower()
+                self.assertIn("bounded loads", chash)
+                astar = brain.process("Explain A* Search and Bidirectional BFS Pathfinding").reply.lower()
+                self.assertIn("bidirectional bfs", astar)
+
+                lr = brain.process("linear regression of [1, 2, 3] and [3, 5, 7]").reply
+                self.assertIn("2", lr)
+                self.assertIn("1", lr)
+                self.assertIn("4", brain.process("interquartile range of [1, 2, 3, 4, 5, 6, 7, 8]").reply)
+                self.assertIn("1", brain.process("median absolute deviation of [1, 1, 2, 2, 4, 6, 9]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

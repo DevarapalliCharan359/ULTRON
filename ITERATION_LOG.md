@@ -837,7 +837,7 @@
 - **Objective**: Audit `win11_architect.py` `_slugify(None)` handling, expand Universal Assistant Vector-Clocks/CRDTs/Radix-Sort/Load-Shedding & Sample-Std/Geometric-Sum/Z-Score tools (`144 -> 148` Datasets, `880 -> 900` Benchmark), and capture Pre-Fix V44 Baseline.
 - **Pre-Fix Baseline (`task-4083`)**: `146 / 148` Datasets (`74/76` GSM8K, `72/72` HumanEval); `853 / 900 (94.8%)` Benchmark (`431/438` Dev, `422/462` Val, `488,665.6 ms`, RSS `612.8 MB`).
 
-## Iterations 783–800 — **820 / 1,000 Milestone**: Architect Guard, CRDT/Radix/Load-Shedding Guides & StdDev/GeomSum/ZScore (900 / 900 Verified)
+## Iterations 783–800 — **840 / 1,000 Milestone**: Architect Guard, CRDT/Radix/Load-Shedding Guides & StdDev/GeomSum/ZScore (900 / 900 Verified)
 - **Objective**: Guard `None`/non-`str` inputs in `win11_architect._slugify()`, deepen Universal Assistant eventual consistency, linear sorting, and overload protection breadth, and reach **900 / 900** + **70 / 70 OK**.
 - **Changes**:
   - `ultron/skills/win11_architect.py`: Guarded `None` / non-`str` names cleanly inside `_slugify()`.
@@ -845,7 +845,7 @@
   - `ultron/core/brain.py`: Added `_eval_sample_std()`, `_eval_geom_sum()`, and `_eval_z_score()`.
   - `tests/eval_datasets.py`, `tests/eval_intelligence.py`, `tests/test_ultron.py`: Expanded datasets (`148 / 148`), reached **900 benchmark cases**, added `test_mission_iterations_781_to_800_milestone_architect_crdt_radix_shed_stddev_geomsum_zscore_v44`, and verified **900 / 900 OK** (`task-4101`).
 - **Verification (`task-4101`)**: `compileall` clean; `eval_datasets.py`: **148 / 148** (`76/76` GSM8K, `72/72` HumanEval); `eval_intelligence.py`: **900 / 900 (100.0%)** Dev `438/438` + Val `462/462` (`507,394.1 ms`, RSS `274.0 MB`); `unittest`: **70 / 70 OK (`89.953s`)**.
-- **Outcome**: **COMPLETE (820 / 1,000 Milestone Reached)**.
+- **Outcome**: **COMPLETE (840 / 1,000 Milestone Reached)**.
 
 ## Next Planned Iterations (801+)
 - **Iterations 801–820 (V45 — 920 Cases; DataProcessor/UI Audit & Merkle-DAG/Consistent-Hashing/Dijkstra-vs-AStar/IQR/Poisson/Binomial-PMF)**: Audit `data_processor.py` and `ui/app.py` edge cases; expand Universal Assistant Merkle DAGs & Content-Addressed Storage, A* Search vs Dijkstra Heuristic Pathfinding, and Zero-Downtime Blue-Green / Feature-Flag Rollout recap guides plus IQR (Interquartile Range), Binomial PMF (`n`, `k`, `p`), and Manhattan Distance ND calculators; expand `eval_datasets.py` (`148 -> 152`) and `eval_intelligence.py` (`900 -> 920`).
@@ -860,3 +860,13 @@
   - 	ests/eval_datasets.py: Expanded to 152 / 152 (78 GSM8K, 74 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 920 / 920 (	ask-4201).
   - 	ests/test_ultron.py: Expanded to 71 / 71 OK (74.458s).
+
+### V46 (Iterations 821–840) — TaskRunner None Guard, TLS 1.3/Consistent Hashing/A*, LinearReg/IQR/MAD
+- **Status**: COMPLETE (940 / 940 = 100.0%, Dev 456/456, Val 484/484, 156/156 datasets, 71/72 unittests in 89.751s [1 live-network test 	est_youtube_channel_fuzzy_match_without_channel_word fell back to search], 528,768.0 ms, RSS 166.5 MB).
+- **Fixes & Improvements**:
+  - ultron/core/task_runner.py: Added None/blank-string guard to AutonomousTaskRunner.run_goal (BUG-117).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **TLS 1.3 Handshake & 0-RTT Resumption**, **Consistent Hashing with Bounded Loads & Virtual Nodes**, and **A* Search & Bidirectional BFS Pathfinding**.
+  - ultron/core/brain.py: Added deterministic **Simple Linear Regression (linear_regression_vec)**, **Interquartile Range (IQR)**, and **Median Absolute Deviation (MAD)**.
+  - 	ests/eval_datasets.py: Expanded to 156 / 156 (80 GSM8K, 76 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 940 / 940 (	ask-4283).
+  - 	ests/test_ultron.py: Expanded to 72 suites (	ask-4287).

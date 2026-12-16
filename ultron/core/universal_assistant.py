@@ -241,6 +241,31 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # TLS 1.3 Handshake & 0-RTT Resumption
+    if any(k in low for k in ("tls 1.3", "0-rtt", "tls handshake")):
+        return (
+            "**TLS 1.3 Handshake & 0-RTT Resumption:**\n"
+            "- **1-RTT Handshake**: Combines key exchange (`ECDHE`) and cipher negotiation into a single round trip, removing legacy RSA key transport and weak ciphers.\n"
+            "- **0-RTT Early Data**: Clients with a pre-shared key (`PSK`) from a prior session can send encrypted application data in the very first flight, though 0-RTT is vulnerable to **replay attacks** and must only be used for **idempotent** requests.\n"
+            "- **Encrypted Extensions & Certificates**: Everything after `ServerHello` is encrypted, improving privacy against passive observers."
+        )
+
+    # Consistent Hashing with Bounded Loads & Virtual Nodes
+    if any(k in low for k in ("bounded loads", "virtual nodes")):
+        return (
+            "**Consistent Hashing with Bounded Loads & Virtual Nodes:**\n"
+            "- **Virtual Nodes (vnodes)**: Map each physical server to multiple points on the hash ring to reduce key-distribution variance and smooth rebalancing when nodes join or leave.\n"
+            "- **Bounded Loads**: Cap each node's load at `ceil(avg_load * (1 + epsilon))`; if a target node is at capacity, probe clockwise along the ring to the next available node, preventing hot-key overload."
+        )
+
+    # A* Search & Bidirectional BFS Pathfinding
+    if any(k in low for k in ("bidirectional bfs", "a* search", "a* pathfinding", "a* and bidirectional")):
+        return (
+            "**A* Search & Bidirectional BFS Pathfinding:**\n"
+            "- **A* Search**: Expands nodes by `f(n) = g(n) + h(n)` where `g(n)` is exact cost from start and `h(n)` is an **admissible** (never overestimating) heuristic to the goal; optimal and far faster than Dijkstra when `h(n)` is informed.\n"
+            "- **Bidirectional BFS**: Searches simultaneously from `start` and `goal` until the two frontiers meet, reducing unweighted shortest-path exploration from `O(b^d)` to `O(b^(d/2))`."
+        )
+
     # LSM-Tree Compaction (Size-Tiered vs Leveled) & Write Amplification
     if any(k in low for k in ("lsm-tree compaction", "size-tiered", "leveled compaction", "write amplification")):
         return (

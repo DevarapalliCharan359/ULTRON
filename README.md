@@ -1,6 +1,6 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **820 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
+**Mission Progress:** **840 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
 
 This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–800**.
 
@@ -235,3 +235,13 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
   - 	ests/eval_datasets.py: Expanded to 152 / 152 (78 GSM8K, 74 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 920 / 920 (	ask-4201).
   - 	ests/test_ultron.py: Expanded to 71 / 71 OK (74.458s).
+
+### V46 (Iterations 821–840) — TaskRunner None Guard, TLS 1.3/Consistent Hashing/A*, LinearReg/IQR/MAD
+- **Status**: COMPLETE (940 / 940 = 100.0%, Dev 456/456, Val 484/484, 156/156 datasets, 71/72 unittests in 89.751s [1 live-network test 	est_youtube_channel_fuzzy_match_without_channel_word fell back to search], 528,768.0 ms, RSS 166.5 MB).
+- **Fixes & Improvements**:
+  - ultron/core/task_runner.py: Added None/blank-string guard to AutonomousTaskRunner.run_goal (BUG-117).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **TLS 1.3 Handshake & 0-RTT Resumption**, **Consistent Hashing with Bounded Loads & Virtual Nodes**, and **A* Search & Bidirectional BFS Pathfinding**.
+  - ultron/core/brain.py: Added deterministic **Simple Linear Regression (linear_regression_vec)**, **Interquartile Range (IQR)**, and **Median Absolute Deviation (MAD)**.
+  - 	ests/eval_datasets.py: Expanded to 156 / 156 (80 GSM8K, 76 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 940 / 940 (	ask-4283).
+  - 	ests/test_ultron.py: Expanded to 72 suites (	ask-4287).

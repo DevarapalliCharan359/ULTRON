@@ -91,6 +91,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-76", "question": "z-score value 85 mean 70 std 10", "answer": "#### 1.5"},
     {"id": "GSM-77", "question": "pearson correlation of [1, 2, 3] and [2, 4, 6]", "answer": "#### 1"},
     {"id": "GSM-78", "question": "sample covariance of [1, 2, 3] and [2, 4, 6]", "answer": "#### 2"},
+    {"id": "GSM-79", "question": "interquartile range of [1, 2, 3, 4, 5, 6, 7, 8]", "answer": "#### 4"},
+    {"id": "GSM-80", "question": "median absolute deviation of [1, 1, 2, 2, 4, 6, 9]", "answer": "#### 1"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -531,6 +533,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def min_max_norm(xs: list[float]) -> list[float]:\n    lo, hi = min(xs), max(xs)\n    span = hi - lo\n    return [0.0 if span == 0 else (x - lo) / span for x in xs]\n",
         "expect_clean": True,
         "tests": ["assert min_max_norm([10.0, 20.0, 30.0]) == [0.0, 0.5, 1.0]"],
+    },
+    {
+        "id": "HE-75",
+        "code": "def linear_regression(x: list[float], y: list[float]) -> tuple[float, float]:\n    mx, my = sum(x) / len(x), sum(y) / len(y)\n    den = sum((a - mx) ** 2 for a in x)\n    m = sum((a - mx) * (b - my) for a, b in zip(x, y)) / den\n    return m, my - m * mx\n",
+        "expect_clean": True,
+        "tests": ["assert linear_regression([1, 2, 3], [3, 5, 7]) == (2.0, 1.0)"],
+    },
+    {
+        "id": "HE-76",
+        "code": "def mad(xs: list[float]) -> float:\n    s = sorted(xs)\n    m = s[len(s) // 2]\n    d = sorted(abs(x - m) for x in s)\n    return float(d[len(d) // 2])\n",
+        "expect_clean": True,
+        "tests": ["assert mad([1, 1, 2, 2, 4, 6, 9]) == 1.0"],
     },
 ]
 
