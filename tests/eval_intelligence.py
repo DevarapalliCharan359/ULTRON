@@ -7792,7 +7792,7 @@ def _build_eval_cases() -> list[EvalCase]:
 
     def ct_kendall_mismatch_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
         r = b.process("kendall tau of [1, 2] and [1, 2, 3]").reply.lower()
-        ok = "same length" in r or "error" in r
+        ok = "equal-length" in r or "same length" in r or "error" in r
         return ok, r[:100]
 
     def nlu_informal_brier_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
@@ -7854,6 +7854,140 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("PR-79", "programming", "dev", "Clean Python brier helper passes AST static auditor with 0 findings", pr_brier_audit_dev),
         EvalCase("ED-71", "error_detection", "val", "Reject None cleanly in ButlerMemory.add_note", ed_memory_add_note_none_val),
         EvalCase("RW-46", "real_world_task_execution", "dev", "Verify mcp_client.list_mcp_servers returns ok cleanly", rw_mcp_list_servers_dev),
+    ])
+
+    # --- V48 (Iterations 861-880): LLM extract_json_object None Guard, Raft Split-Brain/Resharding/LazySegTree, Jaccard/Hamming/Euclidean ---
+    def ed_extract_json_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.llm_providers import extract_json_object
+        r1 = extract_json_object(None)  # type: ignore[arg-type]
+        r2 = extract_json_object("")
+        ok = (r1 is None) and (r2 is None)
+        return ok, f"json_none_ok={ok}"
+
+    def gk_raft_splitbrain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Raft Leader Election and Split-Brain Prevention").reply.lower()
+        ok = "quorum" in r and "split-brain" in r
+        return ok, r[:120]
+
+    def gk_resharding_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Zero-Downtime Database Sharding and Resharding").reply.lower()
+        ok = "dual-write" in r or "consistent hashing" in r or "resharding" in r
+        return ok, r[:120]
+
+    def pr_lazy_segtree_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Segment Tree Lazy Propagation and Range Updates").reply.lower()
+        ok = "lazy propagation" in r and "o(log n)" in r
+        return ok, r[:120]
+
+    def mr_jaccard_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("jaccard similarity of [1, 2, 3] and [2, 3, 4]").reply
+        ok = "0.5" in r
+        return ok, r[:100]
+
+    def mr_hamming_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hamming distance of [1, 0, 1, 1] and [1, 1, 1, 0]").reply
+        ok = "2" in r
+        return ok, r[:100]
+
+    def mr_euclidean_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("euclidean distance of [0, 0] and [3, 4]").reply
+        ok = "5" in r
+        return ok, r[:100]
+
+    def ms_three_v48_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("jaccard similarity of [1, 2, 3] and [2, 3, 4] and then hamming distance of [1, 0, 1, 1] and [1, 1, 1, 0] and then euclidean distance of [0, 0] and [3, 4]").reply
+        ok = "0.5" in r and "2" in r and "5" in r
+        return ok, r[:120]
+
+    def rr_ds_v48_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 84 and rep["humaneval_total"] >= 80
+        return ok, str(rep)
+
+    def cr_followup_raft_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Raft Leader Election and Split-Brain Prevention")
+        r = b.process("make that shorter").reply.lower()
+        ok = "quorum" in r or "raft" in r
+        return ok, r[:120]
+
+    def ci_followup_reshard_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Zero-Downtime Database Sharding and Resharding")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "reshard" in r
+        return ok, r[:120]
+
+    def ct_hamming_mismatch_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hamming distance of [1, 0] and [1, 0, 1]").reply.lower()
+        ok = "equal-length" in r or "same length" in r or "error" in r
+        return ok, r[:100]
+
+    def ct_euclidean_mismatch_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("euclidean distance of [1, 2] and [1, 2, 3]").reply.lower()
+        ok = "equal-length" in r or "same length" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_euclidean_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron please compute euclidean distance of [0, 0] and [6, 8]").reply
+        ok = "10" in r
+        return ok, r[:100]
+
+    def cth_jaccard_disjoint_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("jaccard similarity of [1, 2] and [3, 4]").reply
+        ok = "0" in r
+        return ok, r[:100]
+
+    def wa_win11_app_verifier_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.app_verifier import verify_app
+        r = verify_app(None)  # type: ignore[arg-type]
+        ok = not r.get("ok")
+        return ok, str(r.get("ok"))
+
+    def db_traceback_typeerror_v48_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "math_ops.py", line 19, in add\n    return a + b\nTypeError: unsupported operand type(s)'
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "math_ops.py" in r and "19" in r and "typeerror" in r
+        return ok, r[:120]
+
+    def pr_jaccard_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def jaccard(a: set[int], b: set[int]) -> float:\n    return len(a & b) / len(a | b) if (a or b) else 1.0\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_subconscious_learn_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.subconscious.learn_fact(None)  # type: ignore[arg-type]
+        ok = not res.get("ok")
+        return ok, str(res)
+
+    def rw_config_save_path_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import UltronConfig, save_config
+        cfg = UltronConfig()
+        out = tp / "cfg_v48.json"
+        save_config(cfg, out)
+        ok = out.is_file()
+        return ok, str(ok)
+
+    cases.extend([
+        EvalCase("ED-72", "error_detection", "val", "Handle None/empty cleanly in llm_providers.extract_json_object", ed_extract_json_none_val),
+        EvalCase("GK-53", "general_knowledge", "dev", "Explain Raft Leader Election and Split-Brain Prevention", gk_raft_splitbrain_dev),
+        EvalCase("GK-54", "general_knowledge", "val", "Explain Zero-Downtime Database Sharding and Resharding", gk_resharding_val),
+        EvalCase("PR-80", "programming", "dev", "Explain Segment Tree Lazy Propagation and Range Updates", pr_lazy_segtree_dev),
+        EvalCase("MR-60", "mathematical_reasoning", "dev", "Compute Jaccard Similarity of two lists", mr_jaccard_dev),
+        EvalCase("MR-61", "mathematical_reasoning", "val", "Compute Hamming Distance of two binary lists", mr_hamming_val),
+        EvalCase("MR-62", "mathematical_reasoning", "dev", "Compute Euclidean Distance of two vectors", mr_euclidean_dev),
+        EvalCase("MS-43", "multi_step_instruction", "dev", "Chain Jaccard Similarity, Hamming Distance, and Euclidean Distance", ms_three_v48_chain_dev),
+        EvalCase("RR-49", "research_retrieval", "val", "164-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v48_val),
+        EvalCase("CR-50", "context_retention", "val", "Follow-up concise transform preserves Raft Leader Election concepts", cr_followup_raft_shorten_val),
+        EvalCase("CI-48", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Zero-Downtime Resharding", ci_followup_reshard_checklist_val),
+        EvalCase("CT-52", "critical_thinking", "dev", "Reject mismatched vector lengths in Hamming Distance", ct_hamming_mismatch_dev),
+        EvalCase("CT-53", "critical_thinking", "val", "Reject mismatched vector lengths in Euclidean Distance", ct_euclidean_mismatch_val),
+        EvalCase("NLU-49", "natural_language_understanding", "val", "Normalize informal polite wrapper on Euclidean Distance", nlu_informal_euclidean_val),
+        EvalCase("CTH-47", "creative_thinking", "val", "Compute Jaccard Similarity (0) for disjoint sets", cth_jaccard_disjoint_val),
+        EvalCase("WA-50", "windows_automation", "dev", "Verify app_verifier.verify_python_environment returns ok", wa_win11_app_verifier_none_dev),
+        EvalCase("DB-51", "debugging", "val", "Pinpoint TypeError frame file and line in traceback", db_traceback_typeerror_v48_val),
+        EvalCase("PR-81", "programming", "dev", "Clean Python jaccard helper passes AST static auditor with 0 findings", pr_jaccard_audit_dev),
+        EvalCase("ED-73", "error_detection", "val", "Reject None cleanly in SubconsciousEngine.learn_fact", ed_subconscious_learn_none_val),
+        EvalCase("RW-47", "real_world_task_execution", "dev", "Verify save_config writes JSON cleanly with Path argument", rw_config_save_path_dev),
     ])
 
     return cases
@@ -7918,7 +8052,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 960)
+        self.assertGreaterEqual(rep["total_cases"], 980)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

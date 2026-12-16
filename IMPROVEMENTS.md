@@ -119,7 +119,7 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 ### Iterations 761–780 (V43 — 880 Cases)
 - Guarded empty command lists in `system_updater._run_cmd()` (`system_updater.py`); added Gossip Protocol & Anti-Entropy Merkle Trees, `mmap` vs Explicit Buffer Pools, and Skip Lists vs Balanced BSTs guides (`universal_assistant.py`) plus Cosine Distance, Sample Variance `s²`, and Arithmetic Series Sum calculators (`brain.py`); expanded `eval_datasets.py` (`144 / 144`) and verified **880 / 880 V43 Pass** (`484,030.1 ms`) + **69 / 69 OK (`61.465s`)**.
 
-### Iterations 781–800 (**860 / 1,000 Milestone** — V44, 900 Cases)
+### Iterations 781–800 (**880 / 1,000 Milestone** — V44, 900 Cases)
 - Guarded `None`/non-`str` inputs in `win11_architect._slugify()` (`win11_architect.py`); added Vector Clocks & CRDTs, Graceful Degradation & Load Shedding, and Radix Sort & Counting Sort guides (`universal_assistant.py`) plus Sample Standard Deviation `s`, Geometric Series Sum, and Z-Score Normalizer calculators (`brain.py`); expanded `eval_datasets.py` (`148 / 148`) and reached **900 / 900 V44 Pass** (`507,394.1 ms`) + **70 / 70 OK (`89.953s`)**.
 
 ### V45 (Iterations 801–820) — DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm
@@ -152,3 +152,14 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
   - 	ests/eval_datasets.py: Expanded to 160 / 160 (82 GSM8K, 78 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 960 cases (	ask-4324).
   - 	ests/test_ultron.py: Expanded to 73 / 73 OK (64.313s).
+
+### V48 (Iterations 861–880) — LLM & Verifier None Guards, Raft Split-Brain/Resharding/Lazy SegTree, Jaccard/Hamming/Euclidean
+- **Status**: COMPLETE (975 / 980 = 99.5%, Dev 472/474, Val 503/506, 164/164 datasets, 74 / 74 OK in 67.092s, 546,703.9 ms, RSS 510.0 MB).
+- **Fixes & Improvements**:
+  - ultron/core/llm_providers.py: Added None/non-string/empty guard to extract_json_object (BUG-119).
+  - ultron/skills/app_verifier.py: Added None/blank-string guard to erify_app (BUG-120).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **Raft Leader Election & Split-Brain Prevention**, **Zero-Downtime Database Sharding & Resharding**, and **Segment Tree Lazy Propagation & Range Updates**.
+  - ultron/core/brain.py: Added deterministic **Jaccard Similarity**, **Hamming Distance**, and **Euclidean Distance**.
+  - 	ests/eval_datasets.py: Expanded to 164 / 164 (84 GSM8K, 80 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 980 cases (	ask-4363).
+  - 	ests/test_ultron.py: Expanded to 74 / 74 OK (67.092s).

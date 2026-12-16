@@ -141,6 +141,8 @@ def find_running_processes(query: str) -> list[dict[str, Any]]:
 
 def verify_app(target: str) -> dict[str, Any]:
     """Verify an application: installation, running processes, SHA-256 hash, and Authenticode signature."""
+    if not target or not isinstance(target, str) or not target.strip():
+        return {"ok": False, "message": "Target application name or path is required."}
     cleaned = target.strip().strip('"').strip("'")
     if not cleaned:
         return {

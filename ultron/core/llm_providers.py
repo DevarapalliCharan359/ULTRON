@@ -806,6 +806,8 @@ class LLMRouter:
 
 def extract_json_object(raw: str) -> dict[str, Any] | None:
     """Extract the first valid JSON object from an LLM response string."""
+    if not raw or not isinstance(raw, str):
+        return None
     decoder = json.JSONDecoder()
     idx = 0
     while idx < len(raw):

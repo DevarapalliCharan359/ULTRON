@@ -2842,6 +2842,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_861_to_880_json_none_raft_reshard_lazyst_jaccard_hamming_euclid_v48(self) -> None:
+        from ultron.core.llm_providers import extract_json_object
+
+        self.assertIsNone(extract_json_object(None))  # type: ignore[arg-type]
+        self.assertIsNone(extract_json_object(""))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                rf = brain.process("Explain Raft Leader Election and Split-Brain Prevention").reply.lower()
+                self.assertIn("split-brain", rf)
+                rs = brain.process("Explain Zero-Downtime Database Sharding and Resharding").reply.lower()
+                self.assertIn("resharding", rs)
+                ls = brain.process("Explain Segment Tree Lazy Propagation and Range Updates").reply.lower()
+                self.assertIn("lazy propagation", ls)
+
+                self.assertIn("0.5", brain.process("jaccard similarity of [1, 2, 3] and [2, 3, 4]").reply)
+                self.assertIn("2", brain.process("hamming distance of [1, 0, 1, 1] and [1, 1, 1, 0]").reply)
+                self.assertIn("5", brain.process("euclidean distance of [0, 0] and [3, 4]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

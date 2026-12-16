@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        jac_m = re.search(r"\bjaccard\s+similarity\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if jac_m:
+            return {"action": "jaccard_sim", "a": jac_m.group(1), "b": jac_m.group(2)}
+
+        ham_m = re.search(r"\bhamming\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if ham_m:
+            return {"action": "hamming_dist", "a": ham_m.group(1), "b": ham_m.group(2)}
+
+        euc_m = re.search(r"\beuclidean\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if euc_m:
+            return {"action": "euclidean_dist", "a": euc_m.group(1), "b": euc_m.group(2)}
+
         kt_m = re.search(r"\bkendall\s+tau\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if kt_m:
             return {"action": "kendall_tau", "x": kt_m.group(1), "y": kt_m.group(2)}
@@ -1933,6 +1945,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        jac_m = re.search(r"\bjaccard\s+similarity\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if jac_m:
+            return {"action": "jaccard_sim", "a": jac_m.group(1), "b": jac_m.group(2)}
+
+        ham_m = re.search(r"\bhamming\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if ham_m:
+            return {"action": "hamming_dist", "a": ham_m.group(1), "b": ham_m.group(2)}
+
+        euc_m = re.search(r"\beuclidean\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if euc_m:
+            return {"action": "euclidean_dist", "a": euc_m.group(1), "b": euc_m.group(2)}
+
         kt_m = re.search(r"\bkendall\s+tau\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if kt_m:
             return {"action": "kendall_tau", "x": kt_m.group(1), "y": kt_m.group(2)}
@@ -3727,6 +3751,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "jaccard_sim":
+            return BrainResponse(reply=self._compute_jaccard_sim(intent.get("a", ""), intent.get("b", "")))
+        if action == "hamming_dist":
+            return BrainResponse(reply=self._compute_hamming_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "euclidean_dist":
+            return BrainResponse(reply=self._compute_euclidean_dist(intent.get("a", ""), intent.get("b", "")))
         if action == "kendall_tau":
             return BrainResponse(reply=self._compute_kendall_tau(intent.get("x", ""), intent.get("y", "")))
         if action == "chi_square":
@@ -3888,6 +3918,12 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "jaccard_sim":
+            return BrainResponse(reply=self._compute_jaccard_sim(intent.get("a", ""), intent.get("b", "")))
+        if action == "hamming_dist":
+            return BrainResponse(reply=self._compute_hamming_dist(intent.get("a", ""), intent.get("b", "")))
+        if action == "euclidean_dist":
+            return BrainResponse(reply=self._compute_euclidean_dist(intent.get("a", ""), intent.get("b", "")))
         if action == "kendall_tau":
             return BrainResponse(reply=self._compute_kendall_tau(intent.get("x", ""), intent.get("y", "")))
         if action == "chi_square":
@@ -6646,6 +6682,38 @@ class UltronBrain:
         val = sum((p - y) ** 2 for p, y in zip(ps, ys)) / len(ps)
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
         return f"**Brier Score:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_jaccard_sim(a_str: str, b_str: str) -> str:
+        sa = {v.strip() for v in a_str.split(",") if v.strip()}
+        sb = {v.strip() for v in b_str.split(",") if v.strip()}
+        if not sa and not sb:
+            return "**Jaccard Similarity:** **`1`**"
+        val = len(sa & sb) / len(sa | sb)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Jaccard Similarity:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_hamming_dist(a_str: str, b_str: str) -> str:
+        la = [v.strip() for v in a_str.split(",") if v.strip()]
+        lb = [v.strip() for v in b_str.split(",") if v.strip()]
+        if len(la) != len(lb) or not la:
+            return "Hamming distance error: vectors must have the same non-zero length."
+        val = sum(1 for x, y in zip(la, lb) if x != y)
+        return f"**Hamming Distance:** **`{val}`**"
+
+    @staticmethod
+    def _compute_euclidean_dist(a_str: str, b_str: str) -> str:
+        try:
+            la = [float(v.strip()) for v in a_str.split(",") if v.strip()]
+            lb = [float(v.strip()) for v in b_str.split(",") if v.strip()]
+        except ValueError:
+            return "Euclidean distance error: vectors must contain numeric values."
+        if len(la) != len(lb) or not la:
+            return "Euclidean distance error: vectors must have the same non-zero length."
+        val = sum((x - y) ** 2 for x, y in zip(la, lb)) ** 0.5
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Euclidean Distance:** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

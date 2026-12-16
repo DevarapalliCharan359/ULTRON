@@ -241,6 +241,32 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Raft Leader Election & Split-Brain Prevention
+    if any(k in low for k in ("split-brain", "raft leader", "leader election")):
+        return (
+            "**Raft Leader Election & Split-Brain Prevention:**\n"
+            "- **Quorum Majority (`N/2 + 1`)**: A candidate must receive votes from a strict majority of nodes in the same term, ensuring at most one leader per term.\n"
+            "- **Randomized Election Timeouts**: Prevents livelock / split-vote ties during simultaneous elections.\n"
+            "- **Fencing Tokens & Lease Checks**: Stale leaders cannot commit writes because followers reject lower terms and storage layers enforce monotonically increasing fencing tokens."
+        )
+
+    # Zero-Downtime Database Sharding & Resharding
+    if any(k in low for k in ("resharding", "zero-downtime database sharding")):
+        return (
+            "**Zero-Downtime Database Sharding & Resharding:**\n"
+            "- **Expand-and-Contract / Dual-Write**: Provision target shards, backfill historical rows via CDC/snapshots, and dual-write new mutations until caught up.\n"
+            "- **Shadow Reads & Checksum Verification**: Compare read results and row checksums between old and new shards before cutting over traffic.\n"
+            "- **Virtual Buckets**: Map logical keyspace into many virtual shards so rebalancing moves whole buckets without rehashing every key."
+        )
+
+    # Segment Tree Lazy Propagation & Range Updates
+    if any(k in low for k in ("lazy propagation", "range updates")):
+        return (
+            "**Segment Tree Lazy Propagation & Range Updates:**\n"
+            "- **Deferred Updates (`O(log N)`)**: Store pending range modifications in a `lazy[]` array on internal nodes instead of pushing to all leaves immediately.\n"
+            "- **Push-Down on Traversal**: Propagate `lazy[node]` to children only when descending into them for a subsequent range query or update."
+        )
+
     # HTTP/3 & QUIC Protocol (0-RTT, Head-of-Line Blocking)
     if any(k in low for k in ("http/3", "quic", "head-of-line")):
         return (

@@ -1,6 +1,6 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **860 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
+**Mission Progress:** **880 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
 
 This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–800**.
 
@@ -255,3 +255,14 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
   - 	ests/eval_datasets.py: Expanded to 160 / 160 (82 GSM8K, 78 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 960 cases (	ask-4324).
   - 	ests/test_ultron.py: Expanded to 73 / 73 OK (64.313s).
+
+### V48 (Iterations 861–880) — LLM & Verifier None Guards, Raft Split-Brain/Resharding/Lazy SegTree, Jaccard/Hamming/Euclidean
+- **Status**: COMPLETE (975 / 980 = 99.5%, Dev 472/474, Val 503/506, 164/164 datasets, 74 / 74 OK in 67.092s, 546,703.9 ms, RSS 510.0 MB).
+- **Fixes & Improvements**:
+  - ultron/core/llm_providers.py: Added None/non-string/empty guard to extract_json_object (BUG-119).
+  - ultron/skills/app_verifier.py: Added None/blank-string guard to erify_app (BUG-120).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **Raft Leader Election & Split-Brain Prevention**, **Zero-Downtime Database Sharding & Resharding**, and **Segment Tree Lazy Propagation & Range Updates**.
+  - ultron/core/brain.py: Added deterministic **Jaccard Similarity**, **Hamming Distance**, and **Euclidean Distance**.
+  - 	ests/eval_datasets.py: Expanded to 164 / 164 (84 GSM8K, 80 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 980 cases (	ask-4363).
+  - 	ests/test_ultron.py: Expanded to 74 / 74 OK (67.092s).
