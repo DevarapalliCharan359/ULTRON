@@ -57,6 +57,8 @@ class AIButler:
     def register_project(
         self, path: str, name: str = "", index_rag: bool = True
     ) -> dict[str, Any]:
+        if not path or not isinstance(path, str) or not path.strip():
+            return {"ok": False, "message": "Project directory path is required."}
         root = Path(path.strip().strip('"').strip("'")).expanduser()
         if not root.is_dir():
             return {"ok": False, "message": f"Project folder does not exist: {root}"}

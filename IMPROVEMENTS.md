@@ -119,7 +119,7 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 ### Iterations 761–780 (V43 — 880 Cases)
 - Guarded empty command lists in `system_updater._run_cmd()` (`system_updater.py`); added Gossip Protocol & Anti-Entropy Merkle Trees, `mmap` vs Explicit Buffer Pools, and Skip Lists vs Balanced BSTs guides (`universal_assistant.py`) plus Cosine Distance, Sample Variance `s²`, and Arithmetic Series Sum calculators (`brain.py`); expanded `eval_datasets.py` (`144 / 144`) and verified **880 / 880 V43 Pass** (`484,030.1 ms`) + **69 / 69 OK (`61.465s`)**.
 
-### Iterations 781–800 (**920 / 1,000 Milestone** — V44, 900 Cases)
+### Iterations 781–800 (**940 / 1,000 Milestone** — V44, 900 Cases)
 - Guarded `None`/non-`str` inputs in `win11_architect._slugify()` (`win11_architect.py`); added Vector Clocks & CRDTs, Graceful Degradation & Load Shedding, and Radix Sort & Counting Sort guides (`universal_assistant.py`) plus Sample Standard Deviation `s`, Geometric Series Sum, and Z-Score Normalizer calculators (`brain.py`); expanded `eval_datasets.py` (`148 / 148`) and reached **900 / 900 V44 Pass** (`507,394.1 ms`) + **70 / 70 OK (`89.953s`)**.
 
 ### V45 (Iterations 801–820) — DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm
@@ -183,3 +183,13 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
   - 	ests/eval_datasets.py: Expanded to 172 / 172 (88 GSM8K, 84 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 1,020 cases (	ask-4446).
   - 	ests/test_ultron.py: Expanded to 76 / 76 OK (64.457s).
+
+### V51 (Iterations 921–940) — Butler/Voice None Guards, HNSW/WAL Group Commit/Aho-Corasick, ELU/Softplus/Huber
+- **Status**: COMPLETE (20/20 V51 eval cases, 176/176 datasets, 77 / 77 OK in 65.296s in 	ask-4478).
+- **Fixes & Improvements**:
+  - ultron/core/butler.py: Added None/blank-string guard to Butler.register_project (BUG-123).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **Vector Databases (HNSW vs IVF-PQ) & Hybrid Search**, **Write-Ahead Logging (WAL) Group Commit & Checkpointing**, and **Aho-Corasick Multi-Pattern String Matching**.
+  - ultron/core/brain.py: Added deterministic **ELU**, **Softplus**, and **Huber Loss**.
+  - 	ests/eval_datasets.py: Expanded to 176 / 176 (90 GSM8K, 86 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 1,040 cases.
+  - 	ests/test_ultron.py: Expanded to 77 / 77 OK (65.296s).

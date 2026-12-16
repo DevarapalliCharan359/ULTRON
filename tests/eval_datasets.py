@@ -101,6 +101,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-86", "question": "chebyshev distance of [1, 5] and [4, 1]", "answer": "#### 4"},
     {"id": "GSM-87", "question": "leaky relu of x=-10 alpha=0.1", "answer": "#### -1"},
     {"id": "GSM-88", "question": "swish of x=0", "answer": "#### 0"},
+    {"id": "GSM-89", "question": "elu of x=0 alpha=1", "answer": "#### 0"},
+    {"id": "GSM-90", "question": "huber loss of pred=5 target=2 delta=1", "answer": "#### 2.5"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -601,6 +603,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "import math\ndef swish(x: float) -> float:\n    return x / (1.0 + math.exp(-x))\n",
         "expect_clean": True,
         "tests": ["assert swish(0.0) == 0.0"],
+    },
+    {
+        "id": "HE-85",
+        "code": "import math\ndef softplus(x: float) -> float:\n    return math.log1p(math.exp(x))\n",
+        "expect_clean": True,
+        "tests": ["assert abs(softplus(0.0) - math.log(2.0)) < 1e-9"],
+    },
+    {
+        "id": "HE-86",
+        "code": "def huber_loss(pred: float, target: float, delta: float = 1.0) -> float:\n    d = abs(pred - target)\n    return 0.5 * d * d if d <= delta else delta * (d - 0.5 * delta)\n",
+        "expect_clean": True,
+        "tests": ["assert huber_loss(5.0, 2.0, 1.0) == 2.5"],
     },
 ]
 

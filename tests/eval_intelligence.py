@@ -8256,6 +8256,142 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-49", "real_world_task_execution", "dev", "Verify Butler.project_status(None) returns dict cleanly", rw_butler_project_status_none_dev),
     ])
 
+    # --- V51 (Iterations 921-940): Voice/Butler None Guards, HNSW/WAL Group Commit/Aho-Corasick, ELU/Softplus/Huber ---
+    def ed_voice_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.voice import strip_wake_word, compose_spoken_response
+        r1 = strip_wake_word(None)  # type: ignore[arg-type]
+        r2 = compose_spoken_response(None)  # type: ignore[arg-type]
+        ok = r1 == (False, "") and r2 == ""
+        return ok, f"voice_none_ok={ok}"
+
+    def gk_hnsw_ivfpq_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Vector Databases (HNSW vs IVF-PQ) and Hybrid Search").reply.lower()
+        ok = "hnsw" in r and "ivf-pq" in r
+        return ok, r[:120]
+
+    def gk_wal_group_commit_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Write-Ahead Logging (WAL) Group Commit and Group Checkpointing").reply.lower()
+        ok = "group commit" in r and "fsync" in r
+        return ok, r[:120]
+
+    def pr_aho_corasick_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Aho-Corasick Multi-Pattern String Matching").reply.lower()
+        ok = "aho-corasick" in r and "failure links" in r
+        return ok, r[:120]
+
+    def mr_elu_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("elu of x=0 alpha=1").reply
+        ok = "0" in r
+        return ok, r[:100]
+
+    def mr_softplus_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("softplus of x=0").reply
+        ok = "0.693" in r
+        return ok, r[:100]
+
+    def mr_huber_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("huber loss of pred=5 target=2 delta=1").reply
+        ok = "2.5" in r
+        return ok, r[:100]
+
+    def ms_three_v51_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("elu of x=0 alpha=1 and then softplus of x=0 and then huber loss of pred=5 target=2 delta=1").reply
+        ok = "0.693" in r and "2.5" in r
+        return ok, r[:120]
+
+    def rr_ds_v51_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 90 and rep["humaneval_total"] >= 86
+        return ok, str(rep)
+
+    def cr_followup_hnsw_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Vector Databases (HNSW vs IVF-PQ) and Hybrid Search")
+        r = b.process("make that shorter").reply.lower()
+        ok = "hnsw" in r or "ivf-pq" in r
+        return ok, r[:120]
+
+    def ci_followup_wal_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Write-Ahead Logging (WAL) Group Commit and Group Checkpointing")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "group commit" in r
+        return ok, r[:120]
+
+    def ct_huber_quad_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("huber loss of pred=1.5 target=1.0 delta=1.0").reply
+        ok = "0.125" in r
+        return ok, r[:100]
+
+    def ct_huber_bad_delta_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("huber loss of pred=5 target=2 delta=0").reply.lower()
+        ok = "greater than 0" in r or "positive" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_softplus_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron please compute softplus of x=0").reply
+        ok = "0.693" in r
+        return ok, r[:100]
+
+    def cth_elu_neg_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("elu of x=-1 alpha=1").reply
+        ok = "-0.632" in r
+        return ok, r[:100]
+
+    def wa_win11_butler_register_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.butler.register_project(None)  # type: ignore[arg-type]
+        ok = not r.get("ok")
+        return ok, str(r.get("ok"))
+
+    def db_traceback_importerror_v51_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "boot.py", line 3, in <module>\n    import missing_mod\nModuleNotFoundError: No module named \'missing_mod\''
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "boot.py" in r and "3" in r and "modulenotfounderror" in r
+        return ok, r[:120]
+
+    def pr_huber_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def huber(p: float, t: float, d: float = 1.0) -> float:\n    err = abs(p - t)\n    return 0.5 * err * err if err <= d else d * (err - 0.5 * d)\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_memory_list_tasks_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.memory.list_tasks()
+        ok = isinstance(res, list)
+        return ok, str(type(res))
+
+    def rw_rag_add_and_query_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.rag import RAGEngine
+        rag = RAGEngine(str(tp / "r_v51.db"))
+        try:
+            rag.add_text_document("v51", "Aho-Corasick uses failure links for multi-pattern matching.", collection="c51")
+            hits = rag.query("failure links", collection="c51")
+            ok = len(hits) >= 1
+            return ok, f"hits={len(hits)}"
+        finally:
+            rag.close()
+
+    cases.extend([
+        EvalCase("ED-78", "error_detection", "val", "Handle None cleanly in voice.strip_wake_word and compose_spoken_response", ed_voice_none_val),
+        EvalCase("GK-59", "general_knowledge", "dev", "Explain Vector Databases (HNSW vs IVF-PQ) and Hybrid Search", gk_hnsw_ivfpq_dev),
+        EvalCase("GK-60", "general_knowledge", "val", "Explain Write-Ahead Logging (WAL) Group Commit and Group Checkpointing", gk_wal_group_commit_val),
+        EvalCase("PR-86", "programming", "dev", "Explain Aho-Corasick Multi-Pattern String Matching", pr_aho_corasick_dev),
+        EvalCase("MR-69", "mathematical_reasoning", "dev", "Compute ELU activation", mr_elu_dev),
+        EvalCase("MR-70", "mathematical_reasoning", "val", "Compute Softplus activation", mr_softplus_val),
+        EvalCase("MR-71", "mathematical_reasoning", "dev", "Compute Huber Loss in linear regime", mr_huber_dev),
+        EvalCase("MS-46", "multi_step_instruction", "dev", "Chain ELU, Softplus, and Huber Loss steps", ms_three_v51_chain_dev),
+        EvalCase("RR-52", "research_retrieval", "val", "176-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v51_val),
+        EvalCase("CR-53", "context_retention", "val", "Follow-up concise transform preserves HNSW vs IVF-PQ concepts", cr_followup_hnsw_shorten_val),
+        EvalCase("CI-51", "conversational_intelligence", "val", "Follow-up checklist conversion preserves WAL Group Commit", ci_followup_wal_checklist_val),
+        EvalCase("CT-58", "critical_thinking", "dev", "Compute Huber Loss in quadratic regime cleanly", ct_huber_quad_dev),
+        EvalCase("CT-59", "critical_thinking", "val", "Reject non-positive delta in Huber Loss", ct_huber_bad_delta_val),
+        EvalCase("NLU-52", "natural_language_understanding", "val", "Normalize informal polite wrapper on Softplus", nlu_informal_softplus_val),
+        EvalCase("CTH-50", "creative_thinking", "val", "Compute negative ELU cleanly", cth_elu_neg_val),
+        EvalCase("WA-53", "windows_automation", "dev", "Reject None cleanly in Butler.register_project", wa_win11_butler_register_none_dev),
+        EvalCase("DB-54", "debugging", "val", "Pinpoint ModuleNotFoundError frame file and line in traceback", db_traceback_importerror_v51_val),
+        EvalCase("PR-87", "programming", "dev", "Clean Python huber helper passes AST static auditor with 0 findings", pr_huber_audit_dev),
+        EvalCase("ED-79", "error_detection", "val", "Verify ButlerMemory.list_tasks returns list cleanly", ed_memory_list_tasks_dev),
+        EvalCase("RW-50", "real_world_task_execution", "dev", "Verify RAGEngine add_text_document and query roundtrip", rw_rag_add_and_query_dev),
+    ])
+
     return cases
 
 
@@ -8318,7 +8454,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 1020)
+        self.assertGreaterEqual(rep["total_cases"], 1040)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

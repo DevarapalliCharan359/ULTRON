@@ -241,6 +241,31 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Vector Databases (HNSW vs IVF-PQ) & Hybrid Search
+    if any(k in low for k in ("hnsw", "ivf-pq")):
+        return (
+            "**Vector Databases (HNSW vs IVF-PQ) & Hybrid Search:**\n"
+            "- **HNSW (Hierarchical Navigable Small World)**: Multi-layer proximity graph offering high recall and sub-millisecond ANN search, at higher RAM cost.\n"
+            "- **IVF-PQ (Inverted File + Product Quantization)**: Partitions vectors into Voronoi cells and compresses sub-vectors via quantization, trading slight recall for massive memory savings.\n"
+            "- **Hybrid Search**: Combines dense vector similarity with sparse **BM25** lexical matching via **Reciprocal Rank Fusion (RRF)**."
+        )
+
+    # Write-Ahead Logging (WAL) Group Commit & Group Checkpointing
+    if any(k in low for k in ("group commit", "group checkpointing")):
+        return (
+            "**Write-Ahead Logging (WAL) Group Commit & Checkpointing:**\n"
+            "- **Group Commit**: Batches multiple concurrent transactions' WAL records into a single `fsync()` call, amortizing disk flush latency across transactions.\n"
+            "- **Fuzzy / Group Checkpointing**: Flushes dirty buffer-pool pages asynchronously while recording a checkpoint LSN so crash recovery only replays WAL from the last checkpoint."
+        )
+
+    # Aho-Corasick Multi-Pattern String Matching
+    if "aho-corasick" in low:
+        return (
+            "**Aho-Corasick Multi-Pattern String Matching:**\n"
+            "- Builds a **Trie** of all `K` dictionary patterns augmented with **failure links** (like KMP) and output links.\n"
+            "- Scans text of length `N` in **`O(N + M + Z)`** time (`M` = total pattern length, `Z` = number of matches) in a single pass."
+        )
+
     # Two-Phase Locking (2PL) vs Timestamp Ordering
     if "timestamp ordering" in low:
         return (

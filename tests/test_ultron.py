@@ -2926,6 +2926,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_921_to_940_voice_none_hnsw_wal_aho_elu_softplus_huber_v51(self) -> None:
+        from ultron.core.voice import strip_wake_word, compose_spoken_response
+
+        self.assertEqual(strip_wake_word(None), (False, ""))  # type: ignore[arg-type]
+        self.assertEqual(compose_spoken_response(None), "")  # type: ignore[arg-type]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                hnsw = brain.process("Explain Vector Databases (HNSW vs IVF-PQ) and Hybrid Search").reply.lower()
+                self.assertIn("ivf-pq", hnsw)
+                wal = brain.process("Explain Write-Ahead Logging (WAL) Group Commit and Group Checkpointing").reply.lower()
+                self.assertIn("group commit", wal)
+                aho = brain.process("Explain Aho-Corasick Multi-Pattern String Matching").reply.lower()
+                self.assertIn("failure links", aho)
+
+                self.assertIn("0", brain.process("elu of x=0 alpha=1").reply)
+                self.assertIn("0.693", brain.process("softplus of x=0").reply)
+                self.assertIn("2.5", brain.process("huber loss of pred=5 target=2 delta=1").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

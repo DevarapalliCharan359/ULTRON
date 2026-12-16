@@ -183,3 +183,13 @@
   - 	ests/eval_datasets.py: Expanded to 172 / 172 (88 GSM8K, 84 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 1,020 cases (	ask-4446).
   - 	ests/test_ultron.py: Expanded to 76 / 76 OK (64.457s).
+
+### V51 (Iterations 921–940) — Butler/Voice None Guards, HNSW/WAL Group Commit/Aho-Corasick, ELU/Softplus/Huber
+- **Status**: COMPLETE (20/20 V51 eval cases, 176/176 datasets, 77 / 77 OK in 65.296s in 	ask-4478).
+- **Fixes & Improvements**:
+  - ultron/core/butler.py: Added None/blank-string guard to Butler.register_project (BUG-123).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **Vector Databases (HNSW vs IVF-PQ) & Hybrid Search**, **Write-Ahead Logging (WAL) Group Commit & Checkpointing**, and **Aho-Corasick Multi-Pattern String Matching**.
+  - ultron/core/brain.py: Added deterministic **ELU**, **Softplus**, and **Huber Loss**.
+  - 	ests/eval_datasets.py: Expanded to 176 / 176 (90 GSM8K, 86 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 1,040 cases.
+  - 	ests/test_ultron.py: Expanded to 77 / 77 OK (65.296s).
