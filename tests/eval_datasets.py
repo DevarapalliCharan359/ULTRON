@@ -103,6 +103,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-88", "question": "swish of x=0", "answer": "#### 0"},
     {"id": "GSM-89", "question": "elu of x=0 alpha=1", "answer": "#### 0"},
     {"id": "GSM-90", "question": "huber loss of pred=5 target=2 delta=1", "answer": "#### 2.5"},
+    {"id": "GSM-91", "question": "hinge loss of y=1 pred=0.2", "answer": "#### 0.8"},
+    {"id": "GSM-92", "question": "dice coefficient of [1, 2, 3] and [2, 3, 4]", "answer": "#### 0.666667"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -615,6 +617,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def huber_loss(pred: float, target: float, delta: float = 1.0) -> float:\n    d = abs(pred - target)\n    return 0.5 * d * d if d <= delta else delta * (d - 0.5 * delta)\n",
         "expect_clean": True,
         "tests": ["assert huber_loss(5.0, 2.0, 1.0) == 2.5"],
+    },
+    {
+        "id": "HE-87",
+        "code": "def hinge_loss(y: float, pred: float) -> float:\n    return max(0.0, 1.0 - y * pred)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(hinge_loss(1.0, 0.2) - 0.8) < 1e-9"],
+    },
+    {
+        "id": "HE-88",
+        "code": "def dice_coeff(a: list[int], b: list[int]) -> float:\n    sa, sb = set(a), set(b)\n    return (2.0 * len(sa & sb)) / (len(sa) + len(sb)) if (sa or sb) else 1.0\n",
+        "expect_clean": True,
+        "tests": ["assert abs(dice_coeff([1, 2, 3], [2, 3, 4]) - (2.0 / 3.0)) < 1e-9"],
     },
 ]
 

@@ -222,6 +222,8 @@ class ButlerMemory:
             return [dict(r) for r in conn.execute(query, params).fetchall()]
 
     def complete_task(self, task_ref: str) -> dict[str, Any] | None:
+        if not task_ref or not isinstance(task_ref, str):
+            return None
         ref = task_ref.strip().lstrip("#").strip()
         if not ref:
             return None

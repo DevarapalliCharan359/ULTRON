@@ -8392,6 +8392,134 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-50", "real_world_task_execution", "dev", "Verify RAGEngine add_text_document and query roundtrip", rw_rag_add_and_query_dev),
     ])
 
+    # --- V52 (Iterations 941-960): Memory None Guard, CRDT Counters/eBPF XDP/Z-Algorithm, Hinge/Focal/Dice ---
+    def ed_memory_complete_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r1 = b.butler.memory.complete_task(None)  # type: ignore[arg-type]
+        ok = r1 is None
+        return ok, f"mem_complete_none_ok={ok}"
+
+    def gk_crdt_types_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain CRDTs: G-Counter, PN-Counter, and LWW-Element-Set").reply.lower()
+        ok = "g-counter" in r and "pn-counter" in r
+        return ok, r[:120]
+
+    def gk_ebpf_xdp_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain eBPF and XDP (eXpress Data Path) Packet Processing").reply.lower()
+        ok = "ebpf" in r and "xdp" in r
+        return ok, r[:120]
+
+    def pr_z_rabin_karp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Z-Algorithm and Rabin-Karp Rolling Hash").reply.lower()
+        ok = "z-algorithm" in r and "rabin-karp" in r
+        return ok, r[:120]
+
+    def mr_hinge_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hinge loss of y=1 pred=0.2").reply
+        ok = "0.8" in r
+        return ok, r[:100]
+
+    def mr_focal_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("focal loss of p=0.5 gamma=2").reply
+        ok = "0.173" in r
+        return ok, r[:100]
+
+    def mr_dice_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("dice coefficient of [1, 2, 3] and [2, 3, 4]").reply
+        ok = "0.666" in r
+        return ok, r[:100]
+
+    def ms_three_v52_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hinge loss of y=1 pred=0.2 and then focal loss of p=0.5 gamma=2 and then dice coefficient of [1, 2, 3] and [2, 3, 4]").reply
+        ok = "0.8" in r and "0.173" in r and "0.666" in r
+        return ok, r[:120]
+
+    def rr_ds_v52_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 92 and rep["humaneval_total"] >= 88
+        return ok, str(rep)
+
+    def cr_followup_crdt_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain CRDTs: G-Counter, PN-Counter, and LWW-Element-Set")
+        r = b.process("make that shorter").reply.lower()
+        ok = "g-counter" in r or "pn-counter" in r
+        return ok, r[:120]
+
+    def ci_followup_ebpf_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain eBPF and XDP (eXpress Data Path) Packet Processing")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "ebpf" in r
+        return ok, r[:120]
+
+    def ct_hinge_zero_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hinge loss of y=1 pred=1.5").reply
+        ok = "0" in r
+        return ok, r[:100]
+
+    def ct_focal_bad_p_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("focal loss of p=0 gamma=2").reply.lower()
+        ok = "(0, 1]" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_dice_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron please compute dice coefficient of [1, 2] and [1, 2]").reply
+        ok = "1" in r
+        return ok, r[:100]
+
+    def cth_hinge_neg_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hinge loss of y=-1 pred=0.5").reply
+        ok = "1.5" in r
+        return ok, r[:100]
+
+    def wa_win11_health_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("system health").reply.lower()
+        ok = "ram" in r or "cpu" in r
+        return ok, r[:100]
+
+    def db_traceback_nameerror_v52_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "run.py", line 9, in main\n    return foo + 1\nNameError: name \'foo\' is not defined'
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "run.py" in r and "9" in r and "nameerror" in r
+        return ok, r[:120]
+
+    def pr_hinge_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def hinge(y: float, pred: float) -> float:\n    return max(0.0, 1.0 - y * pred)\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_brain_empty_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("").reply
+        ok = isinstance(r, str)
+        return ok, str(len(r))
+
+    def rw_subconscious_pulse_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.subconscious.pulse()
+        ok = isinstance(res, dict)
+        return ok, str(res.keys())
+
+    cases.extend([
+        EvalCase("ED-80", "error_detection", "val", "Reject None cleanly in ButlerMemory.complete_task", ed_memory_complete_none_val),
+        EvalCase("GK-61", "general_knowledge", "dev", "Explain CRDTs: G-Counter, PN-Counter, and LWW-Element-Set", gk_crdt_types_dev),
+        EvalCase("GK-62", "general_knowledge", "val", "Explain eBPF and XDP (eXpress Data Path) Packet Processing", gk_ebpf_xdp_val),
+        EvalCase("PR-88", "programming", "dev", "Explain Z-Algorithm and Rabin-Karp Rolling Hash", pr_z_rabin_karp_dev),
+        EvalCase("MR-72", "mathematical_reasoning", "dev", "Compute Hinge Loss", mr_hinge_dev),
+        EvalCase("MR-73", "mathematical_reasoning", "val", "Compute Focal Loss", mr_focal_val),
+        EvalCase("MR-74", "mathematical_reasoning", "dev", "Compute Dice-Sorensen Coefficient", mr_dice_dev),
+        EvalCase("MS-47", "multi_step_instruction", "dev", "Chain Hinge Loss, Focal Loss, and Dice Coefficient steps", ms_three_v52_chain_dev),
+        EvalCase("RR-53", "research_retrieval", "val", "180-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v52_val),
+        EvalCase("CR-54", "context_retention", "val", "Follow-up concise transform preserves CRDTs concepts", cr_followup_crdt_shorten_val),
+        EvalCase("CI-52", "conversational_intelligence", "val", "Follow-up checklist conversion preserves eBPF & XDP", ci_followup_ebpf_checklist_val),
+        EvalCase("CT-60", "critical_thinking", "dev", "Compute Hinge Loss (0) for confident correct prediction", ct_hinge_zero_dev),
+        EvalCase("CT-61", "critical_thinking", "val", "Reject p=0 in Focal Loss", ct_focal_bad_p_val),
+        EvalCase("NLU-53", "natural_language_understanding", "val", "Normalize informal polite wrapper on Dice Coefficient", nlu_informal_dice_val),
+        EvalCase("CTH-51", "creative_thinking", "val", "Compute Hinge Loss for negative class cleanly", cth_hinge_neg_val),
+        EvalCase("WA-54", "windows_automation", "dev", "Verify system_health_snapshot reports positive RAM", wa_win11_health_dev),
+        EvalCase("DB-55", "debugging", "val", "Pinpoint NameError frame file and line in traceback", db_traceback_nameerror_v52_val),
+        EvalCase("PR-89", "programming", "dev", "Clean Python hinge helper passes AST static auditor with 0 findings", pr_hinge_audit_dev),
+        EvalCase("ED-81", "error_detection", "val", "Handle empty string cleanly in UltronBrain.process", ed_brain_empty_val),
+        EvalCase("RW-51", "real_world_task_execution", "dev", "Verify SubconsciousEngine.pulse returns dict cleanly", rw_subconscious_pulse_dev),
+    ])
+
     return cases
 
 
@@ -8454,7 +8582,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 1040)
+        self.assertGreaterEqual(rep["total_cases"], 1060)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

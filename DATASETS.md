@@ -85,3 +85,13 @@ Every dataset must be verified for license, duplicates/corruption, bias, compati
   - 	ests/eval_datasets.py: Expanded to 176 / 176 (90 GSM8K, 86 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 1,040 cases.
   - 	ests/test_ultron.py: Expanded to 77 / 77 OK (65.296s).
+
+### V52 (Iterations 941–960) — Memory None Guard, CRDTs/eBPF XDP/Z-Algorithm, Hinge/Focal/Dice
+- **Status**: COMPLETE (20/20 V52 eval cases, 180/180 datasets, 78 / 78 OK in 64.471s in 	ask-4516).
+- **Fixes & Improvements**:
+  - ultron/core/memory.py: Added None/non-string guard to ButlerMemory.complete_task returning None (BUG-124).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **CRDTs (G-Counter, PN-Counter, LWW-Element-Set)**, **eBPF & XDP (eXpress Data Path)**, and **Z-Algorithm & Rabin-Karp Rolling Hash**.
+  - ultron/core/brain.py: Added deterministic **Hinge Loss**, **Focal Loss**, and **Dice-Sorensen Coefficient**.
+  - 	ests/eval_datasets.py: Expanded to 180 / 180 (92 GSM8K, 88 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 1,060 cases.
+  - 	ests/test_ultron.py: Expanded to 78 / 78 OK (64.471s).

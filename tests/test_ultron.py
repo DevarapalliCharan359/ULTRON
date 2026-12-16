@@ -2954,6 +2954,31 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_941_to_960_mem_none_crdt_ebpf_zalg_hinge_focal_dice_v52(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertIsNone(brain.butler.memory.complete_task(None))  # type: ignore[arg-type]
+
+                crdt = brain.process("Explain CRDTs: G-Counter, PN-Counter, and LWW-Element-Set").reply.lower()
+                self.assertIn("pn-counter", crdt)
+                ebpf = brain.process("Explain eBPF and XDP (eXpress Data Path) Packet Processing").reply.lower()
+                self.assertIn("xdp", ebpf)
+                zalg = brain.process("Explain Z-Algorithm and Rabin-Karp Rolling Hash").reply.lower()
+                self.assertIn("rabin-karp", zalg)
+
+                self.assertIn("0.8", brain.process("hinge loss of y=1 pred=0.2").reply)
+                self.assertIn("0.173", brain.process("focal loss of p=0.5 gamma=2").reply)
+                self.assertIn("0.666", brain.process("dice coefficient of [1, 2, 3] and [2, 3, 4]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

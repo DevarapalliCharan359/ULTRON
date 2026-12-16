@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        hinge_m = re.search(r"\bhinge\s+loss\b.*?\by\s*=\s*(-?\d+(?:\.\d+)?).*?\bpred\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if hinge_m:
+            return {"action": "hinge_loss", "y": hinge_m.group(1), "pred": hinge_m.group(2)}
+
+        foc_m = re.search(r"\bfocal\s+loss\b.*?\bp\s*=\s*(-?\d+(?:\.\d+)?)(?:.*?\bgamma\s*=\s*(-?\d+(?:\.\d+)?))?", cmd_low)
+        if foc_m:
+            return {"action": "focal_loss", "p": foc_m.group(1), "gamma": foc_m.group(2) or "2"}
+
+        dice_m = re.search(r"\bdice\s+coefficient\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if dice_m:
+            return {"action": "dice_coeff", "a": dice_m.group(1), "b": dice_m.group(2)}
+
         elu_m = re.search(r"\belu\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)(?:.*?\balpha\s*=\s*(-?\d+(?:\.\d+)?))?", cmd_low)
         if elu_m and "relu" not in cmd_low and "gelu" not in cmd_low:
             return {"action": "elu", "x": elu_m.group(1), "alpha": elu_m.group(2) or "1"}
@@ -1981,6 +1993,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        hinge_m = re.search(r"\bhinge\s+loss\b.*?\by\s*=\s*(-?\d+(?:\.\d+)?).*?\bpred\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if hinge_m:
+            return {"action": "hinge_loss", "y": hinge_m.group(1), "pred": hinge_m.group(2)}
+
+        foc_m = re.search(r"\bfocal\s+loss\b.*?\bp\s*=\s*(-?\d+(?:\.\d+)?)(?:.*?\bgamma\s*=\s*(-?\d+(?:\.\d+)?))?", cmd_low)
+        if foc_m:
+            return {"action": "focal_loss", "p": foc_m.group(1), "gamma": foc_m.group(2) or "2"}
+
+        dice_m = re.search(r"\bdice\s+coefficient\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if dice_m:
+            return {"action": "dice_coeff", "a": dice_m.group(1), "b": dice_m.group(2)}
+
         elu_m = re.search(r"\belu\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)(?:.*?\balpha\s*=\s*(-?\d+(?:\.\d+)?))?", cmd_low)
         if elu_m and "relu" not in cmd_low and "gelu" not in cmd_low:
             return {"action": "elu", "x": elu_m.group(1), "alpha": elu_m.group(2) or "1"}
@@ -3823,6 +3847,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "hinge_loss":
+            return BrainResponse(reply=self._compute_hinge_loss(intent.get("y", "1"), intent.get("pred", "0")))
+        if action == "focal_loss":
+            return BrainResponse(reply=self._compute_focal_loss(intent.get("p", "0.5"), intent.get("gamma", "2")))
+        if action == "dice_coeff":
+            return BrainResponse(reply=self._compute_dice_coeff(intent.get("a", ""), intent.get("b", "")))
         if action == "elu":
             return BrainResponse(reply=self._compute_elu(intent.get("x", "0"), intent.get("alpha", "1")))
         if action == "softplus":
@@ -3999,6 +4029,12 @@ class UltronBrain:
         if action == "vector_proj":
             return BrainResponse(reply=self._eval_vector_proj(list(intent.get("a") or []), list(intent.get("b") or [])))
 
+        if action == "hinge_loss":
+            return BrainResponse(reply=self._compute_hinge_loss(intent.get("y", "1"), intent.get("pred", "0")))
+        if action == "focal_loss":
+            return BrainResponse(reply=self._compute_focal_loss(intent.get("p", "0.5"), intent.get("gamma", "2")))
+        if action == "dice_coeff":
+            return BrainResponse(reply=self._compute_dice_coeff(intent.get("a", ""), intent.get("b", "")))
         if action == "elu":
             return BrainResponse(reply=self._compute_elu(intent.get("x", "0"), intent.get("alpha", "1")))
         if action == "softplus":
@@ -4026,6 +4062,12 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "hinge_loss":
+            return BrainResponse(reply=self._compute_hinge_loss(intent.get("y", "1"), intent.get("pred", "0")))
+        if action == "focal_loss":
+            return BrainResponse(reply=self._compute_focal_loss(intent.get("p", "0.5"), intent.get("gamma", "2")))
+        if action == "dice_coeff":
+            return BrainResponse(reply=self._compute_dice_coeff(intent.get("a", ""), intent.get("b", "")))
         if action == "elu":
             return BrainResponse(reply=self._compute_elu(intent.get("x", "0"), intent.get("alpha", "1")))
         if action == "softplus":
@@ -6936,6 +6978,35 @@ class UltronBrain:
         val = 0.5 * d * d if d <= delta else delta * (d - 0.5 * delta)
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
         return f"**Huber Loss:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_hinge_loss(y_str: str, pred_str: str) -> str:
+        y = float(y_str)
+        pred = float(pred_str)
+        val = max(0.0, 1.0 - y * pred)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Hinge Loss:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_focal_loss(p_str: str, gamma_str: str) -> str:
+        import math
+        p = float(p_str)
+        gamma = float(gamma_str)
+        if p <= 0.0 or p > 1.0:
+            return "Focal loss error: p must be in (0, 1]."
+        val = -((1.0 - p) ** gamma) * math.log(p)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Focal Loss:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_dice_coeff(a_str: str, b_str: str) -> str:
+        sa = {v.strip() for v in a_str.split(",") if v.strip()}
+        sb = {v.strip() for v in b_str.split(",") if v.strip()}
+        if not sa and not sb:
+            return "**Dice Coefficient:** **`1`**"
+        val = (2.0 * len(sa & sb)) / (len(sa) + len(sb))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Dice Coefficient:** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

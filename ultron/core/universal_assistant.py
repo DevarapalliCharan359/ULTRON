@@ -241,6 +241,31 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # CRDTs: G-Counter, PN-Counter, LWW-Element-Set
+    if any(k in low for k in ("g-counter", "pn-counter", "lww-element-set")):
+        return (
+            "**CRDTs (G-Counter, PN-Counter, LWW-Element-Set):**\n"
+            "- **G-Counter**: Grow-only counter using a per-replica vector merged via element-wise `max()`.\n"
+            "- **PN-Counter**: Combines two G-Counters (`P` for increments, `N` for decrements) so value is `sum(P) - sum(N)`.\n"
+            "- **LWW-Element-Set**: Tracks add/remove timestamps per element; deterministic tie-breaking guarantees strong eventual consistency."
+        )
+
+    # eBPF & XDP (eXpress Data Path) Packet Processing
+    if any(k in low for k in ("ebpf", "xdp")):
+        return (
+            "**eBPF & XDP (eXpress Data Path):**\n"
+            "- **eBPF**: Sandboxed, verifier-checked bytecode running inside the Linux kernel for observability, tracing, and networking without kernel modules.\n"
+            "- **XDP**: Hooks directly at the NIC driver receive ring before `sk_buff` allocation, enabling line-rate DDoS mitigation and L4 load balancing."
+        )
+
+    # Z-Algorithm & Rabin-Karp Rolling Hash
+    if any(k in low for k in ("z-algorithm", "rabin-karp")):
+        return (
+            "**Z-Algorithm & Rabin-Karp Rolling Hash:**\n"
+            "- **Z-Algorithm (`O(N)`)**: Computes `Z[i]` (longest substring starting at `i` matching a prefix of `S`) using a `[L, R]` Z-box.\n"
+            "- **Rabin-Karp (`O(N + M)` average)**: Uses a polynomial rolling hash to match patterns (and multiple patterns via hash sets) in linear expected time."
+        )
+
     # Vector Databases (HNSW vs IVF-PQ) & Hybrid Search
     if any(k in low for k in ("hnsw", "ivf-pq")):
         return (
