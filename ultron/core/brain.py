@@ -14,6 +14,7 @@ from ultron.core.agent_builder import AgentBuilder
 from ultron.core.butler import AIButler
 from ultron.core.llm_providers import extract_json_object
 from ultron.core.safety import PendingAction, RiskLevel, check_command_safety, eval_safe_math, is_within_dir
+from ultron.core.cognition import analyze_cognition, polish_response_text, synthesize_cognitive_response
 from ultron.core.voice import compose_spoken_response
 from ultron.skills import (
     app_verifier,
@@ -89,11 +90,13 @@ class UltronBrain:
         self.history: list[dict[str, str]] = []
         self._last_domain: str = ""
         self._last_task_ref: str = ""
+        self._last_safe_intent: dict[str, Any] | None = None
 
     def new_session(self, title: str = "New Chat") -> dict[str, Any]:
         sess = self.butler.memory.create_session(title)
         self.session_id = sess["id"]
         self.history.clear()
+        self._last_safe_intent = None
         return sess
 
     def switch_session(self, session_id: str) -> None:
@@ -135,27 +138,41 @@ class UltronBrain:
             goal_str = explicit_goal.group(1).strip() if explicit_goal else text
             return self._run_autonomous_goal(goal_str, on_progress=on_progress, source_text=text)
 
-        # 1. Deterministic fast intent routing (single or 'and then' multi-step chains)
-        chained = self._try_chained_steps(text)
-        if chained is not None:
-            res = self._run_chained_intents(chained, original_text=text)
-            return self._finalize(res, user_text=text, action_name="chained")
+        cog = analyze_cognition(text, history=self.history[:-1])
 
-        intent = self._route_offline_intent(text)
-        if intent is not None:
-            res = self._execute_intent(intent, original_text=text)
-            return self._finalize(res, user_text=text, action_name=str(intent.get("action", "")))
+        # 0b. Safe context-aware "do it again" / repeat last action
+        if cog.is_repeat_request:
+            if self._last_safe_intent is not None:
+                res = self._execute_intent(dict(self._last_safe_intent), original_text=text)
+                return self._finalize(res, user_text=text, action_name=str(self._last_safe_intent.get("action", "repeat")))
+            msg = "There's no previous repeatable action in this session yet—tell me what you'd like me to do."
+            return self._finalize(BrainResponse(reply=msg, speak_text=msg), user_text=text, action_name="clarify")
 
-        # Auto-escalate compound action goals ('... and save report', '... and add task ...') to autonomous runner
-        if re.search(
-            r"\band\s+(?:save|write|export|create)\s+(?:a\s+)?(?:report|summary|file|doc|cheatsheet|cheat\s*sheet)|"
-            r"\band\s+(?:add\s+(?:a\s+)?task|remember|save\s+note)\b",
-            text,
-            re.IGNORECASE,
-        ):
-            return self._run_autonomous_goal(text, on_progress=on_progress, source_text=text)
+        # 1. Deterministic fast intent routing (skipped when user is being sarcastic so vents don't hijack tools)
+        if not cog.emotion.is_sarcastic:
+            chained = self._try_chained_steps(text)
+            if chained is not None:
+                res = self._run_chained_intents(chained, original_text=text)
+                return self._finalize(res, user_text=text, action_name="chained", cog=cog)
 
-        # 2. LLM structured tool routing (only if a fast LLM is ready and prompt isn't a pure Q&A/coding prompt)
+            intent = self._route_offline_intent(text)
+            if intent is not None:
+                res = self._execute_intent(intent, original_text=text)
+                act_name = str(intent.get("action", ""))
+                if res.pending_action is None and act_name not in {"smalltalk", "help", "set_llm", "clear_memory"}:
+                    self._last_safe_intent = dict(intent)
+                return self._finalize(res, user_text=text, action_name=act_name, cog=cog)
+
+            # Auto-escalate compound action goals ('... and save report', '... and add task ...') to autonomous runner
+            if re.search(
+                r"\band\s+(?:save|write|export|create)\s+(?:a\s+)?(?:report|summary|file|doc|cheatsheet|cheat\s*sheet)|"
+                r"\band\s+(?:add\s+(?:a\s+)?task|remember|save\s+note)\b",
+                text,
+                re.IGNORECASE,
+            ):
+                return self._run_autonomous_goal(text, on_progress=on_progress, source_text=text)
+
+        # 2. LLM structured tool routing (only when an LLM is ready and prompt is an actionable tool request)
         is_pure_qa = bool(
             re.match(
                 r"^(?:how\s+(?:do\s+i|to|can\s+i|does)|what\s+(?:is|are)|why\s+(?:is|are|does|did|won't|can't)|"
@@ -180,66 +197,58 @@ class UltronBrain:
         has_fast = self.butler.llm.has_fast_llm()
         is_coding_spec = bool(_RE_CODING_SPEC.search(text))
         llm_intent = None
-        if has_fast and not (is_pure_qa and not has_action_hint):
+        if has_fast and not cog.skip_command_router and not (is_pure_qa and not has_action_hint):
             llm_intent = self._try_llm_route(text)
             if llm_intent is not None:
                 if isinstance(llm_intent.get("steps"), list) and llm_intent["steps"]:
                     res = self._run_chained_intents(llm_intent["steps"], original_text=text)
-                    return self._finalize(res, user_text=text, action_name="llm_chain")
+                    return self._finalize(res, user_text=text, action_name="llm_chain", cog=cog)
                 if llm_intent.get("action") != "chat":
                     res = self._execute_intent(llm_intent, original_text=text)
-                    return self._finalize(res, user_text=text, action_name=str(llm_intent.get("action", "")))
+                    return self._finalize(res, user_text=text, action_name=str(llm_intent.get("action", "")), cog=cog)
 
         # 3. Conversational AI Butler (project RAG) or live Web-Surfing Assistant (with follow-up memory)
         proj = self.butler.get_active_project()
         has_strong_rag = False
-        if proj and self.config.ai.use_rag_by_default and has_fast:
+        if proj and self.config.ai.use_rag_by_default and has_fast and not cog.suppress_project_rag:
             hits = self.butler.rag.query(text, top_k=2, collection=proj["name"])
             has_strong_rag = bool(hits and hits[0]["score"] >= 0.35)
 
         if has_strong_rag:
             if on_stream_chunk is not None:
-                proj_name = proj["name"] if proj else ""
-                ctx = self.butler.rag.format_context(text, top_k=self.config.ai.rag_top_k, collection=proj_name)
-                sub_ctx = self.butler.subconscious.recall_context(text, limit=4)
-                chunks: list[str] = []
-                for ch in self.butler.llm.generate_stream(
-                    f"{sub_ctx}\n\nProject Context:\n{ctx}\n\nRequest: {text}".strip(),
-                    system_prompt="You are ULTRON, an advanced Windows 11 AI Butler and coding assistant.",
-                ):
-                    chunks.append(ch)
-                    on_stream_chunk(ch)
-                if chunks:
-                    reply = "".join(chunks).strip()
-                    return self._finalize(
-                        BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)),
-                        user_text=text,
-                        action_name="rag_stream",
-                    )
+                streamed = self._try_stream_chat(text, on_stream_chunk, action_name="rag_stream", cog=cog)
+                if streamed is not None:
+                    return streamed
             chat_res = self.butler.chat_with_context(
                 text, session_id=self.session_id, extra_history=self.history[:-1]
             )
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
-                return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="rag_chat")
+                return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="rag_chat", cog=cog)
 
-        is_casual_greet = bool(
+        is_casual_greet = cog.intent_category in {"casual_conversation", "emotional_support", "humor_sarcasm"} or bool(
             re.match(
                 r"^(?:how\s+are\s+you(?:\s+doing)?(?:\s+today)?|what(?:'s|\s+is)\s+up|good\s+(?:morning|afternoon|evening)(?:\s+ultron)?)\b[!?. ]*$",
                 text,
                 re.IGNORECASE,
             )
         )
-        wants_live_web = (not is_casual_greet) and bool(
+        wants_live_web = (not is_casual_greet) and (not cog.suppress_web_search) and bool(
             re.search(
-                r"\b(?:latest|today|yesterday|news|current|currently|weather|price|stock|score|who\s+won|"
+                r"\b(?:latest|news|current|currently|weather|price|stock|score|who\s+won|"
+                r"today'?s\s+(?:news|weather|price|stock|score|match|game)|(?:news|weather|price|score|match|happened)\s+today|"
                 r"release\s+date|2025|2026|search\s+online|web\s+search|with\s+sources?|show\s+sources?|cite\s+sources?|include\s+links?)\b",
                 text,
                 re.IGNORECASE,
             )
         )
-        use_web_first = self.config.web.enabled and (not has_fast or wants_live_web) and not (is_coding_spec and not wants_live_web)
+        use_web_first = (
+            self.config.web.enabled
+            and (not has_fast or wants_live_web)
+            and not (is_coding_spec and not wants_live_web)
+            and not (cog.suppress_web_search and not wants_live_web)
+        )
         from ultron.core import universal_assistant as ua
 
         ambig_reply = ua.detect_ambiguous_request(
@@ -248,7 +257,7 @@ class UltronBrain:
             history=self.history[:-1],
         )
         if ambig_reply and not wants_live_web:
-            return self._finalize(BrainResponse(reply=ambig_reply, speak_text=ambig_reply), user_text=text, action_name="clarify")
+            return self._finalize(BrainResponse(reply=ambig_reply, speak_text=ambig_reply), user_text=text, action_name="clarify", cog=cog)
 
         if not has_fast and not wants_live_web:
             health_snap = None
@@ -265,6 +274,17 @@ class UltronBrain:
                     BrainResponse(reply=univ, speak_text=compose_spoken_response(univ, user_name=self.config.user_name)),
                     user_text=text,
                     action_name="universal_offline",
+                    cog=cog,
+                )
+            cog_offline = synthesize_cognitive_response(
+                text, cog, self.history[:-1], user_name=self.config.user_name
+            )
+            if cog_offline:
+                return self._finalize(
+                    BrainResponse(reply=cog_offline, speak_text=compose_spoken_response(cog_offline, user_name=self.config.user_name)),
+                    user_text=text,
+                    action_name="cognitive",
+                    cog=cog,
                 )
 
         if use_web_first:
@@ -297,31 +317,19 @@ class UltronBrain:
         llm_err = ""
         if has_fast:
             if on_stream_chunk is not None:
-                sub_ctx = self.butler.subconscious.recall_context(text, limit=4)
-                chunks: list[str] = []
-                for ch in self.butler.llm.generate_stream(
-                    f"{sub_ctx}\n\n{text}".strip(),
-                    system_prompt="You are ULTRON, an intelligent Windows 11 AI Butler.",
-                ):
-                    chunks.append(ch)
-                    on_stream_chunk(ch)
-                if chunks:
-                    reply = "".join(chunks).strip()
-                    return self._finalize(
-                        BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)),
-                        user_text=text,
-                        action_name="llm_stream",
-                    )
+                streamed = self._try_stream_chat(text, on_stream_chunk, action_name="llm_stream", cog=cog)
+                if streamed is not None:
+                    return streamed
             chat_res = self.butler.chat_with_context(
                 text, session_id=self.session_id, extra_history=self.history[:-1]
             )
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
-                return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="llm_chat")
+                return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="llm_chat", cog=cog)
             llm_err = str(chat_res.get("error") or "").strip()
 
-        if self.config.web.enabled and not use_web_first and not (is_coding_spec and not wants_live_web):
+        if self.config.web.enabled and not use_web_first and not (is_coding_spec and not wants_live_web) and not (cog.suppress_web_search and not wants_live_web):
             web_res = web_agent.answer_with_web_surf(
                 text,
                 self.config.web,
@@ -342,6 +350,19 @@ class UltronBrain:
                     ),
                     user_text=text,
                     action_name="web_surf",
+                    cog=cog,
+                )
+
+        if not has_fast:
+            cog_fallback = synthesize_cognitive_response(
+                text, cog, self.history[:-1], user_name=self.config.user_name
+            )
+            if cog_fallback:
+                return self._finalize(
+                    BrainResponse(reply=cog_fallback, speak_text=compose_spoken_response(cog_fallback, user_name=self.config.user_name)),
+                    user_text=text,
+                    action_name="cognitive",
+                    cog=cog,
                 )
 
         if llm_err:
@@ -430,9 +451,41 @@ class UltronBrain:
             ok=bool(res.get("ok", True)),
         )
 
+    def _try_stream_chat(
+        self,
+        text: str,
+        on_stream_chunk: Any,
+        action_name: str = "llm_stream",
+        cog: Any = None,
+    ) -> BrainResponse | None:
+        """Stream multi-turn context-aware response using Butler's full payload builder."""
+        sys_prompt, msgs, temp, _ = self.butler.prepare_chat_payload(
+            text, session_id=self.session_id, extra_history=self.history[:-1]
+        )
+        chunks: list[str] = []
+        for ch in self.butler.llm.generate_stream(
+            text,
+            system_prompt=sys_prompt,
+            temperature=temp,
+            messages=msgs,
+        ):
+            chunks.append(ch)
+            on_stream_chunk(ch)
+        if not chunks:
+            return None
+        reply = "".join(chunks).strip()
+        return self._finalize(
+            BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)),
+            user_text=text,
+            action_name=action_name,
+            cog=cog,
+        )
+
     def _finalize(
-        self, res: BrainResponse, user_text: str = "", action_name: str = "", ok: bool = True
+        self, res: BrainResponse, user_text: str = "", action_name: str = "", ok: bool = True, cog: Any = None
     ) -> BrainResponse:
+        if cog is not None and action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "cognitive"}:
+            res.reply = polish_response_text(res.reply, cog)
         if not res.speak_text and res.reply:
             res.speak_text = compose_spoken_response(
                 res.reply, user_name=self.config.user_name

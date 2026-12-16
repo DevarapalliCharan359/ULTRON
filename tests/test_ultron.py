@@ -3045,6 +3045,103 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_cognitive_emotional_contextual_human_like_architecture(self) -> None:
+        from ultron.core.cognition import analyze_cognition, analyze_emotion, polish_response_text
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = True
+            brain = UltronBrain(cfg)
+            try:
+                brain.butler.subconscious.learn_fact("User prefers Python 3.12 and dark themes", kind="preference", topic="python")
+                # Unrelated memory must NOT pollute emotional/casual recall queries
+                self.assertEqual(brain.butler.subconscious.recall_context("I'm having a terrible day"), "")
+
+                with patch("ultron.skills.web_agent.answer_with_web_surf") as mock_web:
+                    # 1. Natural casual conversation
+                    r_greet = brain.process("Hey ULTRON, how are you?").reply.lower()
+                    self.assertTrue("well" in r_greet or "smoothly" in r_greet or "online" in r_greet)
+
+                    # 2. Sarcasm & humor recognition (no false OS command or web scrape; no sarcastic preference storage)
+                    r_sarc = brain.process("Oh great, Edge crashed with 40 tabs open lol").reply.lower()
+                    self.assertIn("sarcasm", r_sarc + " " + (" ".join(analyze_emotion("Oh great, Edge crashed with 40 tabs open lol").cues)))
+                    self.assertTrue("broke" in r_sarc or "timing" in r_sarc or "froze" in r_sarc)
+                    r_joke = brain.process("Tell me a joke").reply.lower()
+                    self.assertIn("join", r_joke)
+
+                    # 3. Emotional sensitivity (sadness + stress without fake human feeling claims or stale leakage)
+                    r_sad = brain.process("I'm having a terrible day.").reply.lower()
+                    self.assertIn("sorry", r_sad)
+                    self.assertNotIn("as an ai", r_sad)
+                    r_stress = brain.process("I'm so stressed out about my interview tomorrow!").reply.lower()
+                    self.assertIn("your interview tomorrow", r_stress)
+                    self.assertNotIn("edge crashed", r_stress)
+
+                    # 4. Critical reasoning & flawed-assumption rejection + opinion evaluation
+                    r_sec = brain.process("Should I store user passwords with plain SHA-256 and turn off HTTPS internally for speed?").reply.lower()
+                    self.assertIn("argon2id", r_sec)
+                    self.assertIn("zero-trust", r_sec)
+                    r_eval = brain.process("What do you think about using eval() on JSON strings from users?").reply.lower()
+                    self.assertIn("json.loads", r_eval)
+
+                    r_no_idea = brain.process("What do you think about this idea?").reply.lower()
+                    self.assertIn("idea", r_no_idea)
+                    brain.process("Today I'm planning a CLI tool that summarizes local PDFs for students.")
+                    r_idea = brain.process("What do you think about this idea?").reply.lower()
+                    self.assertTrue("risk" in r_idea or "assumption" in r_idea)
+                    self.assertIn("pdf", r_idea)
+
+                    # 5. Problem-solving (UI freeze + Python debug) & adaptive retry after failed attempt
+                    r_freeze = brain.process("My app keeps freezing whenever I click export").reply.lower()
+                    self.assertIn("ui", r_freeze)
+                    r_py = brain.process("My Python program isn't working.").reply.lower()
+                    self.assertTrue("traceback" in r_py or "symptom" in r_py)
+                    r_retry = brain.process("that didn't work, it's still failing").reply.lower()
+                    self.assertTrue("different" in r_retry or "approach" in r_retry)
+
+                    # 6. Meta-memory query within session + task switch + "do it again"
+                    r_meta = brain.process("What did I say earlier?").reply.lower()
+                    self.assertTrue("earlier" in r_meta and ("cli tool" in r_meta or "failing" in r_meta or "pdf" in r_meta))
+                    r_h1 = brain.process("system health").reply.lower()
+                    self.assertIn("cpu", r_h1)
+                    r_h2 = brain.process("do it again").reply.lower()
+                    self.assertIn("cpu", r_h2)
+
+                    # No emotional/sarcastic/casual/opinion/troubleshoot prompt leaked to Bing search
+                    self.assertFalse(mock_web.called)
+
+                # 7. Multi-turn streaming parity with adaptive tone, full history, and preamble polishing
+                cfg.ai.provider = "gemini"
+                cfg.ai.gemini_api_key = "fake-key-for-mock"
+                captured_stream: list[dict[str, Any]] = []
+                streamed_chunks: list[str] = []
+
+                def _fake_stream(prompt: str, system_prompt: str = "", temperature: float = 0.2, messages: Any = None, **kw: Any) -> Any:
+                    captured_stream.append({"sys": system_prompt, "msgs": messages, "temp": temperature})
+                    yield "Certainly! "
+                    yield "Here's a quick thought."
+
+                cog_s = analyze_cognition("I'm feeling really anxious today")
+                self.assertEqual(cog_s.intent_category, "emotional_support")
+                self.assertEqual(cog_s.tone_mode, "empathetic")
+                self.assertEqual(polish_response_text("Certainly! Take things one step at a time.", cog_s), "Take things one step at a time.")
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                    brain.butler.llm, "generate_stream", side_effect=_fake_stream
+                ):
+                    r_stream = brain.process("I feel so overwhelmed with this project.", on_stream_chunk=streamed_chunks.append)
+                self.assertEqual(len(captured_stream), 1)
+                self.assertIn("empathetic", captured_stream[0]["sys"].lower())
+                self.assertTrue(len(captured_stream[0]["msgs"]) >= 3)
+                self.assertGreaterEqual(captured_stream[0]["temp"], 0.6)
+                self.assertEqual(r_stream.reply, "Here's a quick thought.")
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

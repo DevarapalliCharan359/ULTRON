@@ -91,7 +91,7 @@ _RE_CASUAL_CHAT = re.compile(
 )
 _RE_OPINION = re.compile(
     r"\b(?:what\s+do\s+you\s+think(?:\s+about|\s+of)?|your\s+(?:honest\s+)?(?:opinion|take|thoughts)\s+(?:on|about)|"
-    r"do\s+you\s+agree|critique|evaluate|is\s+(?:this|that|it)\s+a\s+good\s+idea|should\s+i\s+(?:use|build|choose|quit|switch))\b",
+    r"do\s+you\s+agree|critique|evaluate|is\s+(?:this|that|it)\s+a\s+good\s+idea|should\s+(?:i|we)\s+\w+)\b",
     re.IGNORECASE,
 )
 _RE_TROUBLESHOOT = re.compile(
@@ -133,6 +133,13 @@ _RE_STOPWORDS = {
     "were", "would", "could", "should", "just", "very", "really", "actually", "today",
     "there", "here", "make", "made", "want", "need", "know", "like", "good", "well",
 }
+
+
+_RE_PERSONAL_SHARE = re.compile(
+    r"^(?:(?:today|lately|right\s+now|this\s+week)[,\s]+)?i(?:'m|\s+am|\s+was|\s+have|\s+just)?\s+(?:planning|thinking\s+(?:of|about)|"
+    r"working\s+on|building|trying\s+to|starting|hoping\s+to|considering)\b",
+    re.IGNORECASE,
+)
 
 
 def analyze_emotion(text: str) -> EmotionalProfile:
@@ -197,6 +204,13 @@ def analyze_emotion(text: str) -> EmotionalProfile:
     )
 
 
+_RE_NEEDS_COREF = re.compile(
+    r"(?:\b(?:it|that|this\s+(?:idea|plan|approach|one)|the\s+(?:previous|last)\s+one|same\s+(?:thing|error|issue|problem)|earlier|before)\b|"
+    r"^(?:why|how\s+so|elaborate|explain\s+more|tell\s+me\s+more)\??$)",
+    re.IGNORECASE,
+)
+
+
 def _extract_subject_from_history(history: list[dict[str, str]]) -> str:
     """Extract the most salient topic or entity discussed in recent turns."""
     for msg in reversed(history):
@@ -206,6 +220,8 @@ def _extract_subject_from_history(history: list[dict[str, str]]) -> str:
         if not content or len(content) < 4:
             continue
         if _RE_REPEAT.match(content) or _RE_META_MEMORY.search(content):
+            continue
+        if _RE_CASUAL_CHAT.match(content) or _RE_SARCASM.search(content) or _RE_HUMOR.search(content):
             continue
         # Skip short pronoun-only follow-ups so we reach the substantive topic turn
         if len(content.split()) <= 4 and re.search(r"\b(?:it|that|this|earlier|more|why)\b", content, re.I):
@@ -222,7 +238,10 @@ def _has_idea_in_history(history: list[dict[str, str]]) -> str:
         c = str(msg.get("content", "")).strip()
         if _RE_OPINION.search(c) and len(c.split()) < 10:
             continue
-        if len(c.split()) >= 5 or re.search(r"\b(?:idea|plan|app|project|startup|switch|build|proposal)\b", c, re.I):
+        # Never confuse emotional venting, sarcasm, or jokes with a proposed idea/plan
+        if _RE_SAD.search(c) or _RE_ANXIOUS.search(c) or _RE_FRUSTRATED.search(c) or _RE_SARCASM.search(c) or _RE_HUMOR.search(c):
+            continue
+        if re.search(r"\b(?:idea|plan|planning|propos(?:e|al)|app|tool|project|startup|switch|build(?:ing)?|design|architecture|concept|approach|what\s+if)\b", c, re.I):
             return c[:220]
     return ""
 
@@ -238,10 +257,10 @@ def analyze_cognition(text: str, history: list[dict[str, str]] | None = None) ->
     contradicts = bool(_RE_CORRECTION.match(s))
     is_meta_mem = bool(_RE_META_MEMORY.search(s))
     is_repeat = bool(_RE_REPEAT.match(s))
-    resolved_subj = _extract_subject_from_history(hist)
+    needs_ref = bool(_RE_NEEDS_COREF.search(s)) or prior_failed or is_meta_mem
+    resolved_subj = _extract_subject_from_history(hist) if needs_ref else ""
 
-    # Check prior technical context for references like "it", "this idea", "my program"
-    session_topic = resolved_subj
+    session_topic = _extract_subject_from_history(hist)
     explicit_cmd = bool(_RE_EXPLICIT_CMD.match(s))
 
     # 1. Determine communicative intent without forcing everything into commands
@@ -288,18 +307,28 @@ def analyze_cognition(text: str, history: list[dict[str, str]] | None = None) ->
         suppress_rag = True
         suppress_web = True
         skip_router = True
+    elif _RE_PERSONAL_SHARE.match(s) and not _RE_EXPLICIT_CMD.match(s):
+        intent_cat = "casual_conversation"
+        tone = "warm_casual"
+        temp = 0.55
+        suppress_web = True
+        skip_router = True
     elif _RE_OPINION.search(s):
         intent_cat = "opinion_critique"
         tone = "analytical"
         temp = 0.35
         suppress_web = True
         skip_router = True
-        if re.search(r"\b(?:this|that)\s+idea\b|\babout\s+(?:it|this|that)\b", low) and len(s.split()) <= 10:
+        if re.search(r"\b(?:this|that)\s+idea\b|\b(?:about|of)\s+(?:it|this|that)\s*\??$", low):
             idea = _has_idea_in_history(hist)
             if idea:
                 resolved_subj = idea
             else:
                 missing_hint = "need_idea"
+        else:
+            m_topic = re.search(r"(?:think\s+(?:about|of)|opinion\s+(?:on|about)|should\s+i)\s+(.+)$", s, re.I)
+            if m_topic:
+                resolved_subj = m_topic.group(1).strip().rstrip("?!.")
     elif _RE_TROUBLESHOOT.search(s) or prior_failed or emo.primary_emotion == "confused_uncertain":
         intent_cat = "troubleshooting_problem"
         tone = "empathetic" if emo.primary_emotion in {"frustrated_angry", "confused_uncertain"} else "diagnostic"
@@ -494,7 +523,12 @@ def synthesize_cognitive_response(
                 "Do you want to vent about what happened, or would a small distraction or breaking one nagging thing down together help right now?"
             )
         if emo == "stressed_anxious":
-            ctx_note = f" Especially around {cog.resolved_subject[:80]}." if cog.resolved_subject else ""
+            about_m = re.search(r"\b(?:about|because\s+of|over)\s+([^.!?\n]{3,90})", s, re.I)
+            reason = about_m.group(1).strip() if about_m else cog.resolved_subject[:80]
+            if reason:
+                reason = re.sub(r"\bmy\b", "your", reason, flags=re.I)
+                reason = re.sub(r"\bi(?:'m|\s+am)\b", "you're", reason, flags=re.I)
+            ctx_note = f", especially around {reason}." if reason else "."
             return (
                 f"That sounds genuinely stressful{ctx_note} Take a breath—you don't have to solve the entire pile at once. "
                 "Tell me the single most urgent piece on your plate and we can tackle just that first step together, or we can keep it low-key if you just need to talk through it."
@@ -530,10 +564,14 @@ def synthesize_cognitive_response(
             return f"Running smoothly and glad to chat, {user_name}. How's your day treating you?"
         if re.search(r"\b(?:you\s+there|awake|anyone\s+there)\b", low):
             return f"Right here, {user_name}. What's on your mind?"
+        if _RE_PERSONAL_SHARE.match(s):
+            return (
+                f"Got it—that sounds interesting. Want to walk through how you're approaching it, or get feedback on the tradeoffs?"
+            )
         if len(s.split()) <= 14:
             return f"I'm with you, {user_name}—what would you like to dive into or talk through?"
 
-    # 5. Opinion & critical evaluation ("What do you think about this idea?")
+    # 5. Opinion & critical evaluation ("What do you think about this idea?", flawed assumptions)
     if cog.intent_category == "opinion_critique":
         if cog.missing_info_hint == "need_idea":
             return (
@@ -541,7 +579,27 @@ def synthesize_cognitive_response(
                 "What's the idea, who is it for, and what's the main constraint you care about?"
             )
         target = cog.resolved_subject or s
-        if re.search(r"\b(?:what\s+do\s+you\s+think|this\s+idea|honest\s+(?:take|opinion))\b", low) and cog.resolved_subject:
+        t_low = (s + " " + target).lower()
+        flaws: list[str] = []
+        if "eval(" in t_low or ("eval" in t_low and "json" in t_low):
+            flaws.append(
+                "**Critical security flaw (`eval()` on untrusted input)**: Using `eval()` on user-supplied strings enables **arbitrary Remote Code Execution (RCE)**. Use strict `json.loads()` (or `ast.literal_eval()` only for trusted Python literals)."
+            )
+        if re.search(r"\b(?:sha-?256|md5|sha1|plain(?:text)?)\b", t_low) and "password" in t_low:
+            flaws.append(
+                "**Password storage flaw (fast hash without work factor)**: Plain `SHA-256`/`MD5` hashes billions of guesses per second on modern GPUs and lacks unique per-user salts. Use **`Argon2id`** (or `bcrypt`/`scrypt`) with unique random salts."
+            )
+        if re.search(r"\b(?:turn\s+off|disable|skip|without)\b.*\b(?:https|tls|ssl|auth)\b", t_low):
+            flaws.append(
+                "**Transport security flaw (disabling HTTPS/TLS internally)**: Assumes the internal network can never be compromised (violates **Zero-Trust** and exposes credentials/tokens to lateral movement), while TLS session resumption adds negligible latency."
+            )
+        if flaws:
+            return (
+                "**Honest Assessment — Do Not Ship That As-Is:**\n"
+                + "\n".join(f"- {f}" for f in flaws)
+                + "\n- **Verdict**: Keep the fast, standard alternatives above rather than trading critical security invariants for marginal convenience or micro-latency."
+            )
+        if cog.resolved_subject:
             return (
                 f"Looking objectively at \"{target[:140]}\":\n"
                 "- **Biggest upside**: Clearly solves a concrete workflow pain if the target user experiences it frequently.\n"
@@ -549,7 +607,7 @@ def synthesize_cognitive_response(
                 "- **Practical next step**: Test the core value proposition in 48 hours with the smallest possible prototype before over-engineering. What constraint worries you most—scope, feasibility, or adoption?"
             )
 
-    # 6. Diagnostic problem solving & adaptive failure recovery ("My Python program isn't working" / "That didn't work")
+    # 6. Diagnostic problem solving & adaptive failure recovery ("My Python program isn't working" / app freezes)
     if cog.intent_category == "troubleshooting_problem":
         if cog.prior_failed_attempt:
             last_ctx = f" after `{cog.resolved_subject[:80]}`" if cog.resolved_subject else ""
@@ -559,12 +617,12 @@ def synthesize_cognitive_response(
                 "2. Check if anything changed in inputs, environment variables, or file paths right before the failure.\n"
                 "3. Isolate a 5-line minimal reproduction so we separate logic bugs from environment issues."
             )
-        if re.search(r"\bpython\b", low) or "program" in low or "script" in low or "code" in low:
+        if any(k in low for k in ("freeze", "freezing", "hang", "hanging", "unresponsive")):
             return (
-                "Let's narrow down why it isn't working rather than guessing:\n"
-                "1. **What symptom do you see?** (traceback, wrong output, hang, or silent exit?)\n"
-                "2. **Share the traceback or the relevant 10–25 lines** along with what input you passed and what output you expected.\n"
-                "Paste that here and I'll pinpoint the root cause right away."
+                "**Likely Root Cause — UI / Main-Thread Blocking:**\n"
+                "1. When an app freezes on an action (such as export or heavy disk I/O), synchronous work is usually running on the UI event loop.\n"
+                "2. **Check next**: Move the work to a background worker thread/async task, stream/chunk large writes instead of loading everything in memory, and verify no mutex/lock deadlock occurs on callback.\n"
+                "Share your framework or the handler code if you want me to pinpoint the blocking call."
             )
         if cog.emotion.primary_emotion == "confused_uncertain":
             topic_note = f" around **{cog.resolved_subject[:80]}**" if cog.resolved_subject else ""
@@ -572,5 +630,11 @@ def synthesize_cognitive_response(
                 f"No problem at all—let's slow down and untangle it step by step{topic_note}. "
                 "Tell me which single step stopped making sense, and we'll build cleanly from there."
             )
+        return (
+            "Let's narrow down the root cause rather than guessing:\n"
+            "1. **What symptom do you see?** (traceback/exception, wrong output, UI freeze, or silent exit?)\n"
+            "2. **Share the exact error message or the relevant 10–25 lines** along with what input triggered it.\n"
+            "Drop those details here and I'll isolate the bug right away."
+        )
 
     return None
