@@ -164,6 +164,8 @@ def _err_msg(err: Any) -> str:
 
 def list_mcp_tools(mcp_cfg: MCPConfig, server_name: str, web_cfg: WebConfig | None = None) -> dict[str, Any]:
     """Discover available tools exposed by an MCP server."""
+    if mcp_cfg is None or not server_name or not isinstance(server_name, str) or not server_name.strip():
+        return {"ok": False, "tools": [], "message": "MCP config and server name are required."}
     res = _dispatch_rpc(mcp_cfg, server_name, "tools/list", {}, web_cfg=web_cfg)
     if "error" in res:
         msg = _err_msg(res["error"])
@@ -184,6 +186,8 @@ def call_mcp_tool(
     web_cfg: WebConfig | None = None,
 ) -> dict[str, Any]:
     """Invoke a tool on an MCP server and extract human-readable content."""
+    if mcp_cfg is None or not server_name or not isinstance(server_name, str) or not server_name.strip() or not tool_name or not isinstance(tool_name, str) or not tool_name.strip():
+        return {"ok": False, "message": "MCP config, server name, and tool name are required."}
     res = _dispatch_rpc(
         mcp_cfg,
         server_name,

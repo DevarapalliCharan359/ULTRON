@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        kt_m = re.search(r"\bkendall\s+tau\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if kt_m:
+            return {"action": "kendall_tau", "x": kt_m.group(1), "y": kt_m.group(2)}
+
+        chi_m = re.search(r"\bchi-square\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if chi_m:
+            return {"action": "chi_square", "obs": chi_m.group(1), "exp": chi_m.group(2)}
+
+        br_m = re.search(r"\bbrier\s+score\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if br_m:
+            return {"action": "brier_score", "probs": br_m.group(1), "outcomes": br_m.group(2)}
+
         lr_m = re.search(r"\blinear\s+regression\s+of\s+\[([^\]]*)\]\s+and\s+\[([^\]]*)\]", cmd_low)
         if lr_m and "predict" not in cmd_low:
             return {"action": "linear_regression_vec", "x": lr_m.group(1), "y": lr_m.group(2)}
@@ -1921,6 +1933,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        kt_m = re.search(r"\bkendall\s+tau\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if kt_m:
+            return {"action": "kendall_tau", "x": kt_m.group(1), "y": kt_m.group(2)}
+
+        chi_m = re.search(r"\bchi-square\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if chi_m:
+            return {"action": "chi_square", "obs": chi_m.group(1), "exp": chi_m.group(2)}
+
+        br_m = re.search(r"\bbrier\s+score\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if br_m:
+            return {"action": "brier_score", "probs": br_m.group(1), "outcomes": br_m.group(2)}
+
         lr_m = re.search(r"\blinear\s+regression\s+of\s+\[([^\]]*)\]\s+and\s+\[([^\]]*)\]", cmd_low)
         if lr_m and "predict" not in cmd_low:
             return {"action": "linear_regression_vec", "x": lr_m.group(1), "y": lr_m.group(2)}
@@ -3703,6 +3727,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "kendall_tau":
+            return BrainResponse(reply=self._compute_kendall_tau(intent.get("x", ""), intent.get("y", "")))
+        if action == "chi_square":
+            return BrainResponse(reply=self._compute_chi_square(intent.get("obs", ""), intent.get("exp", "")))
+        if action == "brier_score":
+            return BrainResponse(reply=self._compute_brier_score(intent.get("probs", ""), intent.get("outcomes", "")))
         if action == "linear_regression_vec":
             return BrainResponse(reply=self._compute_linear_regression(intent.get("x", ""), intent.get("y", "")))
         if action == "iqr":
@@ -3858,6 +3888,12 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "kendall_tau":
+            return BrainResponse(reply=self._compute_kendall_tau(intent.get("x", ""), intent.get("y", "")))
+        if action == "chi_square":
+            return BrainResponse(reply=self._compute_chi_square(intent.get("obs", ""), intent.get("exp", "")))
+        if action == "brier_score":
+            return BrainResponse(reply=self._compute_brier_score(intent.get("probs", ""), intent.get("outcomes", "")))
         if action == "linear_regression_vec":
             return BrainResponse(reply=self._compute_linear_regression(intent.get("x", ""), intent.get("y", "")))
         if action == "iqr":
@@ -6557,6 +6593,59 @@ class UltronBrain:
         val = _median(devs)
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
         return f"**Median Absolute Deviation (MAD):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_kendall_tau(x_str: str, y_str: str) -> str:
+        try:
+            xs = [float(v.strip()) for v in x_str.split(",") if v.strip()]
+            ys = [float(v.strip()) for v in y_str.split(",") if v.strip()]
+        except ValueError:
+            return "Kendall Tau error: vectors must contain numeric values."
+        if len(xs) != len(ys) or len(xs) < 2:
+            return "Kendall Tau error: vectors must have the same length and at least 2 elements."
+        n = len(xs)
+        concordant = discordant = 0
+        for i in range(n):
+            for j in range(i + 1, n):
+                dx = xs[i] - xs[j]
+                dy = ys[i] - ys[j]
+                prod = dx * dy
+                if prod > 0:
+                    concordant += 1
+                elif prod < 0:
+                    discordant += 1
+        den = n * (n - 1) / 2.0
+        val = (concordant - discordant) / den
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Kendall's Tau (`tau`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_chi_square(obs_str: str, exp_str: str) -> str:
+        try:
+            obs = [float(v.strip()) for v in obs_str.split(",") if v.strip()]
+            exp = [float(v.strip()) for v in exp_str.split(",") if v.strip()]
+        except ValueError:
+            return "Chi-Square error: vectors must contain numeric values."
+        if len(obs) != len(exp) or not obs:
+            return "Chi-Square error: observed and expected must have the same non-zero length."
+        if any(e <= 0.0 for e in exp):
+            return "Chi-Square error: all expected counts must be positive."
+        val = sum(((o - e) ** 2) / e for o, e in zip(obs, exp))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Chi-Square (`chi2`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_brier_score(probs_str: str, out_str: str) -> str:
+        try:
+            ps = [float(v.strip()) for v in probs_str.split(",") if v.strip()]
+            ys = [float(v.strip()) for v in out_str.split(",") if v.strip()]
+        except ValueError:
+            return "Brier Score error: vectors must contain numeric values."
+        if len(ps) != len(ys) or not ps:
+            return "Brier Score error: probabilities and outcomes must have the same non-zero length."
+        val = sum((p - y) ** 2 for p, y in zip(ps, ys)) / len(ps)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Brier Score:** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

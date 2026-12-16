@@ -241,6 +241,32 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # HTTP/3 & QUIC Protocol (0-RTT, Head-of-Line Blocking)
+    if any(k in low for k in ("http/3", "quic", "head-of-line")):
+        return (
+            "**HTTP/3 & QUIC Protocol:**\n"
+            "- **UDP-Based Transport**: QUIC runs over UDP with built-in TLS 1.3 encryption and independent multiplexed streams.\n"
+            "- **No Transport Head-of-Line Blocking**: A lost packet in one stream only stalls that stream, unlike HTTP/2 over TCP where one lost packet stalls all streams.\n"
+            "- **0-RTT Connection Resumption & Connection Migration**: Connection IDs survive IP/network switches (Wi-Fi to cellular) without re-handshaking."
+        )
+
+    # Write-Through vs Write-Back vs Write-Around Cache
+    if any(k in low for k in ("write-through", "write-back", "write-around")):
+        return (
+            "**Cache Write Policies:**\n"
+            "- **Write-Through**: Writes to both cache and backing store synchronously; strong consistency and simple recovery, higher write latency.\n"
+            "- **Write-Back (Write-Behind)**: Writes to cache immediately and flushes asynchronously; lowest write latency and write coalescing, but risks data loss on crash without replication/WAL.\n"
+            "- **Write-Around**: Writes directly to backing store, bypassing cache; prevents write-heavy workloads from evicting hot read items."
+        )
+
+    # Bellman-Ford & Floyd-Warshall Shortest Paths
+    if any(k in low for k in ("bellman-ford", "floyd-warshall")):
+        return (
+            "**Bellman-Ford & Floyd-Warshall Shortest Paths:**\n"
+            "- **Bellman-Ford (`O(V * E)`)**: Single-source shortest paths supporting **negative edge weights** and detecting **negative-weight cycles** via `V - 1` edge relaxations.\n"
+            "- **Floyd-Warshall (`O(V^3)`)**: All-pairs shortest paths via dynamic programming over intermediate vertices `k` (`dist[i][j] = min(dist[i][j], dist[i][k] + dist[k][j])`)."
+        )
+
     # TLS 1.3 Handshake & 0-RTT Resumption
     if any(k in low for k in ("tls 1.3", "0-rtt", "tls handshake")):
         return (

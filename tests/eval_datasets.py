@@ -93,6 +93,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-78", "question": "sample covariance of [1, 2, 3] and [2, 4, 6]", "answer": "#### 2"},
     {"id": "GSM-79", "question": "interquartile range of [1, 2, 3, 4, 5, 6, 7, 8]", "answer": "#### 4"},
     {"id": "GSM-80", "question": "median absolute deviation of [1, 1, 2, 2, 4, 6, 9]", "answer": "#### 1"},
+    {"id": "GSM-81", "question": "kendall tau of [1, 2, 3, 4] and [1, 2, 3, 4]", "answer": "#### 1"},
+    {"id": "GSM-82", "question": "chi-square of observed [10, 20] and expected [10, 10]", "answer": "#### 10"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -545,6 +547,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def mad(xs: list[float]) -> float:\n    s = sorted(xs)\n    m = s[len(s) // 2]\n    d = sorted(abs(x - m) for x in s)\n    return float(d[len(d) // 2])\n",
         "expect_clean": True,
         "tests": ["assert mad([1, 1, 2, 2, 4, 6, 9]) == 1.0"],
+    },
+    {
+        "id": "HE-77",
+        "code": "def chi_square(obs: list[float], exp: list[float]) -> float:\n    return sum(((o - e) ** 2) / e for o, e in zip(obs, exp))\n",
+        "expect_clean": True,
+        "tests": ["assert chi_square([10, 20], [10, 10]) == 10.0"],
+    },
+    {
+        "id": "HE-78",
+        "code": "def brier_score(probs: list[float], y: list[float]) -> float:\n    return sum((p - t) ** 2 for p, t in zip(probs, y)) / len(probs)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(brier_score([0.8, 0.2], [1.0, 0.0]) - 0.04) < 1e-9"],
     },
 ]
 

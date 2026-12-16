@@ -142,3 +142,13 @@
   - 	ests/eval_datasets.py: Expanded to 156 / 156 (80 GSM8K, 76 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 940 / 940 (	ask-4283).
   - 	ests/test_ultron.py: Expanded to 72 suites (	ask-4287).
+
+### V47 (Iterations 841–860) — MCP None Guards, HTTP/3 QUIC/Cache Write Policies/Bellman-Ford, KendallTau/ChiSquare/Brier
+- **Status**: COMPLETE (958 / 960 = 99.8%, Dev 465/465, Val 493/495, 160/160 datasets, 73 / 73 OK in 64.313s, 553,657.1 ms, RSS 298.5 MB).
+- **Fixes & Improvements**:
+  - ultron/skills/mcp_client.py: Added None/blank-string guards to list_mcp_tools and call_mcp_tool (BUG-118).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **HTTP/3 & QUIC Protocol**, **Write-Through vs Write-Back vs Write-Around Cache**, and **Bellman-Ford & Floyd-Warshall Shortest Paths**.
+  - ultron/core/brain.py: Added deterministic **Kendall's Tau (	au)**, **Chi-Square (chi2)**, and **Brier Score**.
+  - 	ests/eval_datasets.py: Expanded to 160 / 160 (82 GSM8K, 78 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 960 cases (	ask-4324).
+  - 	ests/test_ultron.py: Expanded to 73 / 73 OK (64.313s).

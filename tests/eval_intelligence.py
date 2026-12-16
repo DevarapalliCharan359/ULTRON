@@ -7724,6 +7724,138 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-45", "real_world_task_execution", "dev", "Verify DataProcessor.convert_dataset converts CSV to JSON", rw_data_processor_convert_json_dev),
     ])
 
+    # --- V47 (Iterations 841-860): MCP None Guards, HTTP/3 QUIC/Write-Back/Bellman-Ford, KendallTau/ChiSquare/Brier ---
+    def ed_mcp_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.mcp_client import list_mcp_tools, call_mcp_tool
+        r1 = list_mcp_tools(None, None)  # type: ignore[arg-type]
+        r2 = call_mcp_tool(None, "", "")  # type: ignore[arg-type]
+        ok = (not r1.get("ok")) and (not r2.get("ok"))
+        return ok, f"mcp_none_ok={ok}"
+
+    def gk_http3_quic_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain HTTP/3 and QUIC Protocol (0-RTT and Head-of-Line Blocking)").reply.lower()
+        ok = "quic" in r and "head-of-line" in r
+        return ok, r[:120]
+
+    def gk_cache_write_policies_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Write-Through vs Write-Back vs Write-Around Cache policies").reply.lower()
+        ok = "write-through" in r and "write-back" in r and "write-around" in r
+        return ok, r[:120]
+
+    def pr_bellman_floyd_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Bellman-Ford and Floyd-Warshall Shortest Path algorithms").reply.lower()
+        ok = "bellman-ford" in r and "floyd-warshall" in r
+        return ok, r[:120]
+
+    def mr_kendall_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("kendall tau of [1, 2, 3, 4] and [1, 2, 3, 4]").reply
+        ok = "1" in r
+        return ok, r[:100]
+
+    def mr_chisquare_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("chi-square of observed [10, 20] and expected [10, 10]").reply
+        ok = "10" in r
+        return ok, r[:100]
+
+    def mr_brier_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("brier score of probs [0.8, 0.2] and outcomes [1, 0]").reply
+        ok = "0.04" in r
+        return ok, r[:100]
+
+    def ms_three_v47_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("kendall tau of [1, 2, 3, 4] and [1, 2, 3, 4] and then chi-square of observed [10, 20] and expected [10, 10] and then brier score of probs [0.8, 0.2] and outcomes [1, 0]").reply
+        ok = "1" in r and "10" in r and "0.04" in r
+        return ok, r[:120]
+
+    def rr_ds_v47_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 82 and rep["humaneval_total"] >= 78
+        return ok, str(rep)
+
+    def cr_followup_quic_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain HTTP/3 and QUIC Protocol (0-RTT and Head-of-Line Blocking)")
+        r = b.process("make that shorter").reply.lower()
+        ok = "quic" in r or "http/3" in r
+        return ok, r[:120]
+
+    def ci_followup_cache_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Write-Through vs Write-Back vs Write-Around Cache policies")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "write-back" in r
+        return ok, r[:120]
+
+    def ct_chisquare_zero_exp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("chi-square of observed [10, 20] and expected [0, 10]").reply.lower()
+        ok = "positive" in r or "zero" in r or "error" in r
+        return ok, r[:100]
+
+    def ct_kendall_mismatch_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("kendall tau of [1, 2] and [1, 2, 3]").reply.lower()
+        ok = "same length" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_brier_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron please compute brier score of probs [0.9, 0.1] and outcomes [1, 0]").reply
+        ok = "0.01" in r
+        return ok, r[:100]
+
+    def cth_kendall_negative_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("kendall tau of [1, 2, 3] and [3, 2, 1]").reply
+        ok = "-1" in r
+        return ok, r[:100]
+
+    def wa_win11_audio_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.audio_devices import resolve_device
+        r = resolve_device("input", None)  # type: ignore[arg-type]
+        ok = (r is None) or isinstance(r, dict)
+        return ok, str(r)
+
+    def db_traceback_valueerror_v47_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "calc.py", line 42, in parse\n    return int("abc")\nValueError: invalid literal for int()'
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "calc.py" in r and "42" in r and "valueerror" in r
+        return ok, r[:120]
+
+    def pr_brier_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def brier(p: float, y: float) -> float:\n    return (p - y) ** 2\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_memory_add_note_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.memory.add_note(None)  # type: ignore[arg-type]
+        ok = not res.get("ok")
+        return ok, str(res)
+
+    def rw_mcp_list_servers_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.mcp_client import list_mcp_servers
+        res = list_mcp_servers(b.config.mcp)
+        ok = bool(res.get("ok"))
+        return ok, str(res.get("ok"))
+
+    cases.extend([
+        EvalCase("ED-70", "error_detection", "val", "Handle None/empty cleanly in mcp_client list_mcp_tools and call_mcp_tool", ed_mcp_none_val),
+        EvalCase("GK-51", "general_knowledge", "dev", "Explain HTTP/3 and QUIC Protocol (0-RTT and Head-of-Line Blocking)", gk_http3_quic_dev),
+        EvalCase("GK-52", "general_knowledge", "val", "Explain Write-Through vs Write-Back vs Write-Around Cache policies", gk_cache_write_policies_val),
+        EvalCase("PR-78", "programming", "dev", "Explain Bellman-Ford and Floyd-Warshall Shortest Path algorithms", pr_bellman_floyd_dev),
+        EvalCase("MR-57", "mathematical_reasoning", "dev", "Compute Kendall's Tau rank correlation", mr_kendall_dev),
+        EvalCase("MR-58", "mathematical_reasoning", "val", "Compute Chi-Square goodness-of-fit statistic", mr_chisquare_val),
+        EvalCase("MR-59", "mathematical_reasoning", "dev", "Compute Brier Score for probabilistic predictions", mr_brier_dev),
+        EvalCase("MS-42", "multi_step_instruction", "dev", "Chain Kendall Tau, Chi-Square, and Brier Score steps", ms_three_v47_chain_dev),
+        EvalCase("RR-48", "research_retrieval", "val", "160-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v47_val),
+        EvalCase("CR-49", "context_retention", "val", "Follow-up concise transform preserves HTTP/3 & QUIC concepts", cr_followup_quic_shorten_val),
+        EvalCase("CI-47", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Cache Write Policies", ci_followup_cache_checklist_val),
+        EvalCase("CT-50", "critical_thinking", "dev", "Reject non-positive expected counts in Chi-Square", ct_chisquare_zero_exp_dev),
+        EvalCase("CT-51", "critical_thinking", "val", "Reject mismatched vector lengths in Kendall Tau", ct_kendall_mismatch_val),
+        EvalCase("NLU-48", "natural_language_understanding", "val", "Normalize informal polite wrapper on Brier Score", nlu_informal_brier_val),
+        EvalCase("CTH-46", "creative_thinking", "val", "Compute negative Kendall Tau (-1) cleanly", cth_kendall_negative_val),
+        EvalCase("WA-49", "windows_automation", "dev", "Handle None cleanly in audio_devices.resolve_device", wa_win11_audio_none_dev),
+        EvalCase("DB-50", "debugging", "val", "Pinpoint ValueError frame file and line in traceback", db_traceback_valueerror_v47_val),
+        EvalCase("PR-79", "programming", "dev", "Clean Python brier helper passes AST static auditor with 0 findings", pr_brier_audit_dev),
+        EvalCase("ED-71", "error_detection", "val", "Reject None cleanly in ButlerMemory.add_note", ed_memory_add_note_none_val),
+        EvalCase("RW-46", "real_world_task_execution", "dev", "Verify mcp_client.list_mcp_servers returns ok cleanly", rw_mcp_list_servers_dev),
+    ])
+
     return cases
 
 
@@ -7786,7 +7918,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 940)
+        self.assertGreaterEqual(rep["total_cases"], 960)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

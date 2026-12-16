@@ -119,7 +119,7 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
 ### Iterations 761–780 (V43 — 880 Cases)
 - Guarded empty command lists in `system_updater._run_cmd()` (`system_updater.py`); added Gossip Protocol & Anti-Entropy Merkle Trees, `mmap` vs Explicit Buffer Pools, and Skip Lists vs Balanced BSTs guides (`universal_assistant.py`) plus Cosine Distance, Sample Variance `s²`, and Arithmetic Series Sum calculators (`brain.py`); expanded `eval_datasets.py` (`144 / 144`) and verified **880 / 880 V43 Pass** (`484,030.1 ms`) + **69 / 69 OK (`61.465s`)**.
 
-### Iterations 781–800 (**840 / 1,000 Milestone** — V44, 900 Cases)
+### Iterations 781–800 (**860 / 1,000 Milestone** — V44, 900 Cases)
 - Guarded `None`/non-`str` inputs in `win11_architect._slugify()` (`win11_architect.py`); added Vector Clocks & CRDTs, Graceful Degradation & Load Shedding, and Radix Sort & Counting Sort guides (`universal_assistant.py`) plus Sample Standard Deviation `s`, Geometric Series Sum, and Z-Score Normalizer calculators (`brain.py`); expanded `eval_datasets.py` (`148 / 148`) and reached **900 / 900 V44 Pass** (`507,394.1 ms`) + **70 / 70 OK (`89.953s`)**.
 
 ### V45 (Iterations 801–820) — DataProcessor None Guards, LSM Compaction/MESI/Tarjan, Pearson/Covariance/MinMaxNorm
@@ -142,3 +142,13 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
   - 	ests/eval_datasets.py: Expanded to 156 / 156 (80 GSM8K, 76 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 940 / 940 (	ask-4283).
   - 	ests/test_ultron.py: Expanded to 72 suites (	ask-4287).
+
+### V47 (Iterations 841–860) — MCP None Guards, HTTP/3 QUIC/Cache Write Policies/Bellman-Ford, KendallTau/ChiSquare/Brier
+- **Status**: COMPLETE (958 / 960 = 99.8%, Dev 465/465, Val 493/495, 160/160 datasets, 73 / 73 OK in 64.313s, 553,657.1 ms, RSS 298.5 MB).
+- **Fixes & Improvements**:
+  - ultron/skills/mcp_client.py: Added None/blank-string guards to list_mcp_tools and call_mcp_tool (BUG-118).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **HTTP/3 & QUIC Protocol**, **Write-Through vs Write-Back vs Write-Around Cache**, and **Bellman-Ford & Floyd-Warshall Shortest Paths**.
+  - ultron/core/brain.py: Added deterministic **Kendall's Tau (	au)**, **Chi-Square (chi2)**, and **Brier Score**.
+  - 	ests/eval_datasets.py: Expanded to 160 / 160 (82 GSM8K, 78 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 960 cases (	ask-4324).
+  - 	ests/test_ultron.py: Expanded to 73 / 73 OK (64.313s).

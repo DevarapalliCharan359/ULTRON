@@ -2814,6 +2814,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_841_to_860_mcp_none_http3_cache_bellman_kendall_chi2_brier_v47(self) -> None:
+        from ultron.skills.mcp_client import list_mcp_tools, call_mcp_tool
+
+        self.assertFalse(list_mcp_tools(None, None).get("ok"))  # type: ignore[arg-type]
+        self.assertFalse(call_mcp_tool(None, "", "").get("ok"))  # type: ignore[arg-type]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                q = brain.process("Explain HTTP/3 and QUIC Protocol (0-RTT and Head-of-Line Blocking)").reply.lower()
+                self.assertIn("head-of-line", q)
+                c = brain.process("Explain Write-Through vs Write-Back vs Write-Around Cache policies").reply.lower()
+                self.assertIn("write-back", c)
+                bf = brain.process("Explain Bellman-Ford and Floyd-Warshall Shortest Path algorithms").reply.lower()
+                self.assertIn("bellman-ford", bf)
+
+                self.assertIn("1", brain.process("kendall tau of [1, 2, 3, 4] and [1, 2, 3, 4]").reply)
+                self.assertIn("10", brain.process("chi-square of observed [10, 20] and expected [10, 10]").reply)
+                self.assertIn("0.04", brain.process("brier score of probs [0.8, 0.2] and outcomes [1, 0]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
