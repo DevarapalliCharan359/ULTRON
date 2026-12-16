@@ -3143,5 +3143,139 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                 brain.butler.close()
 
 
+class TestPremiumUI(unittest.TestCase):
+    """Tests for the redesigned dark-glass UI theme, neural core, smart input, chat canvas & HUD."""
+
+    def test_theme_tokens_assets_and_stylesheet(self) -> None:
+        from ultron.ui.theme import PALETTE, build_ultron_stylesheet, get_state_meta
+
+        self.assertIn("bg_base", PALETTE)
+        for state in ("idle", "listening", "thinking", "responding", "executing", "error"):
+            meta = get_state_meta(state)
+            self.assertIn("accent", meta)
+            self.assertIn("badge", meta)
+        self.assertEqual(get_state_meta("unknown_state")["badge"], "STANDBY")
+        qss = build_ultron_stylesheet()
+        self.assertIn("QFrame#InputDock", qss)
+        self.assertIn("QComboBox::down-arrow", qss)
+        self.assertIn("QCheckBox::indicator:checked", qss)
+
+        assets_dir = Path(__file__).resolve().parent.parent / "ultron" / "ui" / "assets"
+        self.assertTrue((assets_dir / "chevron_down.svg").is_file())
+        self.assertTrue((assets_dir / "check.svg").is_file())
+
+    def test_markdown_rich_rendering_tables_highlighting_and_safety(self) -> None:
+        from ultron.ui.chat_canvas import render_rich_markdown
+
+        md = (
+            "### Architecture\n"
+            "Use **`O(1)`** lookup via [Docs](https://example.com?q=1&b=2) and avoid `javascript:alert(1)`.\n\n"
+            "| Op | BigO |\n"
+            "| --- | --- |\n"
+            "| get | `O(1)` |\n\n"
+            "```python\n"
+            "def add(x: int) -> int:\n"
+            "    return x + 42\n"
+            "```"
+        )
+        rendered = render_rich_markdown(md, highlight_code=True)
+        self.assertIn("<strong><code class=\"inline-code\">O(1)</code></strong>", rendered)
+        self.assertNotIn("**<code", rendered)
+        self.assertIn('<table class="md-table">', rendered)
+        self.assertIn('href="https://example.com?q=1&amp;b=2"', rendered)
+        self.assertIn('class="tok-kw">def</span>', rendered)
+        self.assertIn('class="tok-num">42</span>', rendered)
+        self.assertNotIn('href="javascript:', rendered)
+
+        plain_code = render_rich_markdown("```python\nx = 1\n```", highlight_code=False)
+        self.assertIn("x = 1", plain_code)
+        self.assertNotIn("tok-num", plain_code)
+
+    def test_widgets_and_ultron_window_lifecycle(self) -> None:
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QApplication
+        from ultron.config import UltronConfig
+        from ultron.ui import app as ui_app
+        from ultron.ui.widgets import AttachmentChip, ChatInputEdit, NeuralCoreWidget
+
+        app = QApplication.instance() or QApplication(["ultron", "-platform", "offscreen"])
+
+        # NeuralCoreWidget states & reduced motion
+        core = NeuralCoreWidget(size=44)
+        for st in ("idle", "listening", "thinking", "responding", "executing", "error"):
+            core.set_state(st)
+            self.assertEqual(core.state, st)
+        core.set_state("nonexistent")
+        self.assertEqual(core.state, "idle")
+        core.set_reduced_motion(True)
+        pm = core.grab()
+        self.assertFalse(pm.isNull())
+        core.close()
+
+        # ChatInputEdit Enter vs Shift+Enter & auto-height
+        edit = ChatInputEdit(min_height=36, max_height=110)
+        submits: list[int] = []
+        edit.submitRequested.connect(lambda: submits.append(1))
+        edit.setPlainText("hello world")
+        enter_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier)
+        edit.keyPressEvent(enter_ev)
+        self.assertEqual(len(submits), 1)
+        shift_enter_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        edit.keyPressEvent(shift_enter_ev)
+        self.assertEqual(len(submits), 1)
+        self.assertIn("\n", edit.toPlainText())
+        edit.close()
+
+        # AttachmentChip show/clear
+        chip = AttachmentChip()
+        cleared_hits: list[int] = []
+        chip.cleared.connect(lambda: cleared_hits.append(1))
+        chip.set_file("notes.csv")
+        self.assertFalse(chip.isHidden())
+        self.assertEqual(chip.name_label.text(), "notes.csv")
+        chip.clear_btn.click()
+        self.assertEqual(len(cleared_hits), 1)
+        chip.set_file("")
+        self.assertTrue(chip.isHidden())
+        chip.close()
+
+        # UltronWindow end-to-end instantiation, stream transitions, Spotlight & clean shutdown
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "butler.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.butler.ipc_port = 54888
+            cfg.butler.minimize_to_tray = False
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            cfg.voice.tts_enabled = False
+
+            with patch.object(ui_app, "load_config", return_value=cfg), patch.object(
+                ui_app, "save_config"
+            ):
+                win = ui_app.UltronWindow()
+                try:
+                    self.assertGreaterEqual(win.chat_view.message_count(), 1)
+                    win.chat_view.start_stream()
+                    win.chat_view.update_stream("Partial answer...")
+                    win.chat_view.finish_stream("Final answer.", badge="0.12s")
+                    self.assertGreaterEqual(win.chat_view.message_count(), 2)
+                    win.chat_view.start_stream()
+                    win.chat_view.cancel_stream()
+                    win._toggle_reduced_motion(True)
+                    self.assertTrue(win._reduced_motion)
+                    win.set_compact_mode(True)
+                    self.assertTrue(win._compact_mode)
+                    win.set_compact_mode(False)
+                    self.assertFalse(win._compact_mode)
+                    app.processEvents()
+                finally:
+                    win._force_quit = True
+                    win.close()
+                    app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

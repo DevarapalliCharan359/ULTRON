@@ -1,0 +1,1169 @@
+"""Modern dark-glass conversational chat canvas powered by QtWebEngine + QWebChannel."""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+from datetime import datetime
+from typing import Any
+
+from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QColor
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QApplication, QWidget
+
+_FENCE_RE = re.compile(r"```([^\n`]*)\r?\n(.*?)```", re.DOTALL)
+
+_CODE_KEYWORDS = {
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break",
+    "class", "continue", "def", "del", "elif", "else", "except", "finally",
+    "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
+    "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
+    "const", "let", "var", "function", "export", "default", "interface", "type",
+    "public", "private", "static", "void", "int", "float", "str", "bool", "null",
+    "true", "false", "fn", "struct", "impl", "enum", "match", "select", "where",
+}
+
+_TOKEN_RE = re.compile(
+    r"(#[^\n]*|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)"
+)
+
+
+def _highlight_code(code: str, lang: str = "") -> str:
+    """Apply lightweight offline syntax highlighting on raw code and return safe HTML."""
+    out: list[str] = []
+    pos = 0
+    for m in _TOKEN_RE.finditer(code):
+        if m.start() > pos:
+            out.append(html.escape(code[pos:m.start()]))
+        tok = m.group(0)
+        esc = html.escape(tok)
+        if tok.startswith("#") or tok.startswith("//"):
+            out.append(f'<span class="tok-cmt">{esc}</span>')
+        elif tok.startswith(('"', "'")):
+            out.append(f'<span class="tok-str">{esc}</span>')
+        elif tok[0].isdigit():
+            out.append(f'<span class="tok-num">{esc}</span>')
+        elif tok in _CODE_KEYWORDS:
+            out.append(f'<span class="tok-kw">{esc}</span>')
+        else:
+            out.append(esc)
+        pos = m.end()
+    if pos < len(code):
+        out.append(html.escape(code[pos:]))
+    return "".join(out)
+
+
+_INLINE_TOKEN_RE = re.compile(
+    r"`([^`\n]+)`"
+    r"|\[([^\]]+)\]\((https?://[^\s)]+)\)"
+    r"|(https?://[^\s<>\"\']+)"
+)
+
+
+def _apply_emphasis(escaped_plain: str) -> str:
+    """Apply bold and italic tags safely on already HTML-escaped plain text."""
+    out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped_plain)
+    return re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<em>\1</em>", out)
+
+
+def _format_inline(text: str) -> str:
+    """Render inline code, safe http(s) links, and emphasis with single-pass HTML escaping."""
+    stashed: list[str] = []
+    parts: list[str] = []
+    pos = 0
+    for m in _INLINE_TOKEN_RE.finditer(text):
+        if m.start() > pos:
+            parts.append(html.escape(text[pos:m.start()], quote=False))
+        tok_idx = len(stashed)
+        if m.group(1) is not None:
+            stashed.append(f'<code class="inline-code">{html.escape(m.group(1), quote=False)}</code>')
+            parts.append(f"\x00I{tok_idx}\x00")
+        elif m.group(2) is not None and m.group(3) is not None:
+            label, url = m.group(2), m.group(3)
+            safe_href = html.escape(url, quote=True)
+            stashed.append(f'<a href="{safe_href}">{_apply_emphasis(html.escape(label, quote=False))}</a>')
+            parts.append(f"\x00I{tok_idx}\x00")
+        elif m.group(4) is not None:
+            raw_url = m.group(4)
+            clean_url = raw_url.rstrip(".,;:)>]")
+            trailing = raw_url[len(clean_url):]
+            safe_href = html.escape(clean_url, quote=True)
+            stashed.append(f'<a href="{safe_href}">{html.escape(clean_url, quote=False)}</a>')
+            parts.append(f"\x00I{tok_idx}\x00")
+            if trailing:
+                parts.append(html.escape(trailing, quote=False))
+        pos = m.end()
+    if pos < len(text):
+        parts.append(html.escape(text[pos:], quote=False))
+
+    combined = _apply_emphasis("".join(parts))
+    for idx, tok_html in enumerate(stashed):
+        combined = combined.replace(f"\x00I{idx}\x00", tok_html)
+    return combined
+
+
+def _parse_table_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        stripped = stripped[:-1]
+    return [cell.strip() for cell in stripped.split("|")]
+
+
+def _is_table_sep(line: str) -> bool:
+    stripped = line.strip()
+    if "|" not in stripped:
+        return False
+    cells = _parse_table_row(stripped)
+    return bool(cells) and all(bool(re.fullmatch(r":?-{2,}:?", c)) for c in cells)
+
+
+def render_rich_markdown(text: str, highlight_code: bool = True) -> str:
+    """Render Markdown (headings, lists, tables, blockquotes, syntax-highlighted code) safely to HTML."""
+    src = text or ""
+    code_blocks: list[str] = []
+
+    def _extract_fence(m: re.Match[str]) -> str:
+        lang = (m.group(1) or "code").strip() or "code"
+        raw_code = m.group(2)
+        lang_clean = re.sub(r"[^A-Za-z0-9_+.-]", "", lang)[:24] or "code"
+        body_code = _highlight_code(raw_code, lang_clean) if highlight_code else html.escape(raw_code, quote=False)
+        block_html = (
+            '<div class="code-card">'
+            '<div class="code-head">'
+            f'<span class="code-lang">{html.escape(lang_clean.upper())}</span>'
+            '<button class="copy-code-btn" onclick="window.ultronCopyCode(this)">Copy</button>'
+            "</div>"
+            f'<pre class="code-pre"><code>{body_code}</code></pre>'
+            "</div>"
+        )
+        idx = len(code_blocks)
+        code_blocks.append(block_html)
+        return f"\n\x00BLOCK{idx}\x00\n"
+
+    placeholder_text = _FENCE_RE.sub(_extract_fence, src)
+    lines = placeholder_text.splitlines()
+    blocks: list[str] = []
+    i = 0
+    n = len(lines)
+
+    while i < n:
+        line = lines[i]
+        stripped = line.strip()
+
+        if not stripped:
+            i += 1
+            continue
+
+        block_match = re.fullmatch(r"\x00BLOCK(\d+)\x00", stripped)
+        if block_match:
+            blocks.append(code_blocks[int(block_match.group(1))])
+            i += 1
+            continue
+
+        if re.fullmatch(r"[-*_]{3,}", stripped):
+            blocks.append('<hr class="md-hr"/>')
+            i += 1
+            continue
+
+        # Headings
+        h_match = re.match(r"^(#{1,4})\s+(.+)$", stripped)
+        if h_match:
+            level = len(h_match.group(1))
+            blocks.append(f"<h{level}>{_format_inline(h_match.group(2))}</h{level}>")
+            i += 1
+            continue
+
+        # Markdown Table
+        if "|" in stripped and i + 1 < n and _is_table_sep(lines[i + 1]):
+            headers = _parse_table_row(stripped)
+            i += 2
+            rows: list[list[str]] = []
+            while i < n and "|" in lines[i].strip() and lines[i].strip():
+                rows.append(_parse_table_row(lines[i]))
+                i += 1
+            th_html = "".join(f"<th>{_format_inline(h)}</th>" for h in headers)
+            tr_html_parts = []
+            for row in rows:
+                padded = row + [""] * max(0, len(headers) - len(row))
+                tds = "".join(f"<td>{_format_inline(c)}</td>" for c in padded[:len(headers)])
+                tr_html_parts.append(f"<tr>{tds}</tr>")
+            blocks.append(
+                '<div class="table-wrap"><table class="md-table">'
+                f"<thead><tr>{th_html}</tr></thead>"
+                f'<tbody>{"".join(tr_html_parts)}</tbody>'
+                "</table></div>"
+            )
+            continue
+
+        # Blockquote
+        if stripped.startswith(">"):
+            q_lines: list[str] = []
+            while i < n and lines[i].strip().startswith(">"):
+                q_lines.append(lines[i].strip().lstrip(">").strip())
+                i += 1
+            blocks.append(f"<blockquote>{'<br/>'.join(_format_inline(q) for q in q_lines)}</blockquote>")
+            continue
+
+        # Unordered list
+        if re.match(r"^[-*•]\s+", stripped):
+            items: list[str] = []
+            while i < n and re.match(r"^[-*•]\s+", lines[i].strip()):
+                item_txt = re.sub(r"^[-*•]\s+", "", lines[i].strip())
+                items.append(f"<li>{_format_inline(item_txt)}</li>")
+                i += 1
+            blocks.append(f'<ul class="md-list">{"".join(items)}</ul>')
+            continue
+
+        # Ordered list
+        if re.match(r"^\d+\.\s+", stripped):
+            items = []
+            while i < n and re.match(r"^\d+\.\s+", lines[i].strip()):
+                item_txt = re.sub(r"^\d+\.\s+", "", lines[i].strip())
+                items.append(f"<li>{_format_inline(item_txt)}</li>")
+                i += 1
+            blocks.append(f'<ol class="md-list">{"".join(items)}</ol>')
+            continue
+
+        # Paragraph
+        p_lines: list[str] = []
+        while i < n:
+            cur = lines[i].strip()
+            if (
+                not cur
+                or re.fullmatch(r"\x00BLOCK\d+\x00", cur)
+                or re.match(r"^(#{1,4})\s+", cur)
+                or re.match(r"^[-*•]\s+", cur)
+                or re.match(r"^\d+\.\s+", cur)
+                or cur.startswith(">")
+                or re.fullmatch(r"[-*_]{3,}", cur)
+                or ("|" in cur and i + 1 < n and _is_table_sep(lines[i + 1]))
+            ):
+                break
+            p_lines.append(_format_inline(lines[i]))
+            i += 1
+        blocks.append(f"<p>{'<br/>'.join(p_lines)}</p>")
+
+    out = "".join(blocks)
+    if not out:
+        return "<p></p>"
+    return out
+
+
+_CHAT_PAGE_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<style>
+  :root {
+    --bg-base: #070b14;
+    --bg-card: rgba(14, 22, 40, 0.78);
+    --bg-user: rgba(30, 64, 175, 0.24);
+    --border-subtle: rgba(148, 163, 184, 0.14);
+    --border-cyan: rgba(56, 189, 248, 0.28);
+    --text-main: #f1f5f9;
+    --text-dim: #94a3b8;
+    --text-muted: #64748b;
+    --cyan: #38bdf8;
+    --blue: #3b82f6;
+    --crimson: #ef4444;
+    --emerald: #10b981;
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    background: #070b14;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100vh;
+    background: radial-gradient(circle at 50% 0%, rgba(14, 165, 233, 0.065), transparent 52%), #070b14;
+    color: var(--text-main);
+    font-family: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.62;
+    overflow-x: hidden;
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.45); }
+
+  #viewport {
+    width: 100%;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 18px 20px 32px 20px;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Empty Welcome Hero */
+  #welcome-hero {
+    margin: auto 0;
+    padding: 26px 24px;
+    border-radius: 20px;
+    background: linear-gradient(155deg, rgba(15, 23, 42, 0.78), rgba(9, 14, 26, 0.88));
+    border: 1px solid rgba(56, 189, 248, 0.16);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    animation: fadeSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .hero-eyebrow {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--cyan);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .hero-title {
+    font-size: 21px;
+    font-weight: 700;
+    margin: 0 0 8px 0;
+    background: linear-gradient(90deg, #f8fafc, #7dd3fc);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-sub {
+    color: var(--text-dim);
+    margin: 0 0 18px 0;
+    font-size: 13px;
+  }
+
+  .hero-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @media (max-width: 520px) {
+    .hero-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .hero-card {
+    text-align: left;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 13px;
+    padding: 12px 13px;
+    color: var(--text-main);
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    font-family: inherit;
+  }
+
+  .hero-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(30, 41, 59, 0.72);
+  }
+
+  .hero-card-title {
+    font-weight: 650;
+    font-size: 12.5px;
+    color: #e0f2fe;
+    margin-bottom: 3px;
+  }
+
+  .hero-card-desc {
+    font-size: 11.5px;
+    color: var(--text-dim);
+    line-height: 1.4;
+  }
+
+  /* Message Rows */
+  .msg-row {
+    display: flex;
+    width: 100%;
+    position: relative;
+  }
+
+  .msg-row.user {
+    justify-content: flex-end;
+    animation: msgSlideRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .msg-row.ultron {
+    justify-content: flex-start;
+    animation: msgSlideLeft 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .msg-bubble {
+    position: relative;
+    max-width: 84%;
+    border-radius: 16px;
+    padding: 12px 16px;
+    border: 1px solid var(--border-subtle);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .msg-row.user .msg-bubble {
+    background: linear-gradient(145deg, rgba(30, 64, 175, 0.30), rgba(14, 116, 144, 0.20));
+    border-color: rgba(56, 189, 248, 0.26);
+    border-bottom-right-radius: 5px;
+    max-width: 76%;
+  }
+
+  .msg-row.ultron .msg-bubble {
+    background: rgba(12, 19, 34, 0.86);
+    border-color: rgba(148, 163, 184, 0.13);
+    border-left: 2px solid rgba(56, 189, 248, 0.55);
+    border-bottom-left-radius: 5px;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .msg-row.ultron.error-msg .msg-bubble {
+    border-left-color: rgba(239, 68, 68, 0.72);
+    border-color: rgba(239, 68, 68, 0.22);
+  }
+
+  .msg-bubble:hover {
+    border-color: rgba(56, 189, 248, 0.32);
+  }
+
+  .msg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+    font-size: 11px;
+  }
+
+  .msg-identity {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+  }
+
+  .msg-row.user .msg-identity {
+    color: #7dd3fc;
+  }
+
+  .msg-row.ultron .msg-identity {
+    color: #f87171;
+  }
+
+  .core-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .msg-row.user .core-dot { background: #38bdf8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.65); }
+  .msg-row.ultron .core-dot { background: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.65); }
+
+  .msg-meta-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 10.5px;
+  }
+
+  .msg-badge {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(56, 189, 248, 0.10);
+    border: 1px solid rgba(56, 189, 248, 0.20);
+    color: #7dd3fc;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .msg-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .msg-bubble:hover .msg-actions {
+    opacity: 1;
+  }
+
+  .act-btn {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    color: var(--text-dim);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.14s ease;
+  }
+
+  .act-btn:hover {
+    color: #f8fafc;
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(30, 41, 59, 0.9);
+  }
+
+  .act-btn.copied {
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.50);
+  }
+
+  /* Markdown Typography */
+  .msg-body {
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .msg-body p { margin: 0 0 8px 0; }
+  .msg-body p:last-child { margin-bottom: 0; }
+  .msg-body h1, .msg-body h2, .msg-body h3, .msg-body h4 {
+    margin: 10px 0 6px 0;
+    font-weight: 700;
+    color: #f8fafc;
+    line-height: 1.3;
+  }
+  .msg-body h1 { font-size: 17px; }
+  .msg-body h2 { font-size: 15.5px; color: #bae6fd; }
+  .msg-body h3 { font-size: 14px; color: #7dd3fc; }
+  .msg-body h4 { font-size: 13.5px; }
+  .msg-body ul.md-list, .msg-body ol.md-list {
+    margin: 4px 0 8px 0;
+    padding-left: 20px;
+  }
+  .msg-body li { margin: 3px 0; }
+  .msg-body a {
+    color: #38bdf8;
+    text-decoration: none;
+    border-bottom: 1px dotted rgba(56, 189, 248, 0.45);
+  }
+  .msg-body a:hover {
+    color: #bae6fd;
+    border-bottom-color: #bae6fd;
+  }
+  .msg-body blockquote {
+    margin: 8px 0;
+    padding: 6px 12px;
+    border-left: 3px solid rgba(56, 189, 248, 0.55);
+    background: rgba(15, 23, 42, 0.55);
+    border-radius: 0 8px 8px 0;
+    color: #cbd5e1;
+  }
+  .msg-body hr.md-hr {
+    border: none;
+    height: 1px;
+    background: rgba(148, 163, 184, 0.16);
+    margin: 10px 0;
+  }
+  .inline-code {
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    font-size: 12.2px;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    color: #7dd3fc;
+    padding: 1px 5px;
+    border-radius: 5px;
+  }
+
+  /* Code Blocks */
+  .code-card {
+    margin: 10px 0;
+    border-radius: 11px;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: #060913;
+    overflow: hidden;
+  }
+  .code-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 11px;
+    background: rgba(15, 23, 42, 0.85);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  }
+  .code-lang {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: #7dd3fc;
+  }
+  .copy-code-btn {
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    color: #cbd5e1;
+    font-size: 10.5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .copy-code-btn:hover {
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #ffffff;
+  }
+  .code-pre {
+    margin: 0;
+    padding: 11px 13px;
+    overflow-x: auto;
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    font-size: 12.2px;
+    line-height: 1.5;
+    color: #e2e8f0;
+  }
+  .tok-kw { color: #c084fc; font-weight: 600; }
+  .tok-str { color: #4ade80; }
+  .tok-num { color: #fbbf24; }
+  .tok-cmt { color: #64748b; font-style: italic; }
+
+  /* Tables */
+  .table-wrap {
+    margin: 10px 0;
+    overflow-x: auto;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+  }
+  .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .md-table th {
+    text-align: left;
+    background: rgba(15, 23, 42, 0.9);
+    color: #bae6fd;
+    padding: 7px 11px;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+    font-weight: 650;
+  }
+  .md-table td {
+    padding: 7px 11px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+    color: #e2e8f0;
+  }
+  .md-table tr:last-child td { border-bottom: none; }
+  .md-table tbody tr:hover { background: rgba(30, 41, 59, 0.35); }
+
+  /* Thinking & Streaming */
+  .typing-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 2px;
+    color: var(--text-dim);
+    font-size: 12.5px;
+  }
+  .typing-dots {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .typing-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cyan);
+    animation: pulseDot 1.15s infinite ease-in-out;
+  }
+  .typing-dots span:nth-child(2) { animation-delay: 0.18s; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.36s; }
+
+  .stream-cursor {
+    display: inline-block;
+    width: 7px;
+    height: 14px;
+    background: var(--cyan);
+    border-radius: 2px;
+    margin-left: 3px;
+    vertical-align: -2px;
+    animation: blinkCursor 0.85s infinite;
+  }
+
+  #jump-latest {
+    position: fixed;
+    right: 22px;
+    bottom: 16px;
+    background: rgba(13, 21, 38, 0.94);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #bae6fd;
+    border-radius: 16px;
+    padding: 5px 12px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+    display: none;
+    z-index: 50;
+  }
+  #jump-latest.visible { display: inline-flex; align-items: center; gap: 5px; }
+
+  @keyframes fadeSlideUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes msgSlideLeft {
+    from { opacity: 0; transform: translate(-8px, 8px); }
+    to { opacity: 1; transform: translate(0, 0); }
+  }
+  @keyframes msgSlideRight {
+    from { opacity: 0; transform: translate(8px, 8px); }
+    to { opacity: 1; transform: translate(0, 0); }
+  }
+  @keyframes pulseDot {
+    0%, 80%, 100% { opacity: 0.28; transform: scale(0.82); }
+    40% { opacity: 1.0; transform: scale(1.12); }
+  }
+  @keyframes blinkCursor {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0.15; }
+  }
+
+  body.reduced-motion *, body.reduced-motion .msg-row {
+    animation: none !important;
+    transition: none !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, .msg-row {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+</style>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body>
+  <div id="viewport">
+    <div id="welcome-hero">
+      <div class="hero-eyebrow">Neural Butler Core Online</div>
+      <h1 class="hero-title">Good to see you, Sir. Where shall we focus?</h1>
+      <p class="hero-sub">Conversational intelligence, autonomous multi-step execution, live web research, subconscious memory, and Windows 11 control.</p>
+      <div class="hero-grid">
+        <button class="hero-card" onclick="window.ultronQuick('check system health and summarize top processes')">
+          <div class="hero-card-title">⚡ System Health Audit</div>
+          <div class="hero-card-desc">Inspect CPU, RAM, storage & active processes cleanly.</div>
+        </button>
+        <button class="hero-card" onclick="window.ultronQuick('daily briefing')">
+          <div class="hero-card-title">☀️ Executive Briefing</div>
+          <div class="hero-card-desc">Review reminders, tasks, system status & email summary.</div>
+        </button>
+        <button class="hero-card" onclick="window.ultronQuick('what do you know about me')">
+          <div class="hero-card-title">🧠 Subconscious Recall</div>
+          <div class="hero-card-desc">Query remembered facts, preferences & project context.</div>
+        </button>
+        <button class="hero-card" onclick="window.ultronQuick('Explain how Transformer attention works with a concise Python example')">
+          <div class="hero-card-title">💻 Code & Architecture</div>
+          <div class="hero-card-desc">Solve technical problems, debug code & explain concepts.</div>
+        </button>
+      </div>
+    </div>
+  </div>
+  <button id="jump-latest" onclick="window.ultronJumpBottom()">↓ Latest</button>
+
+<script>
+  let ultronBridge = null;
+  if (typeof QWebChannel !== "undefined" && window.qt && qt.webChannelTransport) {
+    new QWebChannel(qt.webChannelTransport, function(channel) {
+      ultronBridge = channel.objects.ultronBridge;
+    });
+  }
+
+  const viewport = document.getElementById("viewport");
+  const jumpBtn = document.getElementById("jump-latest");
+  const rawStore = new Map();
+  let msgSeq = 0;
+
+  function isNearBottom() {
+    const sc = document.scrollingElement || document.documentElement;
+    return (sc.scrollHeight - sc.scrollTop - window.innerHeight) < 95;
+  }
+
+  window.addEventListener("scroll", function() {
+    if (isNearBottom()) {
+      jumpBtn.classList.remove("visible");
+    } else if (document.querySelectorAll(".msg-row").length > 1) {
+      jumpBtn.classList.add("visible");
+    }
+  }, { passive: true });
+
+  window.ultronScrollBottom = function(force) {
+    if (force || isNearBottom()) {
+      requestAnimationFrame(function() {
+        const sc = document.scrollingElement || document.documentElement;
+        sc.scrollTop = sc.scrollHeight;
+        jumpBtn.classList.remove("visible");
+      });
+    }
+  };
+
+  window.ultronJumpBottom = function() {
+    const sc = document.scrollingElement || document.documentElement;
+    sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
+    jumpBtn.classList.remove("visible");
+  };
+
+  window.ultronQuick = function(prompt) {
+    if (ultronBridge) ultronBridge.quickPrompt(prompt);
+  };
+
+  window.ultronCopyCode = function(btn) {
+    const card = btn.closest(".code-card");
+    const pre = card ? card.querySelector("pre") : null;
+    const txt = pre ? pre.innerText : "";
+    if (ultronBridge && txt) ultronBridge.copyText(txt);
+    btn.textContent = "✓ Copied";
+    btn.classList.add("copied");
+    setTimeout(() => {
+      btn.textContent = "Copy";
+      btn.classList.remove("copied");
+    }, 1400);
+  };
+
+  window.ultronCopyMsg = function(id, btn) {
+    const txt = rawStore.get(id) || "";
+    if (ultronBridge && txt) ultronBridge.copyText(txt);
+    btn.textContent = "✓ Copied";
+    btn.classList.add("copied");
+    setTimeout(() => {
+      btn.textContent = "Copy";
+      btn.classList.remove("copied");
+    }, 1400);
+  };
+
+  window.ultronSpeakMsg = function(id) {
+    const txt = rawStore.get(id) || "";
+    if (ultronBridge && txt) ultronBridge.speakText(txt);
+  };
+
+  function hideHero() {
+    const hero = document.getElementById("welcome-hero");
+    if (hero) hero.style.display = "none";
+  }
+
+  function showHero() {
+    const hero = document.getElementById("welcome-hero");
+    if (hero) hero.style.display = "block";
+  }
+
+  window.ultronClear = function() {
+    document.querySelectorAll(".msg-row").forEach(el => el.remove());
+    rawStore.clear();
+    showHero();
+    jumpBtn.classList.remove("visible");
+  };
+
+  window.ultronAppend = function(payload) {
+    hideHero();
+    const shouldScroll = isNearBottom();
+    const id = "m" + (++msgSeq);
+    rawStore.set(id, payload.raw || "");
+
+    const row = document.createElement("div");
+    const roleClass = payload.isUser ? "user" : "ultron";
+    const errClass = payload.isError ? " error-msg" : "";
+    row.className = "msg-row " + roleClass + errClass;
+    row.dataset.msgId = id;
+
+    const actionsHtml = payload.isUser
+      ? `<div class="msg-actions"><button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button></div>`
+      : `<div class="msg-actions">
+           <button class="act-btn" onclick="window.ultronSpeakMsg('${id}')">🔊</button>
+           <button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button>
+         </div>`;
+
+    const badgeHtml = payload.badge ? `<span class="msg-badge">${payload.badge}</span>` : "";
+    const senderLabel = payload.isUser ? "YOU" : "ULTRON";
+
+    row.innerHTML = `
+      <div class="msg-bubble">
+        <div class="msg-header">
+          <div class="msg-identity"><span class="core-dot"></span><span>${senderLabel}</span>${badgeHtml}</div>
+          <div class="msg-meta-right">
+            ${actionsHtml}
+            <span>${payload.ts || ""}</span>
+          </div>
+        </div>
+        <div class="msg-body">${payload.html || ""}</div>
+      </div>
+    `;
+    viewport.appendChild(row);
+    window.ultronScrollBottom(shouldScroll);
+  };
+
+  window.ultronStartStream = function(payload) {
+    hideHero();
+    const shouldScroll = isNearBottom();
+    const existing = document.getElementById("active-stream-row");
+    if (existing) existing.remove();
+
+    const id = "m" + (++msgSeq);
+    rawStore.set(id, "");
+
+    const row = document.createElement("div");
+    row.id = "active-stream-row";
+    row.className = "msg-row ultron";
+    row.dataset.msgId = id;
+    row.innerHTML = `
+      <div class="msg-bubble">
+        <div class="msg-header">
+          <div class="msg-identity"><span class="core-dot"></span><span>ULTRON</span><span class="msg-badge">NEURAL STREAM</span></div>
+          <div class="msg-meta-right">
+            <div class="msg-actions">
+              <button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button>
+            </div>
+            <span class="stream-ts">${payload.ts || ""}</span>
+          </div>
+        </div>
+        <div class="msg-body" id="active-stream-body">
+          <div class="typing-indicator">
+            <div class="typing-dots"><span></span><span></span><span></span></div>
+            <span>Synthesizing neural response…</span>
+          </div>
+        </div>
+      </div>
+    `;
+    viewport.appendChild(row);
+    window.ultronScrollBottom(shouldScroll);
+  };
+
+  window.ultronUpdateStream = function(payload) {
+    const body = document.getElementById("active-stream-body");
+    const row = document.getElementById("active-stream-row");
+    if (!body || !row) return;
+    const shouldScroll = isNearBottom();
+    rawStore.set(row.dataset.msgId, payload.raw || "");
+    body.innerHTML = (payload.html || "") + '<span class="stream-cursor"></span>';
+    window.ultronScrollBottom(shouldScroll);
+  };
+
+  window.ultronFinishStream = function(payload) {
+    const row = document.getElementById("active-stream-row");
+    const body = document.getElementById("active-stream-body");
+    if (!row || !body) {
+      window.ultronAppend(payload);
+      return;
+    }
+    const shouldScroll = isNearBottom();
+    const id = row.dataset.msgId;
+    rawStore.set(id, payload.raw || "");
+    body.innerHTML = payload.html || "";
+    const badge = row.querySelector(".msg-badge");
+    if (badge) {
+      if (payload.badge) {
+        badge.textContent = payload.badge;
+      } else {
+        badge.remove();
+      }
+    }
+    row.removeAttribute("id");
+    body.removeAttribute("id");
+    window.ultronScrollBottom(shouldScroll);
+  };
+
+  window.ultronCancelStream = function() {
+    const row = document.getElementById("active-stream-row");
+    if (row) row.remove();
+    if (document.querySelectorAll(".msg-row").length === 0) showHero();
+  };
+
+  window.ultronSetReducedMotion = function(enabled) {
+    document.body.classList.toggle("reduced-motion", !!enabled);
+  };
+</script>
+</body>
+</html>
+"""
+
+
+class _UltronBridge(QObject):
+    """Bridge exposed over QWebChannel from JS chat canvas to Python HUD."""
+
+    copyRequested = Signal(str)
+    speakRequested = Signal(str)
+    quickPromptRequested = Signal(str)
+
+    @Slot(str)
+    def copyText(self, text: str) -> None:
+        clip = QApplication.clipboard()
+        if clip is not None:
+            clip.setText(text or "")
+        self.copyRequested.emit(text or "")
+
+    @Slot(str)
+    def speakText(self, text: str) -> None:
+        self.speakRequested.emit(text or "")
+
+    @Slot(str)
+    def quickPrompt(self, prompt: str) -> None:
+        self.quickPromptRequested.emit(prompt or "")
+
+
+class _UltronWebPage(QWebEnginePage):
+    """WebEngine page that safely intercepts clicked links instead of navigating away."""
+
+    externalLinkClicked = Signal(QUrl)
+
+    def acceptNavigationRequest(self, url: QUrl, nav_type: QWebEnginePage.NavigationType, is_main_frame: bool) -> bool:  # noqa: N802
+        if nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
+            self.externalLinkClicked.emit(url)
+            return False
+        # Allow internal about:blank / data bootstrap load only
+        scheme = (url.scheme() or "").lower()
+        if scheme in {"about", "data", "qrc", ""}:
+            return True
+        self.externalLinkClicked.emit(url)
+        return False
+
+
+class ChatCanvasWidget(QWebEngineView):
+    """Hardware-accelerated conversational feed with animated messages & live streaming."""
+
+    linkClicked = Signal(QUrl)
+    quickPromptRequested = Signal(str)
+    speakRequested = Signal(str)
+    textCopied = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._ready: bool = False
+        self._pending_js: list[str] = []
+        self._messages: list[dict[str, Any]] = []
+        self._stream_active: bool = False
+
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
+        web_page = _UltronWebPage(self)
+        web_page.setBackgroundColor(QColor("#070b14"))
+        web_page.externalLinkClicked.connect(self.linkClicked.emit)
+        self.setPage(web_page)
+
+        settings = web_page.settings()
+        settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, False)
+
+        self._bridge = _UltronBridge(self)
+        self._bridge.copyRequested.connect(self.textCopied.emit)
+        self._bridge.speakRequested.connect(self.speakRequested.emit)
+        self._bridge.quickPromptRequested.connect(self.quickPromptRequested.emit)
+
+        self._channel = QWebChannel(web_page)
+        self._channel.registerObject("ultronBridge", self._bridge)
+        web_page.setWebChannel(self._channel)
+
+        self.loadFinished.connect(self._on_load_finished)
+        self.setHtml(_CHAT_PAGE_HTML, QUrl("qrc:///"))
+
+    def _on_load_finished(self, ok: bool) -> None:
+        self._ready = bool(ok)
+        if self._pending_js:
+            queued = self._pending_js[:]
+            self._pending_js.clear()
+            for js in queued:
+                self.page().runJavaScript(js)
+
+    def _run_js(self, script: str) -> None:
+        if not self._ready:
+            self._pending_js.append(script)
+            return
+        self.page().runJavaScript(script)
+
+    @staticmethod
+    def _timestamp_now() -> str:
+        return datetime.now().strftime("%H:%M")
+
+    def clear_messages(self) -> None:
+        self._messages.clear()
+        self._stream_active = False
+        self._run_js("window.ultronClear && window.ultronClear();")
+
+    def clear(self) -> None:
+        """Alias for clear_messages()."""
+        self.clear_messages()
+
+    def append_message(
+        self,
+        sender: str,
+        text: str,
+        *,
+        is_user: bool | None = None,
+        badge: str = "",
+        ts: str = "",
+        is_error: bool = False,
+    ) -> None:
+        user_flag = (sender.strip().upper() in {"YOU", "USER"}) if is_user is None else bool(is_user)
+        timestamp = ts or self._timestamp_now()
+        rendered_html = render_rich_markdown(text)
+        payload = {
+            "sender": sender,
+            "raw": text,
+            "html": rendered_html,
+            "isUser": user_flag,
+            "badge": badge,
+            "ts": timestamp,
+            "isError": is_error,
+        }
+        self._messages.append(payload)
+        self._run_js(f"window.ultronAppend && window.ultronAppend({json.dumps(payload)});")
+
+    def start_stream(self, ts: str = "") -> None:
+        self._stream_active = True
+        payload = {"ts": ts or self._timestamp_now()}
+        self._run_js(f"window.ultronStartStream && window.ultronStartStream({json.dumps(payload)});")
+
+    def update_stream(self, partial_text: str) -> None:
+        if not self._stream_active:
+            self.start_stream()
+        payload = {
+            "raw": partial_text or "",
+            "html": render_rich_markdown(partial_text or ""),
+        }
+        self._run_js(f"window.ultronUpdateStream && window.ultronUpdateStream({json.dumps(payload)});")
+
+    def finish_stream(self, final_text: str, *, badge: str = "", ts: str = "", is_error: bool = False) -> None:
+        payload = {
+            "sender": "ULTRON",
+            "raw": final_text,
+            "html": render_rich_markdown(final_text),
+            "isUser": False,
+            "badge": badge,
+            "ts": ts or self._timestamp_now(),
+            "isError": is_error,
+        }
+        if not self._stream_active:
+            self.append_message("ULTRON", final_text, is_user=False, badge=badge, ts=payload["ts"], is_error=is_error)
+            return
+        self._stream_active = False
+        self._messages.append(payload)
+        self._run_js(f"window.ultronFinishStream && window.ultronFinishStream({json.dumps(payload)});")
+
+    def cancel_stream(self) -> None:
+        if self._stream_active:
+            self._stream_active = False
+            self._run_js("window.ultronCancelStream && window.ultronCancelStream();")
+
+    def set_reduced_motion(self, enabled: bool) -> None:
+        self._run_js(f"window.ultronSetReducedMotion && window.ultronSetReducedMotion({json.dumps(bool(enabled))});")
+
+    def message_count(self) -> int:
+        return len(self._messages)
