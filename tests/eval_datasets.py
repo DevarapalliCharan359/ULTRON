@@ -99,6 +99,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-84", "question": "euclidean distance of [0, 0] and [3, 4]", "answer": "#### 5"},
     {"id": "GSM-85", "question": "manhattan distance of [1, 2] and [4, 6]", "answer": "#### 7"},
     {"id": "GSM-86", "question": "chebyshev distance of [1, 5] and [4, 1]", "answer": "#### 4"},
+    {"id": "GSM-87", "question": "leaky relu of x=-10 alpha=0.1", "answer": "#### -1"},
+    {"id": "GSM-88", "question": "swish of x=0", "answer": "#### 0"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -587,6 +589,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def chebyshev(a: list[float], b: list[float]) -> float:\n    return max(abs(x - y) for x, y in zip(a, b))\n",
         "expect_clean": True,
         "tests": ["assert chebyshev([1.0, 5.0], [4.0, 1.0]) == 4.0"],
+    },
+    {
+        "id": "HE-83",
+        "code": "def leaky_relu(x: float, alpha: float = 0.01) -> float:\n    return x if x >= 0 else alpha * x\n",
+        "expect_clean": True,
+        "tests": ["assert leaky_relu(-10.0, 0.1) == -1.0", "assert leaky_relu(5.0, 0.1) == 5.0"],
+    },
+    {
+        "id": "HE-84",
+        "code": "import math\ndef swish(x: float) -> float:\n    return x / (1.0 + math.exp(-x))\n",
+        "expect_clean": True,
+        "tests": ["assert swish(0.0) == 0.0"],
     },
 ]
 

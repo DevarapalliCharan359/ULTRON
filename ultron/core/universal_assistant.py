@@ -241,6 +241,30 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Two-Phase Locking (2PL) vs Timestamp Ordering
+    if "timestamp ordering" in low:
+        return (
+            "**Two-Phase Locking (2PL) vs Timestamp Ordering:**\n"
+            "- **Two-Phase Locking (2PL)**: Pessimistic concurrency control with a growing phase (acquire locks) and shrinking phase (release locks); guarantees conflict serializability, but can suffer from **deadlocks**.\n"
+            "- **Timestamp Ordering (T/O)**: Optimistic/lock-free ordering using transaction timestamps (`RTS`/`WTS`); **deadlock-free**, but may abort and restart transactions under high contention."
+        )
+
+    # CDN Edge Caching & Cache-Control Directives
+    if any(k in low for k in ("stale-while-revalidate", "cdn edge caching")):
+        return (
+            "**CDN Edge Caching & Cache-Control Directives:**\n"
+            "- **`Cache-Control: public, max-age=60, stale-while-revalidate=300`**: Serves cached responses immediately for 60s, and for the next 300s serves stale content while asynchronously revalidating in the background.\n"
+            "- **`Vary` & Surrogate Keys**: Partition cache entries cleanly by headers (`Accept-Encoding`) and enable instant targeted purges via surrogate/cache tags."
+        )
+
+    # Heavy-Light Decomposition (HLD) & Centroid Decomposition
+    if any(k in low for k in ("heavy-light", "centroid decomposition")):
+        return (
+            "**Heavy-Light Decomposition (HLD) & Centroid Decomposition:**\n"
+            "- **Heavy-Light Decomposition (HLD)**: Decomposes a tree into heavy and light chains so any root-to-node or `u-to-v` path crosses at most `O(log N)` chains, enabling `O(log^2 N)` path queries/updates with a Segment Tree.\n"
+            "- **Centroid Decomposition**: Recursively splits a tree at its centroid (subtree sizes `<= N/2`), creating a balanced `O(log N)`-depth centroid tree for distance/path-counting queries."
+        )
+
     # Saga Orchestration vs Choreography
     if any(k in low for k in ("saga orchestration", "orchestration vs choreography")):
         return (

@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        lrelu_m = re.search(r"\bleaky\s+relu\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)(?:.*?\balpha\s*=\s*(-?\d+(?:\.\d+)?))?", cmd_low)
+        if lrelu_m:
+            return {"action": "leaky_relu", "x": lrelu_m.group(1), "alpha": lrelu_m.group(2) or "0.01"}
+
+        swish_m = re.search(r"\bswish\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if swish_m:
+            return {"action": "swish", "x": swish_m.group(1)}
+
+        gelu_m = re.search(r"\bgelu\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if gelu_m:
+            return {"action": "gelu_approx", "x": gelu_m.group(1)}
+
         man_m = re.search(r"\bmanhattan\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if man_m:
             return {"action": "manhattan_dist", "a": man_m.group(1), "b": man_m.group(2)}
@@ -1957,6 +1969,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        lrelu_m = re.search(r"\bleaky\s+relu\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)(?:.*?\balpha\s*=\s*(-?\d+(?:\.\d+)?))?", cmd_low)
+        if lrelu_m:
+            return {"action": "leaky_relu", "x": lrelu_m.group(1), "alpha": lrelu_m.group(2) or "0.01"}
+
+        swish_m = re.search(r"\bswish\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if swish_m:
+            return {"action": "swish", "x": swish_m.group(1)}
+
+        gelu_m = re.search(r"\bgelu\b.*?\bx\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if gelu_m:
+            return {"action": "gelu_approx", "x": gelu_m.group(1)}
+
         man_m = re.search(r"\bmanhattan\s+distance\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if man_m:
             return {"action": "manhattan_dist", "a": man_m.group(1), "b": man_m.group(2)}
@@ -3775,6 +3799,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "leaky_relu":
+            return BrainResponse(reply=self._compute_leaky_relu(intent.get("x", "0"), intent.get("alpha", "0.01")))
+        if action == "swish":
+            return BrainResponse(reply=self._compute_swish(intent.get("x", "0")))
+        if action == "gelu_approx":
+            return BrainResponse(reply=self._compute_gelu(intent.get("x", "0")))
         if action == "manhattan_dist":
             return BrainResponse(reply=self._compute_manhattan_dist(intent.get("a", ""), intent.get("b", "")))
         if action == "chebyshev_dist":
@@ -3939,6 +3969,12 @@ class UltronBrain:
         if action == "vector_proj":
             return BrainResponse(reply=self._eval_vector_proj(list(intent.get("a") or []), list(intent.get("b") or [])))
 
+        if action == "leaky_relu":
+            return BrainResponse(reply=self._compute_leaky_relu(intent.get("x", "0"), intent.get("alpha", "0.01")))
+        if action == "swish":
+            return BrainResponse(reply=self._compute_swish(intent.get("x", "0")))
+        if action == "gelu_approx":
+            return BrainResponse(reply=self._compute_gelu(intent.get("x", "0")))
         if action == "manhattan_dist":
             return BrainResponse(reply=self._compute_manhattan_dist(intent.get("a", ""), intent.get("b", "")))
         if action == "chebyshev_dist":
@@ -3954,6 +3990,12 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "leaky_relu":
+            return BrainResponse(reply=self._compute_leaky_relu(intent.get("x", "0"), intent.get("alpha", "0.01")))
+        if action == "swish":
+            return BrainResponse(reply=self._compute_swish(intent.get("x", "0")))
+        if action == "gelu_approx":
+            return BrainResponse(reply=self._compute_gelu(intent.get("x", "0")))
         if action == "manhattan_dist":
             return BrainResponse(reply=self._compute_manhattan_dist(intent.get("a", ""), intent.get("b", "")))
         if action == "chebyshev_dist":
@@ -6798,6 +6840,31 @@ class UltronBrain:
         val = sum(abs(x - y) ** p for x, y in zip(la, lb)) ** (1.0 / p)
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
         return f"**Minkowski Distance (`Lp`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_leaky_relu(x_str: str, alpha_str: str) -> str:
+        x = float(x_str)
+        alpha = float(alpha_str)
+        val = x if x >= 0.0 else alpha * x
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Leaky ReLU:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_swish(x_str: str) -> str:
+        import math
+        x = float(x_str)
+        val = x / (1.0 + math.exp(-max(-500.0, min(500.0, x))))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Swish (`SiLU`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_gelu(x_str: str) -> str:
+        import math
+        x = float(x_str)
+        inner = math.sqrt(2.0 / math.pi) * (x + 0.044715 * (x ** 3))
+        val = 0.5 * x * (1.0 + math.tanh(inner))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**GELU:** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

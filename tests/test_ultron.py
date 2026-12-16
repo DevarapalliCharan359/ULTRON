@@ -2900,6 +2900,32 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_901_to_920_edge_none_2pl_cdn_hld_leaky_swish_gelu_v50(self) -> None:
+        from ultron.skills.edge_browser import open_url_in_edge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            self.assertFalse(open_url_in_edge(None, cfg.web).get("ok"))  # type: ignore[arg-type]
+            brain = UltronBrain(cfg)
+            try:
+                pl = brain.process("Explain Two-Phase Locking (2PL) vs Timestamp Ordering in databases").reply.lower()
+                self.assertIn("timestamp ordering", pl)
+                cdn = brain.process("Explain CDN Edge Caching and Cache-Control stale-while-revalidate").reply.lower()
+                self.assertIn("cache-control", cdn)
+                hld = brain.process("Explain Heavy-Light Decomposition (HLD) and Centroid Decomposition on trees").reply.lower()
+                self.assertIn("heavy-light", hld)
+
+                self.assertIn("-1", brain.process("leaky relu of x=-10 alpha=0.1").reply)
+                self.assertIn("0", brain.process("swish of x=0").reply)
+                self.assertIn("0", brain.process("gelu of x=0").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

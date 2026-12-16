@@ -8122,6 +8122,140 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-48", "real_world_task_execution", "dev", "Verify LocalTransformersEngine.status returns dict cleanly", rw_transformers_status_dev),
     ])
 
+    # --- V50 (Iterations 901-920): EdgeBrowser None Guard, 2PL Timestamp/CDN Cache-Control/HLD, LeakyReLU/Swish/GELU ---
+    def ed_edge_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.edge_browser import open_url_in_edge
+        r1 = open_url_in_edge(None, b.config.web)  # type: ignore[arg-type]
+        ok = not r1.get("ok")
+        return ok, f"edge_none_ok={ok}"
+
+    def gk_2pl_timestamp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Two-Phase Locking (2PL) vs Timestamp Ordering in databases").reply.lower()
+        ok = "two-phase locking" in r and "timestamp ordering" in r
+        return ok, r[:120]
+
+    def gk_cdn_cache_control_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain CDN Edge Caching and Cache-Control stale-while-revalidate").reply.lower()
+        ok = "cache-control" in r and "cdn" in r
+        return ok, r[:120]
+
+    def pr_hld_centroid_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Heavy-Light Decomposition (HLD) and Centroid Decomposition on trees").reply.lower()
+        ok = "heavy-light" in r and "centroid" in r
+        return ok, r[:120]
+
+    def mr_leaky_relu_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("leaky relu of x=-10 alpha=0.1").reply
+        ok = "-1" in r
+        return ok, r[:100]
+
+    def mr_swish_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("swish of x=0").reply
+        ok = "0" in r
+        return ok, r[:100]
+
+    def mr_gelu_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("gelu of x=0").reply
+        ok = "0" in r
+        return ok, r[:100]
+
+    def ms_three_v50_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("leaky relu of x=-10 alpha=0.1 and then swish of x=0 and then gelu of x=0").reply
+        ok = "-1" in r and "0" in r
+        return ok, r[:120]
+
+    def rr_ds_v50_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 88 and rep["humaneval_total"] >= 84
+        return ok, str(rep)
+
+    def cr_followup_2pl_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Two-Phase Locking (2PL) vs Timestamp Ordering in databases")
+        r = b.process("make that shorter").reply.lower()
+        ok = "2pl" in r or "timestamp" in r
+        return ok, r[:120]
+
+    def ci_followup_cdn_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain CDN Edge Caching and Cache-Control stale-while-revalidate")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "cache-control" in r
+        return ok, r[:120]
+
+    def ct_leaky_relu_pos_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("leaky relu of x=5 alpha=0.1").reply
+        ok = "5" in r
+        return ok, r[:100]
+
+    def ct_swish_pos_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("swish of x=2").reply
+        ok = "1.76" in r
+        return ok, r[:100]
+
+    def nlu_informal_gelu_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron please compute gelu of x=1").reply
+        ok = "0.84" in r
+        return ok, r[:100]
+
+    def cth_leaky_relu_default_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("leaky relu of x=-100 alpha=0.01").reply
+        ok = "-1" in r
+        return ok, r[:100]
+
+    def wa_win11_rag_delete_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.rag import RAGEngine
+        rag = RAGEngine(str(tp / "r_v50.db"))
+        try:
+            res = rag.delete_collection(None)  # type: ignore[arg-type]
+            ok = (res == 0)
+            return ok, str(res)
+        finally:
+            rag.close()
+
+    def db_traceback_zerodiv_v50_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "ratio.py", line 5, in div\n    return a / b\nZeroDivisionError: division by zero'
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "ratio.py" in r and "5" in r and "zerodivisionerror" in r
+        return ok, r[:120]
+
+    def pr_swish_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "import math\ndef swish(x: float) -> float:\n    return x / (1.0 + math.exp(-x))\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_web_validate_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.web_agent import validate_url
+        ok_flag, _, _ = validate_url(None, b.config.web)  # type: ignore[arg-type]
+        return (not ok_flag), str(ok_flag)
+
+    def rw_butler_project_status_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.project_status(None)  # type: ignore[arg-type]
+        ok = isinstance(res, dict)
+        return ok, str(res.get("ok"))
+
+    cases.extend([
+        EvalCase("ED-76", "error_detection", "val", "Handle None cleanly in edge_browser.open_in_edge", ed_edge_none_val),
+        EvalCase("GK-57", "general_knowledge", "dev", "Explain Two-Phase Locking (2PL) vs Timestamp Ordering", gk_2pl_timestamp_dev),
+        EvalCase("GK-58", "general_knowledge", "val", "Explain CDN Edge Caching and Cache-Control stale-while-revalidate", gk_cdn_cache_control_val),
+        EvalCase("PR-84", "programming", "dev", "Explain Heavy-Light Decomposition (HLD) and Centroid Decomposition", pr_hld_centroid_dev),
+        EvalCase("MR-66", "mathematical_reasoning", "dev", "Compute Leaky ReLU activation", mr_leaky_relu_dev),
+        EvalCase("MR-67", "mathematical_reasoning", "val", "Compute Swish (SiLU) activation", mr_swish_val),
+        EvalCase("MR-68", "mathematical_reasoning", "dev", "Compute GELU approximation", mr_gelu_dev),
+        EvalCase("MS-45", "multi_step_instruction", "dev", "Chain Leaky ReLU, Swish, and GELU steps", ms_three_v50_chain_dev),
+        EvalCase("RR-51", "research_retrieval", "val", "172-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v50_val),
+        EvalCase("CR-52", "context_retention", "val", "Follow-up concise transform preserves 2PL vs Timestamp Ordering", cr_followup_2pl_shorten_val),
+        EvalCase("CI-50", "conversational_intelligence", "val", "Follow-up checklist conversion preserves CDN Cache-Control", ci_followup_cdn_checklist_val),
+        EvalCase("CT-56", "critical_thinking", "dev", "Compute Leaky ReLU for positive x cleanly", ct_leaky_relu_pos_dev),
+        EvalCase("CT-57", "critical_thinking", "val", "Compute Swish for positive x=2 cleanly", ct_swish_pos_val),
+        EvalCase("NLU-51", "natural_language_understanding", "val", "Normalize informal polite wrapper on GELU", nlu_informal_gelu_val),
+        EvalCase("CTH-49", "creative_thinking", "val", "Compute Leaky ReLU with alpha=0.01 cleanly", cth_leaky_relu_default_val),
+        EvalCase("WA-52", "windows_automation", "dev", "Reject None cleanly in RAGEngine.delete_collection", wa_win11_rag_delete_none_dev),
+        EvalCase("DB-53", "debugging", "val", "Pinpoint ZeroDivisionError frame file and line in traceback", db_traceback_zerodiv_v50_val),
+        EvalCase("PR-85", "programming", "dev", "Clean Python swish helper passes AST static auditor with 0 findings", pr_swish_audit_dev),
+        EvalCase("ED-77", "error_detection", "val", "Reject None cleanly in web_agent.validate_url", ed_web_validate_none_val),
+        EvalCase("RW-49", "real_world_task_execution", "dev", "Verify Butler.project_status(None) returns dict cleanly", rw_butler_project_status_none_dev),
+    ])
+
     return cases
 
 
@@ -8184,7 +8318,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 1000)
+        self.assertGreaterEqual(rep["total_cases"], 1020)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

@@ -54,6 +54,8 @@ def validate_url(url: str, cfg: WebConfig) -> tuple[bool, str, str]:
     if not cfg.enabled:
         return False, "", "Internet access is disabled in ULTRON WebConfig."
 
+    if not url or not isinstance(url, str):
+        return False, "", "Empty URL."
     raw = url.strip().strip('"').strip("'")
     if not raw:
         return False, "", "Empty URL."

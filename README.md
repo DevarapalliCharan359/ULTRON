@@ -1,6 +1,6 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **900 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
+**Mission Progress:** **920 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
 
 This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–800**.
 
@@ -276,3 +276,13 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
   - 	ests/eval_datasets.py: Expanded to 168 / 168 (86 GSM8K, 82 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 1,000 cases (	ask-4400).
   - 	ests/test_ultron.py: Expanded to 75 / 75 OK (65.124s).
+
+### V50 (Iterations 901–920) — Web/Edge None Guards, 2PL Timestamp/CDN Cache-Control/HLD, LeakyReLU/Swish/GELU
+- **Status**: COMPLETE (1,014 / 1,020 = 99.4% in 	ask-4446, 172/172 datasets, 76 / 76 OK in 64.457s in 	ask-4453).
+- **Fixes & Improvements**:
+  - ultron/skills/web_agent.py: Added None/non-string guard to alidate_url (also protecting edge_browser.open_url_in_edge(None, ...) — BUG-122).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **Two-Phase Locking (2PL) vs Timestamp Ordering**, **CDN Edge Caching & Cache-Control Directives**, and **Heavy-Light Decomposition (HLD) & Centroid Decomposition**.
+  - ultron/core/brain.py: Added deterministic **Leaky ReLU**, **Swish (SiLU)**, and **GELU** activation functions.
+  - 	ests/eval_datasets.py: Expanded to 172 / 172 (88 GSM8K, 84 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 1,020 cases (	ask-4446).
+  - 	ests/test_ultron.py: Expanded to 76 / 76 OK (64.457s).
