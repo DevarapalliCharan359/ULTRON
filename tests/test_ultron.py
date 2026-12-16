@@ -3026,6 +3026,22 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
                 self.assertIn("1", brain.process("cosine similarity of [1, 0] and [1, 0]").reply)
                 self.assertIn("1", brain.process("perplexity of cross entropy 0").reply)
                 self.assertIn("0.5", brain.process("temperature softmax of [2, 2] temp=1").reply)
+
+                # Latency & coding-fallback hardening checks
+                import time as _t
+                t0 = _t.perf_counter()
+                id_rep = brain.process("who are you").reply.lower()
+                self.assertIn("ultron", id_rep)
+                self.assertLess(_t.perf_counter() - t0, 0.25)
+                code_p = "Write a Python function lru_cache_ttl(capacity: int, ttl_seconds: float) that implements an O(1) LRU cache."
+                brain.config.web.enabled = True
+                try:
+                    with patch("ultron.skills.web_agent.answer_with_web_surf") as mock_ws:
+                        c_rep = brain.process(code_p).reply.lower()
+                        self.assertFalse(mock_ws.called)
+                        self.assertIn("api key", c_rep)
+                finally:
+                    brain.config.web.enabled = False
             finally:
                 brain.butler.close()
 

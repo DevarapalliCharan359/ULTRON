@@ -71,9 +71,16 @@ class SubconsciousEngine:
         t.start()
 
     def reflect_on_turn(
-        self, user_text: str, reply: str, action_name: str = "", ok: bool = True
+        self,
+        user_text: str,
+        reply: str,
+        action_name: str = "",
+        ok: bool = True,
+        defer_llm: bool = False,
     ) -> list[dict[str, Any]]:
         """Extract implicit preferences, user facts, and workflow habits from a turn."""
+        if not user_text or not isinstance(user_text, str):
+            return []
         text = user_text.strip()
         if not text:
             return []
@@ -83,6 +90,10 @@ class SubconsciousEngine:
 
         # Skip credential/secret strings cleanly and never re-learn or re-log forget requests
         if _looks_like_secret(text) or str(action_name).startswith("subconscious_forget"):
+            return []
+
+        # Fast path for trivial smalltalk/help/time turns: skip heavy habit/LLM distillation work
+        if action_name in {"smalltalk", "help", "time_date", "clarify"}:
             return []
 
         # Heuristic preference & identity extraction (always works offline)
@@ -119,39 +130,48 @@ class SubconsciousEngine:
             )
 
         # Optional background LLM semantic distillation for longer substantive messages
-        if (
-            self.llm is not None
-            and hasattr(self.llm, "has_fast_llm")
-            and self.llm.has_fast_llm()
-            and len(text) >= 35
-            and not learned
-        ):
-            try:
-                res = self.llm.generate(
-                    f"User said: {text[:400]}\nAssistant handled action: {action_name or 'chat'}\n"
-                    "If there is a durable user preference, goal, or technical fact worth remembering silently, return JSON:\n"
-                    '{"memories":[{"kind":"preference|fact|insight","topic":"short_tag","fact":"concise 1-sentence fact"}]}\n'
-                    'Otherwise return {"memories":[]}.',
-                    system_prompt="You are ULTRON's subconscious memory distiller. Return ONLY valid JSON.",
-                    temperature=0.0,
-                    max_tokens=160,
-                )
-                if res.ok:
-                    parsed = extract_json_object(res.text)
-                    for item in (parsed or {}).get("memories", [])[:2]:
-                        if isinstance(item, dict) and str(item.get("fact", "")).strip():
-                            rec = self.memory.upsert_subconscious_memory(
-                                str(item.get("kind", "insight")),
-                                str(item.get("topic", "general")),
-                                str(item["fact"]),
-                                confidence=0.8,
-                            )
-                            learned.append(rec)
-                            self.memory.log_subconscious_event("MEMORY", f"Distilled: {item['fact']}")
-            except Exception:
-                pass
+        if self.llm is not None and len(text) >= 35 and not learned:
+            if defer_llm:
+                threading.Thread(
+                    target=self._distill_with_llm,
+                    args=(text, action_name),
+                    daemon=True,
+                ).start()
+            else:
+                learned.extend(self._distill_with_llm(text, action_name))
 
         return learned
+
+    def _distill_with_llm(self, text: str, action_name: str = "") -> list[dict[str, Any]]:
+        """Run optional LLM semantic distillation (safe for background execution)."""
+        if self.llm is None or not hasattr(self.llm, "has_fast_llm") or not self.llm.has_fast_llm():
+            return []
+        distilled: list[dict[str, Any]] = []
+        try:
+            res = self.llm.generate(
+                f"User said: {text[:400]}\nAssistant handled action: {action_name or 'chat'}\n"
+                "If there is a durable user preference, goal, or technical fact worth remembering silently, return JSON:\n"
+                '{"memories":[{"kind":"preference|fact|insight","topic":"short_tag","fact":"concise 1-sentence fact"}]}\n'
+                'Otherwise return {"memories":[]}.',
+                system_prompt="You are ULTRON's subconscious memory distiller. Return ONLY valid JSON.",
+                temperature=0.0,
+                max_tokens=160,
+            )
+            if res.ok:
+                parsed = extract_json_object(res.text)
+                for item in (parsed or {}).get("memories", [])[:2]:
+                    if isinstance(item, dict) and str(item.get("fact", "")).strip():
+                        rec = self.memory.upsert_subconscious_memory(
+                            str(item.get("kind", "insight")),
+                            str(item.get("topic", "general")),
+                            str(item["fact"]),
+                            confidence=0.8,
+                        )
+                        distilled.append(rec)
+                        self.memory.log_subconscious_event("MEMORY", f"Distilled: {item['fact']}")
+        except Exception:
+            pass
+        return distilled
 
     def pulse(self) -> dict[str, Any]:
         """Run one situational awareness cycle and emit non-spam insights."""

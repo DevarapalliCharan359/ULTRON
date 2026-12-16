@@ -443,10 +443,12 @@ class LLMRouter:
         up = False
         try:
             parsed = urllib.parse.urlparse(self.config.ollama_url)
-            host = parsed.hostname or "localhost"
+            host = parsed.hostname or "127.0.0.1"
+            if host.lower() in {"localhost", "::1"}:
+                host = "127.0.0.1"
             port = parsed.port or 11434
-            with socket.create_connection((host, port), timeout=0.15):
-                r = requests.get(f"{self.config.ollama_url.rstrip('/')}/api/tags", timeout=0.4)
+            with socket.create_connection((host, port), timeout=0.04):
+                r = requests.get(f"{self.config.ollama_url.rstrip('/')}/api/tags", timeout=0.35)
                 up = bool(r.ok)
         except Exception:
             up = False

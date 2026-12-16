@@ -582,6 +582,7 @@ class UltronWindow(QMainWindow):
         self._force_quit = False
         self._last_reply = ""
         self._stream_chunks: list[str] = []
+        self._last_stream_render: float = 0.0
         self._hotkey_registered = False
         self._query_started_at: float = 0.0
         self._compact_mode = False
@@ -1621,6 +1622,7 @@ class UltronWindow(QMainWindow):
         auto_mode = bool(hasattr(self, "goal_mode_btn") and self.goal_mode_btn.isChecked())
         self._set_status("AUTONOMOUS PLANNING..." if auto_mode else "THINKING...", "#f59e0b")
         self._stream_chunks.clear()
+        self._last_stream_render = 0.0
         self.stream_preview.clear()
         self.stream_preview.hide()
         self.goal_progress_card.hide()
@@ -1654,6 +1656,10 @@ class UltronWindow(QMainWindow):
 
     def _on_stream_chunk(self, chunk: str) -> None:
         self._stream_chunks.append(chunk)
+        now = time.monotonic()
+        if (now - self._last_stream_render) < 0.045 and "\n" not in chunk:
+            return
+        self._last_stream_render = now
         partial = "".join(self._stream_chunks)
         self.stream_preview.setHtml(
             '<span style="color:#ef4444; font-weight:bold; font-size:11px;">ULTRON (LIVE)</span><br>'

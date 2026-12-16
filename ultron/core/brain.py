@@ -30,6 +30,44 @@ from ultron.skills import (
 )
 
 
+_RE_POLITE_PREFIX = re.compile(
+    r"^(?:(?:can|could|would)\s+(?:you|u)\s+(?:(?:please|pls|plz|kindly)\s+)?(?:just\s+)?|(?:please|pls|plz|kindly)\s+)",
+    re.IGNORECASE,
+)
+_RE_QUESTION_LIKE = re.compile(
+    r"^(?:how\s+(?:do\s+i|to|can\s+i|does)|what\s+(?:is|are)|why\s+(?:is|are|does|did|won't|can't)|"
+    r"when\s+(?:is|did|was)|where\s+(?:is|do|can)|can\s+you\s+explain|explain(?:\s+how)?|"
+    r"tell\s+me\s+(?:about|how|why)|teach\s+me|write\s+(?:a|an|me)\s+(?:python|code|script|function|program))\b",
+    re.IGNORECASE,
+)
+_RE_GREET = re.compile(
+    r"^(?:hi|hello|hey|hey\s+ultron|ultron|good\s+(?:morning|afternoon|evening)|"
+    r"how\s+are\s+you(?:\s+doing)?(?:\s+today)?|how(?:'s|\s+is)\s+it\s+going|what(?:'s|\s+is)\s+up|"
+    r"nice\s+to\s+meet\s+you|are\s+you\s+there)(?:\s+ultron)?\b[!?. ]*$",
+    re.IGNORECASE,
+)
+_RE_THANKS = re.compile(r"^(?:thanks(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+so\s+much)?|thx|ty)(?:\s+ultron)?[!?. ]*$", re.IGNORECASE)
+_RE_BYE = re.compile(r"^(?:bye|goodbye|see\s+you(?:\s+later)?|good\s+night)(?:\s+ultron)?[!?. ]*$", re.IGNORECASE)
+_RE_ACK = re.compile(r"^(?:ok|okay|got\s+it|cool|nice|awesome|great|sounds\s+good)(?:\s+ultron)?[!?. ]*$", re.IGNORECASE)
+_RE_IDENTITY = re.compile(
+    r"^(?:who\s+are\s+you|who\s+made\s+you|what\s+are\s+you|what(?:'s|\s+is)\s+your\s+name|introduce\s+yourself)\??$",
+    re.IGNORECASE,
+)
+_RE_TIME = re.compile(
+    r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+)?)?(?:what\s+(?:time\s+is\s+it|is\s+the\s+(?:current\s+)?time|time\s+it\s+is)|current\s+time)\??$",
+    re.IGNORECASE,
+)
+_RE_DATE = re.compile(
+    r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+)?)?(?:what(?:'s|\s+is)\s+(?:today'?s\s+)?date|current\s+date)\??$",
+    re.IGNORECASE,
+)
+_RE_CODING_SPEC = re.compile(
+    r"(?:^\s*(?:write|implement|create|code)\s+(?:a|an|the)?\s*(?:python|js|javascript|typescript|java|c\+\+|c#|go|rust|function|class|program|algorithm|script)\b|"
+    r"\b(?:def|class)\s+\w+\s*\()",
+    re.IGNORECASE,
+)
+
+
 @dataclass
 class BrainResponse:
     """Structured response returned by UltronBrain."""
@@ -139,8 +177,10 @@ class UltronBrain:
                 re.IGNORECASE,
             )
         )
+        has_fast = self.butler.llm.has_fast_llm()
+        is_coding_spec = bool(_RE_CODING_SPEC.search(text))
         llm_intent = None
-        if self.butler.llm.has_fast_llm() and not (is_pure_qa and not has_action_hint):
+        if has_fast and not (is_pure_qa and not has_action_hint):
             llm_intent = self._try_llm_route(text)
             if llm_intent is not None:
                 if isinstance(llm_intent.get("steps"), list) and llm_intent["steps"]:
@@ -153,7 +193,7 @@ class UltronBrain:
         # 3. Conversational AI Butler (project RAG) or live Web-Surfing Assistant (with follow-up memory)
         proj = self.butler.get_active_project()
         has_strong_rag = False
-        if proj and self.config.ai.use_rag_by_default and self.butler.llm.has_fast_llm():
+        if proj and self.config.ai.use_rag_by_default and has_fast:
             hits = self.butler.rag.query(text, top_k=2, collection=proj["name"])
             has_strong_rag = bool(hits and hits[0]["score"] >= 0.35)
 
@@ -199,7 +239,7 @@ class UltronBrain:
                 re.IGNORECASE,
             )
         )
-        use_web_first = self.config.web.enabled and (not self.butler.llm.has_fast_llm() or wants_live_web)
+        use_web_first = self.config.web.enabled and (not has_fast or wants_live_web) and not (is_coding_spec and not wants_live_web)
         from ultron.core import universal_assistant as ua
 
         ambig_reply = ua.detect_ambiguous_request(
@@ -210,7 +250,7 @@ class UltronBrain:
         if ambig_reply and not wants_live_web:
             return self._finalize(BrainResponse(reply=ambig_reply, speak_text=ambig_reply), user_text=text, action_name="clarify")
 
-        if not self.butler.llm.has_fast_llm() and not wants_live_web:
+        if not has_fast and not wants_live_web:
             health_snap = None
             if re.search(r"\b(?:windows|laptop|pc|computer)\b", text, re.IGNORECASE) and re.search(
                 r"\b(?:slow|sluggish|lagging|running\s+slowly|freeze|freezing|health)\b", text, re.IGNORECASE
@@ -255,7 +295,7 @@ class UltronBrain:
                 )
 
         llm_err = ""
-        if self.butler.llm.has_fast_llm():
+        if has_fast:
             if on_stream_chunk is not None:
                 sub_ctx = self.butler.subconscious.recall_context(text, limit=4)
                 chunks: list[str] = []
@@ -281,7 +321,7 @@ class UltronBrain:
                 return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="llm_chat")
             llm_err = str(chat_res.get("error") or "").strip()
 
-        if self.config.web.enabled and not use_web_first:
+        if self.config.web.enabled and not use_web_first and not (is_coding_spec and not wants_live_web):
             web_res = web_agent.answer_with_web_surf(
                 text,
                 self.config.web,
@@ -394,56 +434,42 @@ class UltronBrain:
         self, res: BrainResponse, user_text: str = "", action_name: str = "", ok: bool = True
     ) -> BrainResponse:
         if not res.speak_text and res.reply:
-            fast_llm = self.butler.llm if self.butler.llm.has_fast_llm() else None
             res.speak_text = compose_spoken_response(
-                res.reply, llm_router=fast_llm, user_name=self.config.user_name
+                res.reply, user_name=self.config.user_name
             )
         self.history.append({"role": "assistant", "content": res.reply})
         self.butler.memory.log_message("assistant", res.reply, session_id=self.session_id)
         if user_text:
             self.butler.subconscious.reflect_on_turn(
-                user_text, res.reply, action_name=action_name, ok=ok
+                user_text, res.reply, action_name=action_name, ok=ok, defer_llm=True
             )
         return res
 
     def _route_offline_intent(self, text: str) -> dict[str, Any] | None:
         low = text.lower().strip()
-        cmd_text = re.sub(
-            r"^(?:(?:can|could|would)\s+(?:you|u)\s+(?:(?:please|pls|plz|kindly)\s+)?(?:just\s+)?|(?:please|pls|plz|kindly)\s+)",
-            "",
-            text.strip(),
-            flags=re.IGNORECASE,
-        ).strip()
+        cmd_text = _RE_POLITE_PREFIX.sub("", text.strip()).strip()
         cmd_low = cmd_text.lower()
-        is_question_like = bool(
-            re.match(
-                r"^(?:how\s+(?:do\s+i|to|can\s+i|does)|what\s+(?:is|are)|why\s+(?:is|are|does|did|won't|can't)|"
-                r"when\s+(?:is|did|was)|where\s+(?:is|do|can)|can\s+you\s+explain|explain(?:\s+how)?|"
-                r"tell\s+me\s+(?:about|how|why)|teach\s+me|write\s+(?:a|an|me)\s+(?:python|code|script|function|program))\b",
-                low,
-            )
-        )
+        is_question_like = bool(_RE_QUESTION_LIKE.match(low))
 
-        if re.match(r"^(?:hi|hello|hey|hey\s+ultron|ultron|good\s+(?:morning|afternoon|evening)|how\s+are\s+you)\b[!?. ]*$", low):
-            if low in {"hi", "hello", "hey ultron", "ultron"}:
-                return {"action": "help"}
-            return {"action": "smalltalk", "kind": "greet"}
+        if _RE_IDENTITY.match(low):
+            return {"action": "smalltalk", "kind": "identity"}
 
-        if re.match(r"^(?:thanks|thank\s+you)(?:\s+ultron)?[!?. ]*$", low):
-            return {"action": "smalltalk", "kind": "thanks"}
-
-        if low in {"help", "commands", "what can you do", "who are you", "who made you"}:
-            if low == "who made you":
-                return {"action": "smalltalk", "kind": "identity"}
+        if low in {"help", "commands", "what can you do"}:
             return {"action": "help"}
 
-        if re.search(
-            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+)?)?(?:what\s+(?:time\s+is\s+it|is\s+the\s+(?:current\s+)?time|time\s+it\s+is)|current\s+time)\??$",
-            low,
-        ) or re.search(
-            r"^(?:(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+)?)?(?:what(?:'s|\s+is)\s+(?:today'?s\s+)?date|current\s+date)\??$",
-            low,
-        ):
+        if _RE_GREET.match(low):
+            return {"action": "smalltalk", "kind": "greet"}
+
+        if _RE_THANKS.match(low):
+            return {"action": "smalltalk", "kind": "thanks"}
+
+        if _RE_BYE.match(low):
+            return {"action": "smalltalk", "kind": "bye"}
+
+        if _RE_ACK.match(low):
+            return {"action": "smalltalk", "kind": "ack"}
+
+        if _RE_TIME.search(low) or _RE_DATE.search(low):
             return {"action": "time_date"}
 
         # Sequential inventory/balance word problems (e.g. "starts with 50 apples, sells 18, buys 25 more")
@@ -2804,10 +2830,14 @@ class UltronBrain:
             elif kind == "identity":
                 reply = (
                     f"I'm **ULTRON**, your Windows 11 AI Butler — built to manage your PC, surf the web via Edge, "
-                    f"run multi-LLM & RAG workflows, and execute multi-step autonomous tasks."
+                    f"run multi-LLM & RAG workflows, and execute multi-step autonomous tasks. Ask for `help` to see my full toolkit."
                 )
+            elif kind == "bye":
+                reply = f"Standing by, {self.config.user_name}. Press `Ctrl+Alt+U` anytime you need me."
+            elif kind == "ack":
+                reply = f"Understood, {self.config.user_name}. Ready for your next instruction."
             else:
-                reply = f"Systems online, {self.config.user_name}. How can I assist you?"
+                reply = f"Doing well and all systems online, {self.config.user_name}. How can I help you today?"
             return BrainResponse(reply=reply, speak_text=reply)
 
         if action == "time_date":
@@ -4524,7 +4554,7 @@ class UltronBrain:
                 return BrainResponse(reply=shot["message"])
             shot_path = shot["file_path"]
             prompt = str(intent.get("prompt", "Describe what is on this screen and explain any errors or next steps."))
-            if self.butler.llm.has_fast_llm():
+            if has_fast:
                 vis = self.butler.llm.generate_with_image(prompt, shot_path)
                 if vis.ok:
                     return BrainResponse(reply=vis.text, artifacts=[shot_path])
@@ -4733,7 +4763,7 @@ class UltronBrain:
             if not clip.get("ok") or not clip.get("text", "").strip():
                 return BrainResponse(reply="Clipboard is empty or could not be read.")
             txt = clip["text"].strip()[:4000]
-            if self.butler.llm.has_fast_llm():
+            if has_fast:
                 res = self.butler.llm.generate(
                     f"Task: {mode} the following clipboard content concisely and helpfully.\n\n{txt}",
                     system_prompt="You are ULTRON, an intelligent Windows 11 AI Butler.",
@@ -5175,7 +5205,7 @@ class UltronBrain:
             return BrainResponse(reply=f"File not found: `{p}`.")
         ext = p.suffix.lower()
         if ext in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"}:
-            if self.butler.llm.has_fast_llm():
+            if has_fast:
                 vis = self.butler.llm.generate_with_image(
                     f"Inspect and summarize this image ({p.name}) clearly for the user.", p
                 )
