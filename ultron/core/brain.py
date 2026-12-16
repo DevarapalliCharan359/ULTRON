@@ -1351,6 +1351,38 @@ class UltronBrain:
         if quad_m:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
+        std_m = re.search(
+            r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if std_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", std_m.group(1))]
+            return {"action": "sample_std", "vals": vals}
+
+        gsum_m = re.search(
+            r"\bgeometric\s+sum\b.*?\bstart\s*=?\s*(-?\d+(?:\.\d+)?).*?\bratio\s*=?\s*(-?\d+(?:\.\d+)?).*?\bcount\s*=?\s*(-?\d+)",
+            cmd_low,
+        )
+        if gsum_m:
+            return {
+                "action": "geom_sum_v44",
+                "a": float(gsum_m.group(1)),
+                "r": float(gsum_m.group(2)),
+                "n": int(gsum_m.group(3)),
+            }
+
+        zsc_m = re.search(
+            r"\bz-?score\b.*?\bvalue\s*=?\s*(-?\d+(?:\.\d+)?).*?\bmean\s*=?\s*(-?\d+(?:\.\d+)?).*?\bstd\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if zsc_m:
+            return {
+                "action": "z_score_v44",
+                "x": float(zsc_m.group(1)),
+                "mean": float(zsc_m.group(2)),
+                "std": float(zsc_m.group(3)),
+            }
+
         cosd_m = re.search(
             r"\bcosine\s+distance\b.*?\s*\[([^\]]*)\].*?\[([^\]]*)\]",
             cmd_low,
@@ -1860,6 +1892,38 @@ class UltronBrain:
         )
         if sem_m:
             return {"action": "std_error_mean", "std": float(sem_m.group(1)), "n": float(sem_m.group(2))}
+
+        std_m = re.search(
+            r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
+            cmd_low,
+        )
+        if std_m:
+            vals = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", std_m.group(1))]
+            return {"action": "sample_std", "vals": vals}
+
+        gsum_m = re.search(
+            r"\bgeometric\s+sum\b.*?\bstart\s*=?\s*(-?\d+(?:\.\d+)?).*?\bratio\s*=?\s*(-?\d+(?:\.\d+)?).*?\bcount\s*=?\s*(-?\d+)",
+            cmd_low,
+        )
+        if gsum_m:
+            return {
+                "action": "geom_sum_v44",
+                "a": float(gsum_m.group(1)),
+                "r": float(gsum_m.group(2)),
+                "n": int(gsum_m.group(3)),
+            }
+
+        zsc_m = re.search(
+            r"\bz-?score\b.*?\bvalue\s*=?\s*(-?\d+(?:\.\d+)?).*?\bmean\s*=?\s*(-?\d+(?:\.\d+)?).*?\bstd\s*=?\s*(-?\d+(?:\.\d+)?)",
+            cmd_low,
+        )
+        if zsc_m:
+            return {
+                "action": "z_score_v44",
+                "x": float(zsc_m.group(1)),
+                "mean": float(zsc_m.group(2)),
+                "std": float(zsc_m.group(3)),
+            }
 
         cosd_m = re.search(
             r"\bcosine\s+distance\b.*?\s*\[([^\]]*)\].*?\[([^\]]*)\]",
@@ -3588,6 +3652,23 @@ class UltronBrain:
                     str(intent.get("left", "")),
                     str(intent.get("op", "")),
                     str(intent.get("right", "")),
+                )
+            )
+
+        if action == "sample_std":
+            return BrainResponse(reply=self._eval_sample_std(list(intent.get("vals") or [])))
+
+        if action == "geom_sum_v44":
+            return BrainResponse(
+                reply=self._eval_geom_sum(
+                    float(intent.get("a", 0.0)), float(intent.get("r", 1.0)), int(intent.get("n", 0))
+                )
+            )
+
+        if action == "z_score_v44":
+            return BrainResponse(
+                reply=self._eval_z_score(
+                    float(intent.get("x", 0.0)), float(intent.get("mean", 0.0)), float(intent.get("std", 1.0))
                 )
             )
 
@@ -6275,6 +6356,36 @@ class UltronBrain:
         val = n * (2.0 * a + (n - 1) * d) / 2.0
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
         return f"**Arithmetic Series Sum (`S_{n}`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_sample_std(vals: list[float]) -> str:
+        """Compute unbiased sample standard deviation s = sqrt(s^2)."""
+        import math
+
+        if len(vals) < 2:
+            return "Sample standard deviation requires at least 2 values (`n >= 2`)."
+        mean = sum(vals) / len(vals)
+        std = math.sqrt(sum((x - mean) ** 2 for x in vals) / (len(vals) - 1))
+        fmt_s = str(int(round(std))) if abs(std - round(std)) < 1e-6 else str(round(std, 6))
+        return f"**Sample Standard Deviation (`s`):** **`{fmt_s}`**"
+
+    @staticmethod
+    def _eval_geom_sum(a: float, r: float, n: int) -> str:
+        """Compute finite geometric series sum S_n = a * (1 - r^n) / (1 - r)."""
+        if n < 1:
+            return "Geometric series sum requires a positive term count (`n >= 1`)."
+        val = n * a if r == 1.0 else a * (1.0 - (r ** n)) / (1.0 - r)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Geometric Series Sum (`S_{n}`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _eval_z_score(x: float, mean: float, std: float) -> str:
+        """Compute standard Z-score = (x - mean) / std."""
+        if std <= 0.0:
+            return "Z-score requires a strictly positive standard deviation (`std > 0`)."
+        val = (x - mean) / std
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-6 else str(round(val, 6))
+        return f"**Z-Score (`z`):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

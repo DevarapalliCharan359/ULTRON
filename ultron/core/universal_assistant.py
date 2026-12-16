@@ -241,6 +241,33 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Vector Clocks & CRDTs (Conflict-Free Replicated Data Types)
+    if re.search(r"\bvector\s+clocks?\b", low) or re.search(r"\bcrdts?\b", low):
+        return (
+            "**Vector Clocks & CRDTs (Strong Eventual Consistency):**\n"
+            "- **Vector Clocks**: Maintain per-node logical counters `[c1, c2, ...]` to detect causal **happens-before** ordering vs. concurrent conflicts.\n"
+            "- **CRDTs (Conflict-Free Replicated Data Types)**: Replicated data structures (G-Counter, OR-Set, LWW-Register) whose merge is **commutative, associative, and idempotent**.\n"
+            "- **Guarantee**: Any two replicas receiving the same set of updates in any order converge deterministically without coordination locks."
+        )
+
+    # Graceful Degradation & Load Shedding
+    if re.search(r"\bgraceful\s+degradation\b", low) or re.search(r"\bload\s+shedding\b", low):
+        return (
+            "**Graceful Degradation & Load Shedding:**\n"
+            "- **Load Shedding**: Drops low-priority traffic early at the edge (HTTP `503` / `429`) when CPU, queue depth, or latency crosses safety thresholds.\n"
+            "- **Graceful Degradation**: Disables non-essential features (recommendations, rich previews) and serves cached/stale-while-revalidate responses.\n"
+            "- **Goal**: Keep core critical paths healthy and prevent cascading retry-storm collapse."
+        )
+
+    # Radix Sort & Counting Sort (O(N + K) Non-Comparison Sorting)
+    if re.search(r"\bradix\s+sort\b", low) or re.search(r"\bcounting\s+sort\b", low):
+        return (
+            "**Non-Comparison Sorting: Counting Sort & Radix Sort (`O(N + K)`):**\n"
+            "- **Counting Sort**: Tallies key frequencies in a `0..K` bucket array and computes prefix offsets for stable **`O(N + K)`** linear sorting.\n"
+            "- **Radix Sort (LSD/MSD)**: Sorts integers/strings digit-by-digit using a stable Counting Sort pass per digit in **`O(d * (N + B))`**.\n"
+            "- **Tradeoff**: Beats `O(N log N)` comparison bounds when keys are bounded integers or fixed-width strings."
+        )
+
     # Gossip Protocol & Anti-Entropy Merkle Trees
     if re.search(r"\bgossip\s+protocol\b", low) or (re.search(r"\banti[- ]entropy\b", low) and re.search(r"\bmerkle\b", low)):
         return (

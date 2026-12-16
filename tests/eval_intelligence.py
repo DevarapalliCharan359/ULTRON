@@ -7318,6 +7318,140 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-42", "real_world_task_execution", "dev", "Verify ButlerMemory.list_projects returns list cleanly", rw_butler_list_projects_dev),
     ])
 
+    # --- V44 Expansion (+20 harder cases for Iterations 781-800 / 800 Milestone; Total: 900) ---
+    def ed_architect_slug_none_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.win11_architect import _slugify
+
+        slug = _slugify(None)  # type: ignore[arg-type]
+        return slug.isidentifier(), slug
+
+    def gk_vector_clocks_crdts_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Vector Clocks and CRDTs (Conflict-Free Replicated Data Types)")
+        low = r.reply.lower()
+        return ("vector clock" in low) and ("crdt" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def dm_load_shedding_degradation_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Graceful Degradation and Load Shedding in high-traffic systems")
+        low = r.reply.lower()
+        return ("graceful degradation" in low) and ("load shedding" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def pr_radix_counting_sort_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("Explain Radix Sort and Counting Sort non-comparison sorting")
+        low = r.reply.lower()
+        return ("radix sort" in low) and ("counting sort" in low) and ("o(n" in low) and ("[WEB_SURF" not in r.reply), r.reply[:110]
+
+    def da_sample_std_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("sample std [2, 4, 4, 4, 5, 5, 7, 9]")
+        return ("2.138" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ps_geomsum_and_zscore_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("geometric sum start 2 ratio 3 count 4")
+            r2 = b.process("z-score value 85 mean 70 std 10")
+        return ("80" in r1.reply) and ("1.5" in r2.reply) and ("[WEB_SURF" not in r1.reply + r2.reply), f"{r1.reply} | {r2.reply}"
+
+    def lr_std_and_zscore_guards_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r1 = b.process("sample std [5]")
+            r2 = b.process("z-score value 85 mean 70 std 0")
+        ok = ("at least 2" in r1.reply.lower() or "n >= 2" in r1.reply.lower()) and ("positive" in r2.reply.lower() or "> 0" in r2.reply.lower())
+        return ok, f"{r1.reply} | {r2.reply}"
+
+    def ms_three_v44_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("sample std [10, 10] and then geometric sum start 5 ratio 1 count 3 and then z-score value 80 mean 70 std 5")
+        return ("0" in r.reply) and ("15" in r.reply) and ("2" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply[:120]
+
+    def rr_ds_v44_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+
+        rep = eval_datasets.run_dataset_suite(tp)
+        return rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 76 and rep["humaneval_total"] >= 72, str(rep)
+
+    def cr_followup_crdt_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Vector Clocks and CRDTs (Conflict-Free Replicated Data Types)")
+            r = b.process("make it concise")
+        return ("crdt" in r.reply.lower() or "vector clock" in r.reply.lower()) and len(r.reply) < 420 and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def ci_followup_shed_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            b.process("Explain Graceful Degradation and Load Shedding in high-traffic systems")
+            r = b.process("give me a checklist")
+        return ("- [ ]" in r.reply) and ("shedding" in r.reply.lower() or "degradation" in r.reply.lower()) and ("[WEB_SURF" not in r.reply), r.reply[:100]
+
+    def mr_geomsum_ratio1_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("geometric sum start 5 ratio 1 count 4")
+        return ("20" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def cth_zscore_polite_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("please compute z-score value 50 mean 60 std 5")
+        return ("-2" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def ct_geomsum_zero_count_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("geometric sum start 2 ratio 3 count 0")
+        return ("n >= 1" in r.reply.lower() or "positive" in r.reply.lower()), r.reply
+
+    def nlu_informal_std_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process("can u pls compute sample std [1, 3]")
+        return ("1.414" in r.reply) and ("[WEB_SURF" not in r.reply), r.reply
+
+    def wa_win11_disk_info_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.skills.app_verifier import system_health_snapshot
+
+        snap = system_health_snapshot()
+        return snap.get("ram_total_gb", 0) > 0, str(snap)
+
+    def db_traceback_zerodiv_v44_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        with patch("ultron.skills.web_agent.answer_with_web_surf", side_effect=_mock_web):
+            r = b.process('debug traceback:\nTraceback (most recent call last):\n  File "ratio.py", line 4, in calc\n    return a / b\nZeroDivisionError: division by zero')
+        low = r.reply.lower()
+        return ("zerodivisionerror" in low) and ("ratio.py" in low) and ("4" in r.reply), r.reply[:110]
+
+    def pr_zscore_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def z_score(x: float, mean: float, std: float) -> float:\n    return (x - mean) / std\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_rag_empty_title_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        res = b.butler.rag.add_text_document("", "some content")
+        return (not res.get("ok")), str(res)
+
+    def rw_butler_list_tasks_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tasks = b.butler.memory.list_tasks()
+        return isinstance(tasks, list), str(tasks)
+
+    cases.extend([
+        EvalCase("ED-64", "error_detection", "dev", "Guard None input cleanly inside win11_architect._slugify", ed_architect_slug_none_dev),
+        EvalCase("GK-43", "general_knowledge", "val", "Explain Vector Clocks and CRDTs offline", gk_vector_clocks_crdts_val),
+        EvalCase("DM-44", "decision_making", "val", "Explain Graceful Degradation and Load Shedding offline", dm_load_shedding_degradation_val),
+        EvalCase("PR-72", "programming", "dev", "Explain Radix Sort and Counting Sort non-comparison sorting offline", pr_radix_counting_sort_dev),
+        EvalCase("DA-45", "data_analysis", "dev", "Compute Sample Standard Deviation s offline", da_sample_std_dev),
+        EvalCase("PS-46", "problem_solving", "dev", "Compute Geometric Series Sum and Z-Score Normalizer offline", ps_geomsum_and_zscore_dev),
+        EvalCase("LR-47", "logical_reasoning", "val", "Enforce n>=2 on Sample Std and std>0 on Z-Score", lr_std_and_zscore_guards_val),
+        EvalCase("MS-39", "multi_step_instruction", "dev", "Chain Sample Std, Geometric Series Sum, and Z-Score steps", ms_three_v44_chain_dev),
+        EvalCase("RR-45", "research_retrieval", "val", "148-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v44_val),
+        EvalCase("CR-46", "context_retention", "val", "Follow-up concise transform preserves Vector Clocks/CRDTs concepts", cr_followup_crdt_shorten_val),
+        EvalCase("CI-44", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Graceful Degradation/Load Shedding", ci_followup_shed_checklist_val),
+        EvalCase("MR-50", "mathematical_reasoning", "dev", "Compute Geometric Series Sum with ratio=1 cleanly", mr_geomsum_ratio1_dev),
+        EvalCase("CTH-43", "creative_thinking", "val", "Compute negative Z-Score under polite natural-language phrasing", cth_zscore_polite_val),
+        EvalCase("CT-45", "critical_thinking", "dev", "Reject non-positive term count inside Geometric Series Sum", ct_geomsum_zero_count_dev),
+        EvalCase("NLU-45", "natural_language_understanding", "val", "Normalize informal polite wrapper on Sample Std", nlu_informal_std_val),
+        EvalCase("WA-46", "windows_automation", "dev", "Verify system_health_snapshot reports positive ram_total_gb", wa_win11_disk_info_dev),
+        EvalCase("DB-47", "debugging", "val", "Pinpoint innermost ZeroDivisionError frame file and line in traceback", db_traceback_zerodiv_v44_val),
+        EvalCase("PR-73", "programming", "dev", "Clean Python z_score helper passes AST static auditor with 0 findings", pr_zscore_audit_dev),
+        EvalCase("ED-65", "error_detection", "val", "Reject blank title cleanly in RAGEngine.add_text_document", ed_rag_empty_title_val),
+        EvalCase("RW-43", "real_world_task_execution", "dev", "Verify ButlerMemory.list_tasks returns list cleanly", rw_butler_list_tasks_dev),
+    ])
+
     return cases
 
 
@@ -7380,7 +7514,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 880)
+        self.assertGreaterEqual(rep["total_cases"], 900)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

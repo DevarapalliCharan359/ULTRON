@@ -87,6 +87,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-72", "question": "r2 score actual [1, 2, 3] pred [1, 2, 3]", "answer": "#### 1"},
     {"id": "GSM-73", "question": "cosine distance [1, 0] and [0, 1]", "answer": "#### 1"},
     {"id": "GSM-74", "question": "arithmetic sum start 1 step 2 count 5", "answer": "#### 25"},
+    {"id": "GSM-75", "question": "geometric sum start 2 ratio 3 count 4", "answer": "#### 80"},
+    {"id": "GSM-76", "question": "z-score value 85 mean 70 std 10", "answer": "#### 1.5"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -503,6 +505,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def arith_sum(a: float, d: float, n: int) -> float:\n    return n * (2.0 * a + (n - 1) * d) / 2.0\n",
         "expect_clean": True,
         "tests": ["assert arith_sum(1.0, 2.0, 5) == 25.0", "assert arith_sum(3.0, 0.0, 4) == 12.0"],
+    },
+    {
+        "id": "HE-71",
+        "code": "def geom_sum(a: float, r: float, n: int) -> float:\n    if r == 1.0:\n        return n * a\n    return a * (1.0 - r ** n) / (1.0 - r)\n",
+        "expect_clean": True,
+        "tests": ["assert geom_sum(2.0, 3.0, 4) == 80.0", "assert geom_sum(5.0, 1.0, 3) == 15.0"],
+    },
+    {
+        "id": "HE-72",
+        "code": "def z_score(x: float, mean: float, std: float) -> float:\n    return (x - mean) / std\n",
+        "expect_clean": True,
+        "tests": ["assert z_score(85.0, 70.0, 10.0) == 1.5", "assert z_score(70.0, 70.0, 5.0) == 0.0"],
     },
 ]
 

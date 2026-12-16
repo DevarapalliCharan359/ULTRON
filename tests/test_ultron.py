@@ -2729,6 +2729,34 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_781_to_800_milestone_architect_crdt_radix_shed_stddev_geomsum_zscore_v44(self) -> None:
+        from ultron.skills.win11_architect import _slugify
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertTrue(_slugify(None).isidentifier())  # type: ignore[arg-type]
+
+                crdt = brain.process("Explain Vector Clocks and CRDTs (Conflict-Free Replicated Data Types)").reply.lower()
+                self.assertIn("crdt", crdt)
+                shed = brain.process("Explain Graceful Degradation and Load Shedding in high-traffic systems").reply.lower()
+                self.assertIn("load shedding", shed)
+                rx = brain.process("Explain Radix Sort and Counting Sort non-comparison sorting").reply.lower()
+                self.assertIn("radix sort", rx)
+
+                self.assertIn("2.138", brain.process("sample std [2, 4, 4, 4, 5, 5, 7, 9]").reply)
+                self.assertIn("80", brain.process("geometric sum start 2 ratio 3 count 4").reply)
+                self.assertIn("20", brain.process("geometric sum start 5 ratio 1 count 4").reply)
+                self.assertIn("1.5", brain.process("z-score value 85 mean 70 std 10").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
