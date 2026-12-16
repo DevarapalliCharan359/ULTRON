@@ -105,6 +105,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-90", "question": "huber loss of pred=5 target=2 delta=1", "answer": "#### 2.5"},
     {"id": "GSM-91", "question": "hinge loss of y=1 pred=0.2", "answer": "#### 0.8"},
     {"id": "GSM-92", "question": "dice coefficient of [1, 2, 3] and [2, 3, 4]", "answer": "#### 0.666667"},
+    {"id": "GSM-93", "question": "mean squared error of pred [1, 2, 3] and target [1, 4, 3]", "answer": "#### 1.333333"},
+    {"id": "GSM-94", "question": "mean reciprocal rank of [1, 2, 4]", "answer": "#### 0.583333"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -629,6 +631,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def dice_coeff(a: list[int], b: list[int]) -> float:\n    sa, sb = set(a), set(b)\n    return (2.0 * len(sa & sb)) / (len(sa) + len(sb)) if (sa or sb) else 1.0\n",
         "expect_clean": True,
         "tests": ["assert abs(dice_coeff([1, 2, 3], [2, 3, 4]) - (2.0 / 3.0)) < 1e-9"],
+    },
+    {
+        "id": "HE-89",
+        "code": "def mse(pred: list[float], target: list[float]) -> float:\n    return sum((p - t) ** 2 for p, t in zip(pred, target)) / len(pred)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(mse([1.0, 2.0, 3.0], [1.0, 4.0, 3.0]) - (4.0 / 3.0)) < 1e-9"],
+    },
+    {
+        "id": "HE-90",
+        "code": "def mrr(ranks: list[int]) -> float:\n    return sum(1.0 / r for r in ranks) / len(ranks)\n",
+        "expect_clean": True,
+        "tests": ["assert abs(mrr([1, 2, 4]) - (1.75 / 3.0)) < 1e-9"],
     },
 ]
 

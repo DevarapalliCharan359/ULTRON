@@ -73,7 +73,7 @@ class UltronBrain:
         autonomous: bool = False,
     ) -> BrainResponse:
         """Process a user query and execute, autonomously plan, or stage the appropriate skill."""
-        text = user_text.strip()
+        text = user_text.strip() if isinstance(user_text, str) else ""
         if not text:
             return BrainResponse(
                 reply="I didn't catch that. Please say or type a command.",
@@ -1355,6 +1355,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        mse_m = re.search(r"\bmean\s+squared\s+error\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if mse_m:
+            return {"action": "mse", "pred": mse_m.group(1), "target": mse_m.group(2)}
+
+        mrr_m = re.search(r"\bmean\s+reciprocal\s+rank\b.*?\[([^\]]*)\]", cmd_low)
+        if mrr_m:
+            return {"action": "mrr", "ranks": mrr_m.group(1)}
+
+        dcg_m = re.search(r"\bdiscounted\s+cumulative\s+gain\b.*?\[([^\]]*)\]", cmd_low)
+        if dcg_m:
+            return {"action": "dcg", "rels": dcg_m.group(1)}
+
         hinge_m = re.search(r"\bhinge\s+loss\b.*?\by\s*=\s*(-?\d+(?:\.\d+)?).*?\bpred\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
         if hinge_m:
             return {"action": "hinge_loss", "y": hinge_m.group(1), "pred": hinge_m.group(2)}
@@ -1993,6 +2005,18 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        mse_m = re.search(r"\bmean\s+squared\s+error\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
+        if mse_m:
+            return {"action": "mse", "pred": mse_m.group(1), "target": mse_m.group(2)}
+
+        mrr_m = re.search(r"\bmean\s+reciprocal\s+rank\b.*?\[([^\]]*)\]", cmd_low)
+        if mrr_m:
+            return {"action": "mrr", "ranks": mrr_m.group(1)}
+
+        dcg_m = re.search(r"\bdiscounted\s+cumulative\s+gain\b.*?\[([^\]]*)\]", cmd_low)
+        if dcg_m:
+            return {"action": "dcg", "rels": dcg_m.group(1)}
+
         hinge_m = re.search(r"\bhinge\s+loss\b.*?\by\s*=\s*(-?\d+(?:\.\d+)?).*?\bpred\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
         if hinge_m:
             return {"action": "hinge_loss", "y": hinge_m.group(1), "pred": hinge_m.group(2)}
@@ -3847,6 +3871,12 @@ class UltronBrain:
                 )
             )
 
+        if action == "mse":
+            return BrainResponse(reply=self._compute_mse(intent.get("pred", ""), intent.get("target", "")))
+        if action == "mrr":
+            return BrainResponse(reply=self._compute_mrr(intent.get("ranks", "")))
+        if action == "dcg":
+            return BrainResponse(reply=self._compute_dcg(intent.get("rels", "")))
         if action == "hinge_loss":
             return BrainResponse(reply=self._compute_hinge_loss(intent.get("y", "1"), intent.get("pred", "0")))
         if action == "focal_loss":
@@ -4029,6 +4059,12 @@ class UltronBrain:
         if action == "vector_proj":
             return BrainResponse(reply=self._eval_vector_proj(list(intent.get("a") or []), list(intent.get("b") or [])))
 
+        if action == "mse":
+            return BrainResponse(reply=self._compute_mse(intent.get("pred", ""), intent.get("target", "")))
+        if action == "mrr":
+            return BrainResponse(reply=self._compute_mrr(intent.get("ranks", "")))
+        if action == "dcg":
+            return BrainResponse(reply=self._compute_dcg(intent.get("rels", "")))
         if action == "hinge_loss":
             return BrainResponse(reply=self._compute_hinge_loss(intent.get("y", "1"), intent.get("pred", "0")))
         if action == "focal_loss":
@@ -4062,6 +4098,12 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "mse":
+            return BrainResponse(reply=self._compute_mse(intent.get("pred", ""), intent.get("target", "")))
+        if action == "mrr":
+            return BrainResponse(reply=self._compute_mrr(intent.get("ranks", "")))
+        if action == "dcg":
+            return BrainResponse(reply=self._compute_dcg(intent.get("rels", "")))
         if action == "hinge_loss":
             return BrainResponse(reply=self._compute_hinge_loss(intent.get("y", "1"), intent.get("pred", "0")))
         if action == "focal_loss":
@@ -7007,6 +7049,44 @@ class UltronBrain:
         val = (2.0 * len(sa & sb)) / (len(sa) + len(sb))
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
         return f"**Dice Coefficient:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_mse(pred_str: str, target_str: str) -> str:
+        try:
+            ps = [float(v.strip()) for v in pred_str.split(",") if v.strip()]
+            ts = [float(v.strip()) for v in target_str.split(",") if v.strip()]
+        except ValueError:
+            return "MSE error: vectors must contain numeric values."
+        if len(ps) != len(ts) or not ps:
+            return "MSE error: predictions and targets must have the same non-zero length."
+        val = sum((p - t) ** 2 for p, t in zip(ps, ts)) / len(ps)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Mean Squared Error (`MSE`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_mrr(ranks_str: str) -> str:
+        try:
+            rs = [float(v.strip()) for v in ranks_str.split(",") if v.strip()]
+        except ValueError:
+            return "MRR error: ranks must be numeric."
+        if not rs or any(r <= 0.0 for r in rs):
+            return "MRR error: all ranks must be positive."
+        val = sum(1.0 / r for r in rs) / len(rs)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Mean Reciprocal Rank (`MRR`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_dcg(rels_str: str) -> str:
+        import math
+        try:
+            rels = [float(v.strip()) for v in rels_str.split(",") if v.strip()]
+        except ValueError:
+            return "DCG error: relevances must be numeric."
+        if not rels:
+            return "DCG error: relevances list cannot be empty."
+        val = sum(rel / math.log2(idx + 2) for idx, rel in enumerate(rels))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Discounted Cumulative Gain (`DCG`):** **`{fmt_v}`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

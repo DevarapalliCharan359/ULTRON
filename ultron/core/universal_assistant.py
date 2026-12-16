@@ -241,6 +241,30 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # io_uring & Async Non-Blocking I/O
+    if "io_uring" in low:
+        return (
+            "**`io_uring` & Async Non-Blocking I/O:**\n"
+            "- **Shared Ring Buffers**: Uses a Submission Queue (`SQ`) and Completion Queue (`CQ`) shared between user space and kernel space, eliminating syscall overhead per I/O.\n"
+            "- **Zero-Copy & Batching**: Supports registered buffers, SQPOLL (kernel polling thread), and true async file + network I/O."
+        )
+
+    # Rendezvous (HRW) Hashing vs Consistent Hashing
+    if any(k in low for k in ("rendezvous", "hrw")):
+        return (
+            "**Rendezvous (HRW) Hashing vs Consistent Hashing:**\n"
+            "- **Rendezvous (Highest Random Weight)**: Computes `hash(key, node_i)` for every node and picks the maximum; zero ring state, uniform distribution, `O(N)` per lookup.\n"
+            "- **Consistent Hashing**: Maps keys and virtual nodes onto a hash ring; `O(log V)` lookup with binary search, ideal for very large clusters."
+        )
+
+    # Dinic's Max-Flow & Hopcroft-Karp Bipartite Matching
+    if any(k in low for k in ("dinic", "hopcroft-karp")):
+        return (
+            "**Dinic's Max-Flow & Hopcroft-Karp Bipartite Matching:**\n"
+            "- **Dinic's Algorithm**: Builds BFS level graphs and pushes blocking flows via DFS (`O(V^2 E)` general, `O(E sqrt(V))` on unit networks).\n"
+            "- **Hopcroft-Karp**: Specializes Dinic's approach to unweighted bipartite graphs, finding maximal sets of vertex-disjoint augmenting paths in `O(E sqrt(V))`."
+        )
+
     # CRDTs: G-Counter, PN-Counter, LWW-Element-Set
     if any(k in low for k in ("g-counter", "pn-counter", "lww-element-set")):
         return (

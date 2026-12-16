@@ -1,6 +1,6 @@
 # ULTRON — Autonomous Windows 11 AI Butler, Voice & Multi-LLM Assistant
 
-**Mission Progress:** **960 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
+**Mission Progress:** **980 / 1,000** validated improvement iterations completed (`BUG-001`–`BUG-115` resolved, **900 / 900 (100.0%)** across the 20-category intelligence suite, **148 / 148** on the curated GSM8K/HumanEval dataset harness, and **70 / 70 OK** in `unittest`).
 
 This `README.md` documents the **original ULTRON codebase**, the **core technologies** it uses, the **exact mistakes, security flaws, and intelligence gaps** uncovered during real usage and continuous auditing, and **every change made across pre-mission commits and Iterations 0–800**.
 
@@ -306,3 +306,13 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
   - 	ests/eval_datasets.py: Expanded to 180 / 180 (92 GSM8K, 88 HumanEval).
   - 	ests/eval_intelligence.py: Expanded to 1,060 cases.
   - 	ests/test_ultron.py: Expanded to 78 / 78 OK (64.471s).
+
+### V53 (Iterations 961–980) — Brain/RAG None Guards, io_uring/HRW/Dinic, MSE/MRR/DCG
+- **Status**: COMPLETE (20/20 V53 eval cases, 184/184 datasets, 79 / 79 OK in 71.294s in 	ask-4543).
+- **Fixes & Improvements**:
+  - ultron/core/brain.py: Added None/non-string guard to UltronBrain.process (BUG-125).
+  - ultron/core/universal_assistant.py: Added offline engineering guides for **io_uring & Async Non-Blocking I/O**, **Rendezvous (HRW) Hashing vs Consistent Hashing**, and **Dinic's Max-Flow & Hopcroft-Karp Bipartite Matching**.
+  - ultron/core/brain.py: Added deterministic **Mean Squared Error (MSE)**, **Mean Reciprocal Rank (MRR)**, and **Discounted Cumulative Gain (DCG)**.
+  - 	ests/eval_datasets.py: Expanded to 184 / 184 (94 GSM8K, 90 HumanEval).
+  - 	ests/eval_intelligence.py: Expanded to 1,080 cases.
+  - 	ests/test_ultron.py: Expanded to 79 / 79 OK (71.294s).

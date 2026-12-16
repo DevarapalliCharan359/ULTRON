@@ -2979,6 +2979,31 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_961_to_980_rag_none_iouring_hrw_dinic_mse_mrr_dcg_v53(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertEqual(brain.butler.rag.query(None), [])  # type: ignore[arg-type]
+
+                iou = brain.process("Explain io_uring and Async Non-Blocking I/O in Linux").reply.lower()
+                self.assertIn("io_uring", iou)
+                hrw = brain.process("Explain Rendezvous (HRW) Hashing vs Consistent Hashing").reply.lower()
+                self.assertIn("rendezvous", hrw)
+                din = brain.process("Explain Dinic's Max-Flow and Hopcroft-Karp Bipartite Matching").reply.lower()
+                self.assertIn("hopcroft-karp", din)
+
+                self.assertIn("1.333", brain.process("mean squared error of pred [1, 2, 3] and target [1, 4, 3]").reply)
+                self.assertIn("0.583", brain.process("mean reciprocal rank of [1, 2, 4]").reply)
+                self.assertIn("5.76", brain.process("discounted cumulative gain of [3, 2, 3]").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
