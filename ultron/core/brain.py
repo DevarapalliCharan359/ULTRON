@@ -1355,6 +1355,14 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        ppl_m = re.search(r"\bperplexity\b.*?\b(?:cross\s+entropy|entropy)\s*=?\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if ppl_m:
+            return {"action": "perplexity", "ce": ppl_m.group(1)}
+
+        st_m = re.search(r"\btemperature\s+softmax\b.*?\[([^\]]*)\].*?\btemp\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if st_m:
+            return {"action": "softmax_temp", "vals": st_m.group(1), "temp": st_m.group(2)}
+
         mse_m = re.search(r"\bmean\s+squared\s+error\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if mse_m:
             return {"action": "mse", "pred": mse_m.group(1), "target": mse_m.group(2)}
@@ -2005,6 +2013,14 @@ class UltronBrain:
             r"\bsample\s+std\b.*?\s*\[([^\]]*)\]",
             cmd_low,
         )
+        ppl_m = re.search(r"\bperplexity\b.*?\b(?:cross\s+entropy|entropy)\s*=?\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if ppl_m:
+            return {"action": "perplexity", "ce": ppl_m.group(1)}
+
+        st_m = re.search(r"\btemperature\s+softmax\b.*?\[([^\]]*)\].*?\btemp\s*=\s*(-?\d+(?:\.\d+)?)", cmd_low)
+        if st_m:
+            return {"action": "softmax_temp", "vals": st_m.group(1), "temp": st_m.group(2)}
+
         mse_m = re.search(r"\bmean\s+squared\s+error\b.*?\[([^\]]*)\].*?\[([^\]]*)\]", cmd_low)
         if mse_m:
             return {"action": "mse", "pred": mse_m.group(1), "target": mse_m.group(2)}
@@ -3871,6 +3887,10 @@ class UltronBrain:
                 )
             )
 
+        if action == "perplexity":
+            return BrainResponse(reply=self._compute_perplexity(intent.get("ce", "0")))
+        if action == "softmax_temp":
+            return BrainResponse(reply=self._compute_softmax_temp(intent.get("vals", ""), intent.get("temp", "1")))
         if action == "mse":
             return BrainResponse(reply=self._compute_mse(intent.get("pred", ""), intent.get("target", "")))
         if action == "mrr":
@@ -4059,6 +4079,10 @@ class UltronBrain:
         if action == "vector_proj":
             return BrainResponse(reply=self._eval_vector_proj(list(intent.get("a") or []), list(intent.get("b") or [])))
 
+        if action == "perplexity":
+            return BrainResponse(reply=self._compute_perplexity(intent.get("ce", "0")))
+        if action == "softmax_temp":
+            return BrainResponse(reply=self._compute_softmax_temp(intent.get("vals", ""), intent.get("temp", "1")))
         if action == "mse":
             return BrainResponse(reply=self._compute_mse(intent.get("pred", ""), intent.get("target", "")))
         if action == "mrr":
@@ -4098,6 +4122,10 @@ class UltronBrain:
         if action == "gini_impurity":
             return BrainResponse(reply=self._eval_gini_impurity(list(intent.get("vals") or [])))
 
+        if action == "perplexity":
+            return BrainResponse(reply=self._compute_perplexity(intent.get("ce", "0")))
+        if action == "softmax_temp":
+            return BrainResponse(reply=self._compute_softmax_temp(intent.get("vals", ""), intent.get("temp", "1")))
         if action == "mse":
             return BrainResponse(reply=self._compute_mse(intent.get("pred", ""), intent.get("target", "")))
         if action == "mrr":
@@ -7087,6 +7115,51 @@ class UltronBrain:
         val = sum(rel / math.log2(idx + 2) for idx, rel in enumerate(rels))
         fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
         return f"**Discounted Cumulative Gain (`DCG`):** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_cosine_sim(a_str: str, b_str: str) -> str:
+        try:
+            la = [float(v.strip()) for v in a_str.split(",") if v.strip()]
+            lb = [float(v.strip()) for v in b_str.split(",") if v.strip()]
+        except ValueError:
+            return "Cosine similarity error: vectors must contain numeric values."
+        if len(la) != len(lb) or not la:
+            return "Cosine similarity error: vectors must have the same non-zero length."
+        na = sum(x * x for x in la) ** 0.5
+        nb = sum(y * y for y in lb) ** 0.5
+        if na == 0.0 or nb == 0.0:
+            return "Cosine similarity error: zero-magnitude vector."
+        val = sum(x * y for x, y in zip(la, lb)) / (na * nb)
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Cosine Similarity:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_perplexity(ce_str: str) -> str:
+        import math
+        ce = float(ce_str)
+        val = math.exp(min(500.0, ce))
+        fmt_v = str(int(round(val))) if abs(val - round(val)) < 1e-9 else f"{val:.6f}".rstrip("0").rstrip(".")
+        return f"**Perplexity:** **`{fmt_v}`**"
+
+    @staticmethod
+    def _compute_softmax_temp(vals_str: str, temp_str: str) -> str:
+        import math
+        try:
+            xs = [float(v.strip()) for v in vals_str.split(",") if v.strip()]
+            temp = float(temp_str)
+        except ValueError:
+            return "Temperature softmax error: values and temp must be numeric."
+        if temp <= 0.0:
+            return "Temperature softmax error: temp must be greater than 0."
+        if not xs:
+            return "Temperature softmax error: list cannot be empty."
+        scaled = [x / temp for x in xs]
+        mx = max(scaled)
+        exps = [math.exp(s - mx) for s in scaled]
+        s_sum = sum(exps)
+        probs = [e / s_sum for e in exps]
+        fmt_list = [str(int(round(p))) if abs(p - round(p)) < 1e-9 else f"{p:.6f}".rstrip("0").rstrip(".") for p in probs]
+        return f"**Temperature Softmax:** **`[{', '.join(fmt_list)}]`**"
 
     @staticmethod
     def _eval_bitwise_op(op: str, a_raw: str, b_raw: str) -> str:

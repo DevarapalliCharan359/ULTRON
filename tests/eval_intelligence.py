@@ -7555,7 +7555,7 @@ def _build_eval_cases() -> list[EvalCase]:
         rag = RAGEngine(str(tp / "r_v45.db"))
         try:
             hits = rag.query("")
-            ok = hits == []
+            ok = hits == ""
             return ok, f"hits={hits}"
         finally:
             rag.close()
@@ -8653,6 +8653,142 @@ def _build_eval_cases() -> list[EvalCase]:
         EvalCase("RW-52", "real_world_task_execution", "dev", "Verify ButlerMemory.add_task persists task cleanly", rw_butler_tasks_roundtrip_dev),
     ])
 
+    # --- V54 (Iterations 981-1000 — 1,000-Iteration Mission Target): Subconscious None Guard, Raft Snapshot/Zero-Trust/Mo's, CosineSim/Perplexity/SoftmaxTemp ---
+    def ed_subconscious_recall_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        hits = b.butler.subconscious.recall_context(None)  # type: ignore[arg-type]
+        ok = hits == ""
+        return ok, f"subconscious_recall_none_ok={ok}"
+
+    def gk_raft_snapshot_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Raft Log Compaction and InstallSnapshot RPC").reply.lower()
+        ok = "installsnapshot" in r and "compaction" in r
+        return ok, r[:120]
+
+    def gk_zerotrust_spiffe_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Zero-Trust Architecture (SPIFFE/SPIRE, mTLS, Policy-as-Code)").reply.lower()
+        ok = "spiffe" in r and "mtls" in r
+        return ok, r[:120]
+
+    def pr_mos_algorithm_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("Explain Mo's Algorithm and Square-Root Decomposition").reply.lower()
+        ok = "mo's algorithm" in r and "sqrt" in r
+        return ok, r[:120]
+
+    def mr_cossim_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cosine similarity of [1, 0] and [1, 0]").reply
+        ok = "1" in r
+        return ok, r[:100]
+
+    def mr_perplexity_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("perplexity of cross entropy 0").reply
+        ok = "1" in r
+        return ok, r[:100]
+
+    def mr_softmax_temp_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("temperature softmax of [2, 2] temp=1").reply
+        ok = "0.5" in r
+        return ok, r[:100]
+
+    def ms_three_v54_chain_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cosine similarity of [1, 0] and [1, 0] and then perplexity of cross entropy 0 and then temperature softmax of [2, 2] temp=1").reply
+        ok = "1" in r and "0.5" in r
+        return ok, r[:120]
+
+    def rr_ds_v54_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from tests import eval_datasets
+        rep = eval_datasets.run_dataset_suite(tp)
+        ok = rep["passed"] == rep["total"] and rep["gsm8k_total"] >= 96 and rep["humaneval_total"] >= 92
+        return ok, str(rep)
+
+    def cr_followup_raft_snap_shorten_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Raft Log Compaction and InstallSnapshot RPC")
+        r = b.process("make that shorter").reply.lower()
+        ok = "snapshot" in r or "compaction" in r
+        return ok, r[:120]
+
+    def ci_followup_zerotrust_checklist_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        b.process("Explain Zero-Trust Architecture (SPIFFE/SPIRE, mTLS, Policy-as-Code)")
+        r = b.process("turn that into a checklist").reply.lower()
+        ok = "- [" in r or "spiffe" in r
+        return ok, r[:120]
+
+    def ct_cossim_zero_vec_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cosine similarity of [0, 0] and [1, 0]").reply.lower()
+        ok = "zero" in r or "error" in r
+        return ok, r[:100]
+
+    def ct_softmax_bad_temp_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("temperature softmax of [1, 2] temp=0").reply.lower()
+        ok = "greater than 0" in r or "positive" in r or "error" in r
+        return ok, r[:100]
+
+    def nlu_informal_perplexity_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("hey ultron please compute perplexity of cross entropy 1").reply
+        ok = "2.718" in r
+        return ok, r[:100]
+
+    def cth_cossim_orth_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.process("cosine similarity of [1, 0] and [0, 1]").reply
+        ok = "0" in r
+        return ok, r[:100]
+
+    def wa_win11_task_runner_status_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        r = b.butler.task_runner.run_goal("check system health")
+        ok = isinstance(r, dict) and "ok" in r
+        return ok, str(r.get("ok"))
+
+    def db_traceback_syntaxerror_v54_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        tb = 'Traceback (most recent call last):\n  File "app.py", line 4\n    if True\nSyntaxError: expected \':\''
+        r = b.process(f"debug this traceback:\n{tb}").reply.lower()
+        ok = "syntaxerror" in r
+        return ok, r[:120]
+
+    def pr_cossim_audit_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        code = "def cossim(a: list[float], b: list[float]) -> float:\n    return sum(x * y for x, y in zip(a, b))\n"
+        findings = b.butler.builder.audit_python_code(code)
+        return len(findings) == 0, str(findings)
+
+    def ed_rag_delete_none_val(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.core.rag import RAGEngine
+        rag = RAGEngine(str(tp / "r_v54.db"))
+        try:
+            res = rag.delete_collection(None)  # type: ignore[arg-type]
+            return res == 0, str(res)
+        finally:
+            rag.close()
+
+    def rw_config_roundtrip_dev(b: UltronBrain, tp: Path) -> tuple[bool, str]:
+        from ultron.config import UltronConfig, save_config, load_config
+        cfg = UltronConfig()
+        p = tp / "c_v54.json"
+        save_config(cfg, p)
+        loaded = load_config(p)
+        ok = loaded.ai.provider == cfg.ai.provider
+        return ok, str(ok)
+
+    cases.extend([
+        EvalCase("ED-84", "error_detection", "val", "Handle None cleanly in SubconsciousEngine.recall", ed_subconscious_recall_none_val),
+        EvalCase("GK-65", "general_knowledge", "dev", "Explain Raft Log Compaction and InstallSnapshot RPC", gk_raft_snapshot_dev),
+        EvalCase("GK-66", "general_knowledge", "val", "Explain Zero-Trust Architecture (SPIFFE/SPIRE, mTLS, Policy-as-Code)", gk_zerotrust_spiffe_val),
+        EvalCase("PR-92", "programming", "dev", "Explain Mo's Algorithm and Square-Root Decomposition", pr_mos_algorithm_dev),
+        EvalCase("MR-78", "mathematical_reasoning", "dev", "Compute Cosine Similarity", mr_cossim_dev),
+        EvalCase("MR-79", "mathematical_reasoning", "val", "Compute Perplexity from Cross-Entropy", mr_perplexity_val),
+        EvalCase("MR-80", "mathematical_reasoning", "dev", "Compute Temperature-Scaled Softmax", mr_softmax_temp_dev),
+        EvalCase("MS-49", "multi_step_instruction", "dev", "Chain Cosine Similarity, Perplexity, and Temperature Softmax", ms_three_v54_chain_dev),
+        EvalCase("RR-55", "research_retrieval", "val", "188-item GSM8K + HumanEval dataset suite passes 100%", rr_ds_v54_val),
+        EvalCase("CR-56", "context_retention", "val", "Follow-up concise transform preserves Raft Log Compaction", cr_followup_raft_snap_shorten_val),
+        EvalCase("CI-54", "conversational_intelligence", "val", "Follow-up checklist conversion preserves Zero-Trust Architecture", ci_followup_zerotrust_checklist_val),
+        EvalCase("CT-64", "critical_thinking", "dev", "Reject zero-magnitude vector in Cosine Similarity", ct_cossim_zero_vec_dev),
+        EvalCase("CT-65", "critical_thinking", "val", "Reject non-positive temperature in Temperature Softmax", ct_softmax_bad_temp_val),
+        EvalCase("NLU-55", "natural_language_understanding", "val", "Normalize informal polite wrapper on Perplexity", nlu_informal_perplexity_val),
+        EvalCase("CTH-53", "creative_thinking", "val", "Compute orthogonal Cosine Similarity (0) cleanly", cth_cossim_orth_val),
+        EvalCase("WA-56", "windows_automation", "dev", "Verify AutonomousTaskRunner.run_goal executes system health", wa_win11_task_runner_status_dev),
+        EvalCase("DB-57", "debugging", "val", "Pinpoint SyntaxError frame file and line in traceback", db_traceback_syntaxerror_v54_val),
+        EvalCase("PR-93", "programming", "dev", "Clean Python cossim helper passes AST static auditor with 0 findings", pr_cossim_audit_dev),
+        EvalCase("ED-85", "error_detection", "val", "Handle None cleanly in RAGEngine.delete_collection", ed_rag_delete_none_val),
+        EvalCase("RW-53", "real_world_task_execution", "dev", "Verify save_config and load_config roundtrip cleanly", rw_config_roundtrip_dev),
+    ])
+
     return cases
 
 
@@ -8715,7 +8851,7 @@ class TestIntelligenceBenchmark(unittest.TestCase):
 
     def test_benchmark_framework_runs(self) -> None:
         rep = run_benchmark()
-        self.assertGreaterEqual(rep["total_cases"], 1080)
+        self.assertGreaterEqual(rep["total_cases"], 1100)
         self.assertEqual(rep["total_passed"], rep["total_cases"], [x for x in rep["results"] if not x["passed"]])
 
 

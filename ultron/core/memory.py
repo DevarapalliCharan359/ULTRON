@@ -530,6 +530,8 @@ class ButlerMemory:
             return dict(row) if row else {}
 
     def recall_subconscious(self, query: str = "", limit: int = 8) -> list[dict[str, Any]]:
+        if not query or not isinstance(query, str):
+            return []
         tokens = [t.lower() for t in query.split() if len(t) >= 3][:8]
         with self._connect() as conn:
             rows = [

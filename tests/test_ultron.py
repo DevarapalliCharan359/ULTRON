@@ -3004,6 +3004,31 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_mission_iterations_981_to_1000_final_milestone_subconscious_raft_zerotrust_mos_cossim_ppl_temp_v54(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "b.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                self.assertEqual(brain.butler.subconscious.recall_context(None), "")  # type: ignore[arg-type]
+
+                rs = brain.process("Explain Raft Log Compaction and InstallSnapshot RPC").reply.lower()
+                self.assertIn("installsnapshot", rs)
+                zt = brain.process("Explain Zero-Trust Architecture (SPIFFE/SPIRE, mTLS, Policy-as-Code)").reply.lower()
+                self.assertIn("spiffe", zt)
+                mo = brain.process("Explain Mo's Algorithm and Square-Root Decomposition").reply.lower()
+                self.assertIn("mo's algorithm", mo)
+
+                self.assertIn("1", brain.process("cosine similarity of [1, 0] and [1, 0]").reply)
+                self.assertIn("1", brain.process("perplexity of cross entropy 0").reply)
+                self.assertIn("0.5", brain.process("temperature softmax of [2, 2] temp=1").reply)
+            finally:
+                brain.butler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

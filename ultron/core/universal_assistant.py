@@ -241,6 +241,30 @@ def offline_universal_response(
     if code_rep:
         return code_rep
 
+    # Raft Log Compaction & Snapshotting (InstallSnapshot RPC)
+    if any(k in low for k in ("installsnapshot", "log compaction")):
+        return (
+            "**Raft Log Compaction & Snapshotting:**\n"
+            "- **Log Compaction**: Each server independently snapshots its committed state machine up to `lastIncludedIndex` and discards older log entries.\n"
+            "- **`InstallSnapshot` RPC**: When a follower falls too far behind (its `nextIndex` was already compacted), the leader streams a snapshot chunk-by-chunk so the follower catches up cleanly."
+        )
+
+    # Zero-Trust Architecture (SPIFFE/SPIRE, mTLS, Policy-as-Code)
+    if any(k in low for k in ("spiffe", "spire", "zero-trust architecture")):
+        return (
+            "**Zero-Trust Architecture (SPIFFE/SPIRE, mTLS, Policy-as-Code):**\n"
+            "- **SPIFFE/SPIRE**: Issues short-lived cryptographic workload identities (`SVID` X.509 certificates) attested by node/workload properties instead of static IP allowlists.\n"
+            "- **mTLS & Policy-as-Code**: Every service-to-service call is mutually authenticated and authorized via declarative policies (OPA/Rego) on identity, method, and context."
+        )
+
+    # Mo's Algorithm & Square-Root Decomposition
+    if any(k in low for k in ("mo's algorithm", "square-root decomposition")):
+        return (
+            "**Mo's Algorithm & Square-Root Decomposition:**\n"
+            "- **Square-Root Decomposition**: Splits an array of size `N` into blocks of size `B = sqrt(N)`, answering range queries and point updates in `O(sqrt(N))`.\n"
+            "- **Mo's Algorithm**: Answers `Q` offline range queries in `O((N + Q) sqrt(N))` by sorting queries by `(L // B, R)` and sliding `[curL, curR]` incrementally."
+        )
+
     # io_uring & Async Non-Blocking I/O
     if "io_uring" in low:
         return (

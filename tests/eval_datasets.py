@@ -107,6 +107,8 @@ CURATED_GSM8K_ALIGNED: list[dict[str, str]] = [
     {"id": "GSM-92", "question": "dice coefficient of [1, 2, 3] and [2, 3, 4]", "answer": "#### 0.666667"},
     {"id": "GSM-93", "question": "mean squared error of pred [1, 2, 3] and target [1, 4, 3]", "answer": "#### 1.333333"},
     {"id": "GSM-94", "question": "mean reciprocal rank of [1, 2, 4]", "answer": "#### 0.583333"},
+    {"id": "GSM-95", "question": "cosine similarity of [1, 0] and [1, 0]", "answer": "#### 1"},
+    {"id": "GSM-96", "question": "perplexity of cross entropy 0", "answer": "#### 1"},
 ]
 
 CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
@@ -643,6 +645,18 @@ CURATED_HUMANEVAL_ALIGNED: list[dict[str, Any]] = [
         "code": "def mrr(ranks: list[int]) -> float:\n    return sum(1.0 / r for r in ranks) / len(ranks)\n",
         "expect_clean": True,
         "tests": ["assert abs(mrr([1, 2, 4]) - (1.75 / 3.0)) < 1e-9"],
+    },
+    {
+        "id": "HE-91",
+        "code": "def cosine_sim(a: list[float], b: list[float]) -> float:\n    num = sum(x * y for x, y in zip(a, b))\n    den = (sum(x * x for x in a) * sum(y * y for y in b)) ** 0.5\n    return num / den if den else 0.0\n",
+        "expect_clean": True,
+        "tests": ["assert cosine_sim([1.0, 0.0], [1.0, 0.0]) == 1.0"],
+    },
+    {
+        "id": "HE-92",
+        "code": "import math\ndef perplexity(ce: float) -> float:\n    return math.exp(ce)\n",
+        "expect_clean": True,
+        "tests": ["assert perplexity(0.0) == 1.0"],
     },
 ]
 
