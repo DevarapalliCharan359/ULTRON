@@ -501,10 +501,15 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     align-items: center;
     gap: 4px;
     opacity: 0;
-    transition: opacity 0.15s ease;
+    transition: opacity 0.16s ease;
   }
 
-  .msg-bubble:hover .msg-actions {
+  .msg-row.ultron .msg-actions {
+    opacity: 0.68;
+  }
+
+  .msg-bubble:hover .msg-actions,
+  .msg-bubble:focus-within .msg-actions {
     opacity: 1;
   }
 
@@ -517,13 +522,14 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     font-size: 10.5px;
     cursor: pointer;
     font-family: inherit;
-    transition: all 0.14s ease;
+    transition: transform 0.14s ease, border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
   }
 
   .act-btn:hover {
     color: #f8fafc;
-    border-color: rgba(56, 189, 248, 0.45);
-    background: rgba(30, 41, 59, 0.9);
+    border-color: rgba(56, 189, 248, 0.48);
+    background: rgba(30, 41, 59, 0.92);
+    transform: translateY(-1px);
   }
 
   .act-btn.copied {
@@ -619,10 +625,12 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     border-radius: 6px;
     cursor: pointer;
     font-family: inherit;
+    transition: transform 0.14s ease, border-color 0.14s ease, color 0.14s ease;
   }
   .copy-code-btn:hover {
     border-color: rgba(56, 189, 248, 0.5);
     color: #ffffff;
+    transform: translateY(-1px);
   }
   .code-pre {
     margin: 0;
@@ -719,6 +727,38 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   }
   #jump-latest.visible { display: inline-flex; align-items: center; gap: 5px; }
 
+  .stream-status-line {
+    font-size: 11.5px;
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 8px;
+    padding: 4px 9px;
+    margin-bottom: 8px;
+    display: inline-block;
+  }
+
+  .hero-emblem-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .hero-emblem {
+    width: 34px;
+    height: 34px;
+    flex: none;
+  }
+  .hero-ring-spin {
+    transform-origin: 20px 20px;
+    animation: heroSpin 9s linear infinite;
+  }
+  @keyframes heroSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  body.reduced-motion .hero-ring-spin { animation: none !important; }
+
   @keyframes fadeSlideUp {
     from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
@@ -756,7 +796,14 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
 <body>
   <div id="viewport">
     <div id="welcome-hero">
-      <div class="hero-eyebrow">Neural Butler Core Online</div>
+      <div class="hero-emblem-wrap">
+        <svg class="hero-emblem" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="17" fill="none" stroke="rgba(56,189,248,0.28)" stroke-width="1.5"/>
+          <circle class="hero-ring-spin" cx="20" cy="20" r="14" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="22 10 8 10" stroke-linecap="round"/>
+          <circle cx="20" cy="20" r="6" fill="#ef4444" opacity="0.85"/>
+        </svg>
+        <div class="hero-eyebrow" style="margin-bottom:0">Neural Butler Core Online</div>
+      </div>
       <h1 class="hero-title">Good to see you, Sir. Where shall we focus?</h1>
       <p class="hero-sub">Conversational intelligence, autonomous multi-step execution, live web research, subconscious memory, and Windows 11 control.</p>
       <div class="hero-grid">
@@ -860,6 +907,11 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     if (ultronBridge && ultronBridge.requestRegenerate) ultronBridge.requestRegenerate();
   };
 
+  window.ultronEditMsg = function(id) {
+    const txt = rawStore.get(id) || "";
+    if (ultronBridge && ultronBridge.requestEdit && txt) ultronBridge.requestEdit(txt);
+  };
+
   function updateRegenButtons() {
     const allBtns = document.querySelectorAll(".regen-btn");
     allBtns.forEach(b => { b.style.display = "none"; });
@@ -916,7 +968,10 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     row.dataset.msgId = id;
 
     const actionsHtml = payload.isUser
-      ? `<div class="msg-actions"><button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button></div>`
+      ? `<div class="msg-actions">
+           <button class="act-btn" title="Edit and resend prompt" onclick="window.ultronEditMsg('${id}')">✎ Edit</button>
+           <button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button>
+         </div>`
       : `<div class="msg-actions">
            <button class="act-btn regen-btn" title="Regenerate response" style="display:none" onclick="window.ultronRegenMsg()">↻</button>
            <button class="act-btn" onclick="window.ultronSpeakMsg('${id}')">🔊</button>
@@ -970,6 +1025,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
           </div>
         </div>
         <div class="msg-body" id="active-stream-body">
+          <div id="active-stream-status" class="stream-status-line" style="display:none"></div>
           <div class="typing-indicator">
             <div class="typing-dots"><span></span><span></span><span></span></div>
             <span>Synthesizing neural response…</span>
@@ -980,6 +1036,17 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     viewport.appendChild(row);
     updateRegenButtons();
     window.ultronScrollBottom(shouldScroll);
+  };
+
+  window.ultronUpdateStreamStatus = function(label) {
+    const st = document.getElementById("active-stream-status");
+    if (!st) return;
+    if (label) {
+      st.textContent = label;
+      st.style.display = "inline-block";
+    } else {
+      st.style.display = "none";
+    }
   };
 
   window.ultronUpdateStream = function(payload) {
@@ -1040,6 +1107,7 @@ class _UltronBridge(QObject):
     speakRequested = Signal(str)
     quickPromptRequested = Signal(str)
     regenerateRequested = Signal()
+    editRequested = Signal(str)
 
     @Slot(str)
     def copyText(self, text: str) -> None:
@@ -1059,6 +1127,10 @@ class _UltronBridge(QObject):
     @Slot()
     def requestRegenerate(self) -> None:
         self.regenerateRequested.emit()
+
+    @Slot(str)
+    def requestEdit(self, text: str) -> None:
+        self.editRequested.emit(text or "")
 
 
 class _UltronWebPage(QWebEnginePage):
@@ -1086,6 +1158,7 @@ class ChatCanvasWidget(QWebEngineView):
     speakRequested = Signal(str)
     textCopied = Signal(str)
     regenerateRequested = Signal()
+    editPromptRequested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1110,6 +1183,7 @@ class ChatCanvasWidget(QWebEngineView):
         self._bridge.speakRequested.connect(self.speakRequested.emit)
         self._bridge.quickPromptRequested.connect(self.quickPromptRequested.emit)
         self._bridge.regenerateRequested.connect(self.regenerateRequested.emit)
+        self._bridge.editRequested.connect(self.editPromptRequested.emit)
 
         self._channel = QWebChannel(web_page)
         self._channel.registerObject("ultronBridge", self._bridge)
@@ -1183,6 +1257,10 @@ class ChatCanvasWidget(QWebEngineView):
             "html": render_rich_markdown(partial_text or ""),
         }
         self._run_js(f"window.ultronUpdateStream && window.ultronUpdateStream({json.dumps(payload)});")
+
+    def update_stream_status(self, label: str) -> None:
+        if self._stream_active:
+            self._run_js(f"window.ultronUpdateStreamStatus && window.ultronUpdateStreamStatus({json.dumps(label or '')});")
 
     def finish_stream(self, final_text: str, *, badge: str = "", ts: str = "", is_error: bool = False) -> None:
         payload = {

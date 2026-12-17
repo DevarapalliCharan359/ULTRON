@@ -57,6 +57,7 @@ class NeuralCoreWidget(QWidget):
         self._reduced_motion: bool = False
         self._hovered: bool = False
         self._pulse_strength: float = 0.5
+        self._audio_level: float = 0.0
 
         self._timer = QTimer(self)
         self._timer.setInterval(40)  # ~25 FPS smooth, light CPU footprint
@@ -73,6 +74,11 @@ class NeuralCoreWidget(QWidget):
     def set_reduced_motion(self, enabled: bool) -> None:
         self._reduced_motion = bool(enabled)
         self._sync_timer()
+        self.update()
+
+    def set_audio_level(self, level: float) -> None:
+        """Modulate orbital energy radius smoothly from live speech/mic level (0.0..1.0)."""
+        self._audio_level = max(0.0, min(1.0, float(level)))
         self.update()
 
     def set_state(self, state: str) -> None:
@@ -164,8 +170,9 @@ class NeuralCoreWidget(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QPointF(cx, cy), halo_radius, halo_radius)
 
-        # 2. Inner obsidian substrate
-        inner_r = radius * 0.72
+        # 2. Inner obsidian substrate (subtly reactive to live voice/mic amplitude)
+        amp_scale = 1.0 + (0.08 * self._audio_level if not self._reduced_motion else 0.0)
+        inner_r = radius * 0.72 * amp_scale
         painter.setBrush(QColor("#070c18"))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QPointF(cx, cy), inner_r, inner_r)
@@ -419,3 +426,191 @@ def animate_panel_width(
     setattr(panel, "_width_anim", anim)
     anim.start()
     return anim
+
+
+class _WaveCanvas(QWidget):
+    """Lightweight animated multi-bar audio equalizer painted only while voice activity runs."""
+
+    def __init__(self, bars: int = 28, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._bars = [0.12] * max(8, int(bars))
+        self._phase = 0.0
+        self._target_energy = 0.0
+        self._mode = "off"
+        self._reduced_motion = False
+        self.setMinimumSize(140, 22)
+        self.setFixedHeight(22)
+
+    def set_mode(self, mode: str, reduced_motion: bool = False) -> None:
+        self._mode = mode
+        self._reduced_motion = bool(reduced_motion)
+        if mode == "off":
+            self._bars = [0.08] * len(self._bars)
+            self._target_energy = 0.0
+        else:
+            self._target_energy = 0.65 if mode == "listening" else 0.55
+        self.update()
+
+    def pulse(self, level: float = 0.75) -> None:
+        self._target_energy = max(self._target_energy, min(1.0, max(0.05, float(level))))
+
+    def step_wave(self) -> None:
+        self._phase = (self._phase + (0.42 if self._mode == "listening" else 0.34)) % (math.tau * 100.0)
+        self._target_energy *= 0.90
+        n = len(self._bars)
+        base = max(0.45 if self._mode != "off" else 0.05, self._target_energy)
+        for i in range(n):
+            env = 0.42 + 0.58 * math.sin((i + 1) / (n + 1) * math.pi)
+            mod = 0.40 + 0.60 * abs(math.sin(self._phase + i * 0.65))
+            self._bars[i] = max(0.14, min(1.0, base * env * mod))
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = float(self.width())
+        h = float(self.height())
+        n = len(self._bars)
+        if n <= 0 or w <= 0:
+            return
+        step = w / n
+        bar_w = max(2.0, min(4.0, step * 0.56))
+        color = QColor("#22d3ee" if self._mode == "listening" else "#38bdf8")
+        painter.setPen(Qt.PenStyle.NoPen)
+        for i, level in enumerate(self._bars):
+            bh = max(3.0, (0.28 if self._reduced_motion else level) * (h - 4.0))
+            x = i * step + (step - bar_w) / 2.0
+            y = (h - bh) / 2.0
+            c = QColor(color)
+            c.setAlpha(int(145 + 100 * level))
+            painter.setBrush(c)
+            painter.drawRoundedRect(QRectF(x, y, bar_w, bh), 1.5, 1.5)
+
+
+class VoiceWaveformBar(QFrame):
+    """Inline composer waveform strip active during microphone capture or neural voice playback."""
+
+    muteRequested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("VoiceWaveBar")
+        self._mode = "off"
+        self._reduced_motion = False
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 5, 8, 5)
+        layout.setSpacing(10)
+
+        self.status_lbl = QLabel("Voice Standby")
+        self.status_lbl.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #7dd3fc;")
+
+        self.canvas = _WaveCanvas(bars=28, parent=self)
+
+        self.stop_voice_btn = QPushButton("■ Stop Voice")
+        self.stop_voice_btn.setObjectName("QuickActionPill")
+        self.stop_voice_btn.setFixedHeight(24)
+        self.stop_voice_btn.setToolTip("Stop current voice playback or listening")
+        self.stop_voice_btn.clicked.connect(self.muteRequested.emit)
+
+        layout.addWidget(self.status_lbl)
+        layout.addWidget(self.canvas, stretch=1)
+        layout.addWidget(self.stop_voice_btn)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(45)
+        self._timer.timeout.connect(self.canvas.step_wave)
+        self.hide()
+
+    def set_reduced_motion(self, enabled: bool) -> None:
+        self._reduced_motion = bool(enabled)
+        if enabled and self._timer.isActive():
+            self._timer.stop()
+        elif self._mode != "off" and not self._timer.isActive():
+            self._timer.start()
+        self.canvas.set_mode(self._mode, self._reduced_motion)
+
+    def set_mode(self, mode: str, label: str = "") -> None:
+        norm = mode if mode in {"off", "listening", "speaking"} else "off"
+        self._mode = norm
+        self.canvas.set_mode(norm, self._reduced_motion)
+        if norm == "off":
+            if self._timer.isActive():
+                self._timer.stop()
+            self.hide()
+            return
+        self.status_lbl.setText(
+            label or ("Listening on microphone…" if norm == "listening" else "Speaking response…")
+        )
+        self.show()
+        if not self._reduced_motion:
+            self.canvas.step_wave()
+            if not self._timer.isActive():
+                self._timer.start()
+
+    def pulse_level(self, level: float = 0.75) -> None:
+        self.canvas.pulse(level)
+
+
+class ToastBanner(QFrame):
+    """Non-intrusive floating pill notification for quick UX confirmations and reminders."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("ToastBanner")
+        self.setProperty("kind", "info")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(14, 7, 10, 7)
+        layout.setSpacing(10)
+
+        self.msg_lbl = QLabel("")
+        self.msg_lbl.setStyleSheet("font-size: 12px; font-weight: 500; color: #f1f5f9;")
+        dismiss_btn = QPushButton("✕")
+        dismiss_btn.setFixedSize(20, 20)
+        dismiss_btn.setStyleSheet(
+            "QPushButton { background: transparent; border: none; color: #94a3b8; font-size: 11px; padding: 0; }"
+            "QPushButton:hover { color: #ffffff; }"
+        )
+        dismiss_btn.clicked.connect(self.hide)
+
+        layout.addWidget(self.msg_lbl)
+        layout.addWidget(dismiss_btn)
+
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.hide)
+        self.hide()
+
+    def show_toast(self, text: str, kind: str = "info", duration_ms: int = 3200) -> None:
+        clean = (text or "").strip()
+        if not clean:
+            return
+        self.msg_lbl.setText(clean[:180])
+        self.setProperty("kind", kind if kind in {"info", "success", "error"} else "info")
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.adjustSize()
+        self.reposition()
+        self.show()
+        self.raise_()
+        QTimer.singleShot(0, self.reposition)
+        if duration_ms > 0:
+            self._hide_timer.start(int(duration_ms))
+
+    def reposition(self) -> None:
+        p = self.parentWidget()
+        if p is None:
+            return
+        pw, ph = p.width(), p.height()
+        tw = min(pw - 32, max(220, self.sizeHint().width()))
+        th = max(34, self.sizeHint().height())
+        self.setFixedSize(tw, th)
+        dock = getattr(p, "input_dock", None)
+        if dock is not None and dock.isVisible():
+            dock_top = dock.mapTo(p, dock.rect().topLeft()).y()
+            y = max(58, dock_top - th - 10)
+        else:
+            y = max(58, ph - th - 170)
+        self.move((pw - tw) // 2, y)

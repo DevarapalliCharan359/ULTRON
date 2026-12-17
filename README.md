@@ -345,4 +345,8 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Real-Time Streaming Voice**: Spoken normalization, code-block-safe `cut_speakable_prefix()`, per-sentence emotional SSML and Edge-TTS rate/pitch prosody (`compute_sentence_prosody()`), lookahead prefetch, and thread-safe `start_stream_speech()` / `feed_stream()` barge-in queue.
 - **Memory, RAG & Reliability**: Opt-in standing preferences for non-emotional AI Butler queries, Indic Unicode tokenization, 200 MB DOCX zip-bomb guard, transient HTTP retry backoff in `LLMRouter.generate_stream()`, and per-run Email-to-Web privacy lock in `AutonomousTaskRunner`.
 - **Desktop UX Controls**: **Behaviour Mode** dropdown in Settings, sidebar conversation filter, `■ Stop` generation cancellation, `↻` Regenerate latest reply, and **Tools ▾ → Export Chat (.md)**.
-- **Development History**: See [ULTRON_HISTORY.txt](ULTRON_HISTORY.txt) for chronological prompt-by-prompt records (`PROMPT #001`–`#068`).
+- **Development History**: See [ULTRON_HISTORY.txt](ULTRON_HISTORY.txt) for chronological prompt-by-prompt records (`PROMPT #001`–`#069`).
+
+### V58 — Chitti UI, UX & Animation Adoption (`90 / 90 OK`)
+- **Voice & Live Interactions**: Inline `VoiceWaveformBar` equalizer strip (`Listening` / `Speaking` + **■ Stop Voice**), reactive `NeuralCoreWidget.set_audio_level()`, floating `ToastBanner` notifications, and inline `#active-stream-status` execution pill.
+- **Persona Preview & Message Ergonomics**: Dedicated **Personas** Settings tab with 5 interactive preview cards + live voice audition, softly visible assistant actions (`↻`/`🔊`/`Copy`), user message **✎ Edit** prompt reload, rotating SVG welcome emblem, sidebar session context menu (Rename / Export / Delete), and automatic responsive collapse at narrow window sizes (`800x600`).

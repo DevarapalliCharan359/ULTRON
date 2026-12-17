@@ -245,3 +245,11 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
   - Added `is_sensitive_fact()` passive capture skip and opt-in `include_preferences=True` non-emotional recall (`subconscious.py`, `butler.py`), Indic Unicode `_tokenize()`, and 200 MB `.docx` zip-bomb protection (`rag.py`).
   - Added transient HTTP (`408`/`429`/`500`/`502`/`503`/`529`) retry backoff with `Retry-After` in `LLMRouter.generate_stream()` (`llm_providers.py`) and per-run Email-to-Web privacy isolation lock (`task_runner.py`).
   - Added UI controls: `■ Stop` generation cancellation (`brain.py`, `app.py`), `↻` Regenerate latest reply (`prepare_regenerate()`, `pop_last_exchange()`, `chat_canvas.py`), sidebar conversation search (`search_sessions()`), and **Export Chat (.md)** (`export_session_markdown()`) (**89 / 89 OK**).
+
+### V58 — Chitti UI, UX & Animation Adoption (`90 / 90 OK`)
+- **Improvements**:
+  - Added `VoiceWaveformBar` (`ultron/ui/widgets.py`) inline inside `input_dock` during mic listening and TTS playback with real-time bar wave animation, reactive `NeuralCoreWidget.set_audio_level()`, and one-click **■ Stop Voice** control (zero timer overhead when idle).
+  - Added **Personas** tab with 5 interactive `BehaviourCard` selectors and live **🔊 Preview** playback in `SettingsDialog`, synchronized with `behaviour_combo` (`ultron/ui/app.py`, `ultron/ui/theme.py`).
+  - Added `ToastBanner` floating notifications for clipboard copy, export, settings save, and prompt edit feedback (`ultron/ui/widgets.py`, `app.py`).
+  - Upgraded `ultron/ui/chat_canvas.py` with softly visible assistant actions (`↻`/`🔊`/`Copy`), user message **✎ Edit** prompt reload (`editPromptRequested`), rotating SVG welcome hero core emblem, and inline `#active-stream-status` execution step indicator.
+  - Added sidebar conversation right-click menu (**Rename**, **Export (.md)**, **Delete** with `"default"` protection via `ButlerMemory.rename_session()` / `delete_session()`), `VoiceEngine.is_speaking`, and `_apply_responsive_layout()` breakpoints down to `800x600`.

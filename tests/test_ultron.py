@@ -3625,6 +3625,104 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
                     win.close()
                     qapp.processEvents()
 
+    def test_chitti_ui_ux_waveform_cards_toast_responsive(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QApplication
+
+        from ultron.config import UltronConfig
+        from ultron.core.memory import ButlerMemory
+        from ultron.ui import app as ui_app
+        from ultron.ui.widgets import NeuralCoreWidget, ToastBanner, VoiceWaveformBar
+
+        # 1. ButlerMemory rename_session & delete_session (with default guard)
+        with tempfile.TemporaryDirectory() as tmp:
+            mem = ButlerMemory(str(Path(tmp) / "m.db"))
+            try:
+                sess = mem.create_session("Initial Topic")
+                mem.log_message("user", "hello", session_id=sess["id"])
+                self.assertTrue(mem.rename_session(sess["id"], "Renamed Topic"))
+                titles = {s["id"]: s["title"] for s in mem.list_sessions()}
+                self.assertEqual(titles[sess["id"]], "Renamed Topic")
+                self.assertFalse(mem.delete_session("default"))
+                self.assertTrue(mem.delete_session(sess["id"]))
+                self.assertNotIn(sess["id"], {s["id"] for s in mem.list_sessions()})
+            finally:
+                mem.close()
+
+        qapp = QApplication.instance() or QApplication(["ultron", "-platform", "offscreen"])
+
+        # 2. VoiceWaveformBar, NeuralCoreWidget audio level & ToastBanner lifecycle
+        bar = VoiceWaveformBar()
+        muted_hits: list[int] = []
+        bar.muteRequested.connect(lambda: muted_hits.append(1))
+        self.assertTrue(bar.isHidden())
+        bar.set_mode("listening", "Listening mic...")
+        self.assertFalse(bar.isHidden())
+        bar.pulse_level(0.9)
+        bar.stop_voice_btn.click()
+        self.assertEqual(len(muted_hits), 1)
+        bar.set_reduced_motion(True)
+        self.assertFalse(bar._timer.isActive())
+        bar.set_mode("off")
+        self.assertTrue(bar.isHidden())
+        bar.close()
+
+        core = NeuralCoreWidget(size=44)
+        core.set_audio_level(0.85)
+        self.assertAlmostEqual(core._audio_level, 0.85)
+        core.set_audio_level(9.0)
+        self.assertEqual(core._audio_level, 1.0)
+        pm = core.grab()
+        self.assertFalse(pm.isNull())
+        core.close()
+
+        # 3. SettingsDialog persona cards, UltronWindow toast, edit prompt & responsive sizing
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "ub.db")
+            cfg.butler.rag_db_path = str(tp / "ur.db")
+            cfg.butler.ipc_port = 54890
+            cfg.butler.minimize_to_tray = False
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            cfg.voice.tts_enabled = False
+
+            dlg = ui_app.SettingsDialog(cfg)
+            try:
+                self.assertGreaterEqual(len(dlg._behaviour_cards), 5)
+                dlg._select_behaviour_card("witty_strategist")
+                self.assertEqual(dlg.behaviour_combo.currentText(), "witty_strategist")
+                self.assertTrue(bool(dlg._behaviour_cards["witty_strategist"].property("selected")))
+                self.assertFalse(bool(dlg._behaviour_cards["ultron_classic"].property("selected")))
+            finally:
+                dlg.close()
+
+            with patch.object(ui_app, "load_config", return_value=cfg), patch.object(ui_app, "save_config"):
+                win = ui_app.UltronWindow()
+                try:
+                    self.assertTrue(hasattr(win, "voice_bar"))
+                    self.assertIsInstance(win.toast, ToastBanner)
+                    win._on_edit_prompt_requested("Refactor this function")
+                    self.assertEqual(win.input_box.toPlainText(), "Refactor this function")
+                    win.toast.show_toast("UI feedback active", kind="success")
+                    self.assertFalse(win.toast.isHidden())
+
+                    # Responsive breakpoints collapse panels cleanly at narrow widths & restore wide
+                    win._apply_responsive_layout(780)
+                    self.assertFalse(win._inspector_open)
+                    self.assertFalse(win._sidebar_open)
+                    win._apply_responsive_layout(1380)
+                    self.assertTrue(win._inspector_open)
+                    self.assertTrue(win._sidebar_open)
+                finally:
+                    win._force_quit = True
+                    win.close()
+                    qapp.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

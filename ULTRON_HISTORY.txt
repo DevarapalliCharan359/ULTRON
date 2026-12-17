@@ -4432,3 +4432,69 @@ FILES MODIFIED:
 STATUS: COMPLETED
 
 --------------------------------------------------
+
+PROMPT #069
+Title: Chitti AI UI, UX & Animation Audit and Selective UI Adoption
+Date: 17-12-2026
+Iteration: Post-1,000 (UI/UX & Animation Refinement)
+
+ORIGINAL PROMPT:
+# ULTRON – CHITTI UI, UX & ANIMATION ADOPTION
+
+I want to verify whether ULTRON has also adopted the user interface, visual design, animations, transitions and interactive elements from the Chitti AI project.
+
+**Chitti AI reference directory:**
+`C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\chitti-ai`
+
+### 1. Inspect Chitti's UI and Animations
+Thoroughly examine Chitti's frontend implementation, including overall layout, chat presentation, sidebar/navigation, buttons/icons/controls, colour schemes/typography, backgrounds/gradients, glassmorphism, loading animations, typing indicators, message entrance animations, transitions, hover/click effects, animated avatars/visual indicators, voice interaction animations, listening/thinking/responding states, and responsive layouts.
+
+### 2. Compare Chitti and ULTRON
+Identify which Chitti UI/UX features are Fully adopted, Partially adopted, Not adopted, or Not applicable to ULTRON.
+
+### 3. Adopt Missing UI/UX Features
+Integrate suitable missing UI components, animations, or interactions into ULTRON's dark-glass framework while preserving ULTRON's backend, functionality, identity, and performance.
+
+### 4. Visual Consistency & Verification
+Run ULTRON, inspect the rendered interface, check animations, interactions, and window sizes, fix visual inconsistencies, and update `ULTRON_HISTORY.txt`.
+
+FEATURE AUDIT RESULTS (CHITTI -> ULTRON):
+- Already Adopted: Dark-glass surfaces, user right / assistant left alignment, slide/fade message entrance animations, typing dots, blinking streaming cursor, smooth OutCubic panel width animations, jump-latest button, code copy & speech controls, Stop/Regenerate buttons, session search, Markdown export, reduced-motion pause, and 6-state animated NeuralCoreWidget.
+- Gaps Found & Adopted Now:
+  1. Inline live voice equalizer bar + Mute Voice pill (`VoiceWaveformBar`), reactive `NeuralCoreWidget.set_audio_level()`, and `VoiceEngine.is_speaking` property.
+  2. Dedicated Settings **Personas** card gallery (`BehaviourCard`) with descriptions, active border highlight, and live **🔊 Preview** voice audition.
+  3. Softly visible assistant action toolbar + user **✎ Edit** prompt button (`editPromptRequested`), rotating SVG welcome hero core emblem, inline `#active-stream-status` step indicator, and floating `ToastBanner` feedback notifications.
+  4. Sidebar session right-click context menu (`Rename Conversation`, `Export (.md)`, `Delete Conversation`) and automatic responsive layout adaptation (`_apply_responsive_layout()` for `< 1040px` / `< 820px`).
+- Intentionally Skipped (Incompatible): Fullscreen crimson/gold Emperor 2.0 particle takeover (`Transition.tsx`), PWA Service Worker/Auth screen, and light theme override (to preserve ULTRON's unified dark-glass identity and low CPU/GPU usage).
+
+IMPLEMENTATION UPDATES & VISUAL FIXES:
+1. Added `VoiceWaveformBar`, `ToastBanner`, and `NeuralCoreWidget.set_audio_level()` in `ultron/ui/widgets.py`; added `#VoiceWaveBar`, `#ToastBanner`, and `#BehaviourCard` styles in `ultron/ui/theme.py`; exposed `VoiceEngine.is_speaking` in `ultron/core/voice.py`.
+2. Updated `ultron/ui/chat_canvas.py` with rotating hero SVG emblem, user **✎ Edit** button, softly visible assistant actions with micro-lift hover, and `update_stream_status()`.
+3. Added `rename_session()` and `delete_session()` in `ultron/core/memory.py`, and wired **Personas** tab, context menu, responsive header/sidebar/inspector breakpoints, voice bar, and toast notifications in `ultron/ui/app.py`.
+4. Visually inspected rendered screenshots and fixed 3 layout defects (`BUG-129` card overlap fixed with dedicated Personas tab; `BUG-130` `800x600` header truncation fixed via responsive toolbar folding into `Tools ▾`; `BUG-131` `ToastBanner` first-frame geometry & immediate first-frame waveform render).
+5. Added `test_chitti_ui_ux_waveform_cards_toast_responsive` to `tests/test_ultron.py` and synchronized `ITERATION_LOG.md`, `IMPROVEMENTS.md`, `BUG_TRACKER.md`, `TEST_RESULTS.md`, `README.md`, `ARCHITECTURE.md`, and `ULTRON_HISTORY.txt`.
+
+FILES MODIFIED:
+- ARCHITECTURE.md
+- BUG_TRACKER.md
+- IMPROVEMENTS.md
+- ITERATION_LOG.md
+- README.md
+- TEST_RESULTS.md
+- ULTRON_HISTORY.txt
+- tests/test_ultron.py
+- ultron/core/memory.py
+- ultron/core/voice.py
+- ultron/ui/app.py
+- ultron/ui/chat_canvas.py
+- ultron/ui/theme.py
+- ultron/ui/widgets.py
+
+VERIFICATION RESULTS:
+- `python -m compileall -q ultron tests`: PASSED (exit code 0).
+- `python -m unittest discover -s tests -v`: 90 / 90 tests PASSED in 76.325s.
+- Rendered Qt WebEngine UI screenshots inspected across Welcome Hero, Main HUD (with Waveform + Toast), `800x600` Narrow Responsive view, Settings AI & RAG tab, and Settings Personas tab with zero overlap or clipping.
+
+STATUS: COMPLETED
+
+--------------------------------------------------

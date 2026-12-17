@@ -321,6 +321,30 @@ class ButlerMemory:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    def rename_session(self, session_id: str, new_title: str) -> bool:
+        """Rename a conversation session cleanly."""
+        sid = (session_id or "").strip()
+        clean = (new_title or "").strip()[:60]
+        if not sid or not clean:
+            return False
+        now = _utc_now()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?",
+                (clean, now, sid),
+            )
+            return bool(cur.rowcount)
+
+    def delete_session(self, session_id: str) -> bool:
+        """Delete a non-default conversation session and its messages."""
+        sid = (session_id or "").strip()
+        if not sid or sid == "default":
+            return False
+        with self._connect() as conn:
+            conn.execute("DELETE FROM messages WHERE coalesce(session_id, 'default') = ?", (sid,))
+            cur = conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
+            return bool(cur.rowcount)
+
     def log_message(self, role: str, content: str, session_id: str = "default") -> None:
         now = _utc_now()
         sid = session_id.strip() or "default"

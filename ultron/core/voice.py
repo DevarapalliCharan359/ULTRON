@@ -578,6 +578,11 @@ class VoiceEngine:
                 time.sleep(min(0.45, pause_ms / 1000.0))
 
     @property
+    def is_speaking(self) -> bool:
+        """True when speech audio is actively playing or queued."""
+        return self._speak_lock.locked() or not self._stream_queue.empty()
+
+    @property
     def streamed_chars(self) -> int:
         with self._stream_lock:
             return self._stream_fed

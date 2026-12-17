@@ -973,3 +973,11 @@
   - Analyzed reference repo `chitti-ai` (read-only); adopted 5 ULTRON behaviour modes, spoken delivery rules, `<untrusted>` RAG wrapping, `is_sensitive_fact` privacy filter, real-time sentence streaming voice with prosody/SSML/Edge-TTS lookahead/barge-in, Indic tokenization, DOCX 200 MB zip-bomb cap, HTTP transient retry backoff, Email-to-Web privacy lock, Stop Generating, Regenerate, session search, Markdown chat export, and Settings **Behaviour Mode** selector.
   - Skipped incompatible server stack (FastAPI/Next.js/Postgres/pgvector/scrypt web cookies/Google Calendar OAuth/VAPID).
   - Created `TestChittiInspiredUpgrades` (5 tests in `tests/test_ultron.py`) and updated `ULTRON_HISTORY.txt` (`PROMPT #067`).
+
+### V58 — Chitti UI, UX & Animation Adoption
+- **Status**: COMPLETE (`90 / 90 OK` in `76.325s`; bytecode compiled cleanly; visually verified across Main, Welcome, Settings AI & RAG, Settings Personas, and `800x600` Responsive screenshots).
+- **Scope**:
+  - Audited Chitti's actual frontend code (`globals.css`, `Core.tsx`, `Waveform.tsx`, `Transition.tsx`, `App.tsx`, `Panels.tsx`) against ULTRON (`theme.py`, `widgets.py`, `chat_canvas.py`, `app.py`).
+  - Adopted `VoiceWaveformBar` inline equalizer + **■ Stop Voice**, `NeuralCoreWidget.set_audio_level()`, **Personas** preview cards in `SettingsDialog`, floating `ToastBanner`, softly visible message actions + user **✎ Edit**, welcome hero spinning SVG emblem, inline stream tool-status badge, sidebar context actions (`rename_session`/`delete_session`), and responsive breakpoints (`_apply_responsive_layout`).
+  - Documented incompatible Chitti web-only/Emperor features as intentionally skipped to preserve ULTRON's dark-glass identity and local Windows performance.
+  - Added `test_chitti_ui_ux_waveform_cards_toast_responsive` (`tests/test_ultron.py`) and updated all project logs + `ULTRON_HISTORY.txt` (`PROMPT #069`).

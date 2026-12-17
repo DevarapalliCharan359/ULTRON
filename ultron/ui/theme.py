@@ -565,4 +565,40 @@ def build_ultron_stylesheet() -> str:
         border-color: #38bdf8;
         image: url("{_CHECK_SVG}");
     }}
+
+    QFrame#VoiceWaveBar {{
+        background-color: rgba(10, 18, 34, 0.88);
+        border: 1px solid rgba(56, 189, 248, 0.30);
+        border-radius: 12px;
+    }}
+
+    QFrame#ToastBanner {{
+        background-color: rgba(13, 21, 38, 0.96);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        border-radius: 14px;
+    }}
+
+    QFrame#ToastBanner[kind="error"] {{
+        border-color: rgba(239, 68, 68, 0.60);
+    }}
+
+    QFrame#ToastBanner[kind="success"] {{
+        border-color: rgba(16, 185, 129, 0.55);
+    }}
+
+    QFrame#BehaviourCard {{
+        background-color: rgba(15, 23, 42, 0.68);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 11px;
+    }}
+
+    QFrame#BehaviourCard:hover {{
+        border-color: rgba(56, 189, 248, 0.38);
+        background-color: rgba(22, 34, 59, 0.82);
+    }}
+
+    QFrame#BehaviourCard[selected="true"] {{
+        border: 1px solid rgba(56, 189, 248, 0.72);
+        background-color: rgba(14, 116, 144, 0.18);
+    }}
     """

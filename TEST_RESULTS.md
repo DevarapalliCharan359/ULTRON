@@ -206,3 +206,7 @@
   - `.\.venv\Scripts\python.exe -u -m compileall -q ultron tests` — **PASSED** (exit code `0`).
   - `.\.venv\Scripts\python.exe -u -m unittest discover -s tests -v` — **89 / 89 OK** in `79.752s` (0 failures, 0 errors; added 5 tests in `TestChittiInspiredUpgrades` covering behaviour modes, `<untrusted>` RAG wrapping, `is_sensitive_fact`, spoken expansions/prosody/SSML/`cut_speakable_prefix`/`feed_stream`, Indic RAG tokenization & DOCX zip-bomb guard, HTTP `429` stream retry, Email-to-Web privacy lock, stream `cancel_event`, `prepare_regenerate()`, `search_sessions()`, `export_session_markdown()`, `SettingsDialog`, and `UltronWindow` controls).
   - Visual UI verification (`scratch/verify_ui_render.py`) — Main HUD & Settings screenshots rendered cleanly with zero overlap.
+- **V58 (Chitti UI, UX & Animation Adoption)**:
+  - `.\.venv\Scripts\python.exe -u -m compileall -q ultron tests` — **PASSED** (exit code `0`).
+  - `.\.venv\Scripts\python.exe -u -m unittest discover -s tests -v` — **90 / 90 OK** in `76.325s` (0 failures, 0 errors; added `test_chitti_ui_ux_waveform_cards_toast_responsive` covering `VoiceWaveformBar`, `ToastBanner`, `NeuralCoreWidget.set_audio_level()`, `ButlerMemory.rename_session`/`delete_session`, `SettingsDialog` Personas cards, and `_apply_responsive_layout()` narrow/wide breakpoints).
+  - Rendered UI verification (`scratch/verify_ui_render.py`) inspected via PNG screenshots across `ui_redesign_welcome.png`, `ui_redesign_main.png`, `ui_redesign_narrow.png` (`800x600`), `ui_redesign_settings.png`, and `ui_redesign_personas.png`.
