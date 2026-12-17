@@ -4595,3 +4595,60 @@ VERIFICATION RESULTS:
 STATUS: COMPLETED
 
 --------------------------------------------------
+
+--------------------------------------------------
+PROMPT #072
+Title: Connect ULTRON animations to real audio samples and verify the eight state visuals
+Date: 17-12-2026
+Iteration: Post-1,000 (PCM-reactive animation integration)
+
+SCOPE:
+- Inspected the existing PySide6 desktop UI, QtWebEngine chat canvas, state events, voice capture/playback paths, and offline animation bundle. Preserved the existing architecture and event/state mappings.
+- Routed normalized PCM RMS samples from selected WinMM microphone capture and WAV playback through VoiceEngine's callback and a queued Qt signal into the Qt core, equalizer, and WebEngine visualizer. Default Windows speech paths that do not expose PCM retain their state-driven animated waveform.
+- Added a small render/audio regression suite covering all eight core states and PCM-reactive waveform behavior.
+
+FILES MODIFIED:
+- ultron/skills/audio_devices.py: normalized RMS and streaming audio-level callbacks for capture and WAV playback.
+- ultron/core/voice.py: optional UI audio-level callback for mic capture and WAV output.
+- ultron/ui/app.py: thread-safe signal relay into the existing animated widgets and chat canvas; removed fabricated static amplitude values.
+- ultron/ui/widgets.py: live PCM-driven equalizer envelope with smoothed attack/release.
+- tests/test_animation_system.py: four focused state-rendering and audio-reactivity tests.
+- ARCHITECTURE.md: described the PCM-reactive visualization route.
+- ULTRON_HISTORY.txt: this record.
+
+VERIFICATION:
+- Python compileall: PASSED.
+- Focused animation tests: 4/4 PASSED.
+- Existing animation integration test (within tests.test_ultron): PASSED.
+- Existing tests.test_ultron suite: 91 tests run; 85 passed, 5 failed, 1 errored. The failures were in pre-existing web/MCP/routing expectations; the error was a PermissionError writing C:\Users\DEVARAPALLI CHARAN\.ultron\config.json. No failure was in the animation tests.
+- Live QtWebEngine probe with software WebGL: Three.js, UltronAnim, and WebGL context all present.
+- Full ULTRON UI opened and rendered at 1380x860. In this host, QtWebEngine's normal sandbox/GPU startup aborts natively; the visual verification run used per-process WebEngine GPU/sandbox switches and did not persist those switches in the project.
+- Created local checkpoint branch codex/animation-checkpoint-2026-12-17 at the clean pre-change V60 commit.
+
+STATUS: IMPLEMENTED; ENVIRONMENT-SPECIFIC REGRESSION LIMITATION RECORDED.
+--------------------------------------------------
+--------------------------------------------------
+PROMPT #073
+Title: Add an animated standby core to ULTRON's startup canvas
+Date: 17-12-2026
+Iteration: Post-1,000 (standby core and startup polish)
+
+IMPLEMENTATION:
+- Added a prominent animated neural core and state-tinted SVG rings to the central chat canvas after ULTRON's initial greeting. The standby core hides while a user conversation is active and returns when the chat is cleared.
+- Connected the standby core to the existing GSAP state choreography and ambient Three.js particle/wireframe background. Added reduced-motion and narrow-layout handling.
+
+FILES MODIFIED:
+- ultron/ui/chat_canvas.py: standby lobby scene, responsive styles, chat lifecycle visibility.
+- ultron/ui/assets/web/ultron_anim.js: GSAP transitions now target both welcome and standby cores.
+- tests/test_animation_system.py: standby lobby lifecycle integration check; focused suite now contains five tests.
+- ARCHITECTURE.md and ULTRON_HISTORY.txt: documentation updates.
+
+VERIFICATION:
+- Focused animation suite: 5/5 PASSED.
+- Existing 8-state UI integration test: PASSED.
+- Combined final run: 6 tests PASSED; compileall PASSED.
+- Live UI screenshot at 1380x860 confirmed the greeting, prominent animated center core, 3D neural lattice, particles, and surrounding HUD.
+- Runtime probe confirmed Three.js, UltronAnim, and WebGL initialization. No microphone was activated during tests; mic PCM routing was verified with deterministic sample injection.
+
+STATUS: COMPLETED.
+--------------------------------------------------

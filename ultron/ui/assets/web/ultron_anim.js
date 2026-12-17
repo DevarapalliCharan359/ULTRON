@@ -233,24 +233,24 @@
   // ------------------------------------------------------------------
   function gsapAnimateState(st) {
     if (!window.gsap || reducedMotion) return;
-    const svg = document.getElementById("hero-core-svg");
-    if (!svg) return;
+    const cores = document.querySelectorAll("#hero-core-svg, #lobby-core-svg");
+    if (!cores.length) return;
     if (st === "success") {
       window.gsap.fromTo(
-        svg,
+        cores,
         { scale: 0.94 },
         { scale: 1.10, duration: 0.32, yoyo: true, repeat: 1, ease: "power2.out" }
       );
     } else if (st === "error") {
       window.gsap.fromTo(
-        svg,
+        cores,
         { x: -5 },
         { x: 0, duration: 0.35, ease: "elastic.out(1.2, 0.3)" }
       );
     } else if (st === "thinking" || st === "executing") {
-      window.gsap.to(svg, { scale: 1.04, duration: 0.35, ease: "power2.out" });
+      window.gsap.to(cores, { scale: 1.04, duration: 0.35, ease: "power2.out" });
     } else {
-      window.gsap.to(svg, { scale: 1.0, x: 0, duration: 0.35, ease: "power2.out" });
+      window.gsap.to(cores, { scale: 1.0, x: 0, duration: 0.35, ease: "power2.out" });
     }
   }
 

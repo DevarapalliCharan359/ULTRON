@@ -496,6 +496,8 @@ class _WaveCanvas(QWidget):
         self._bars = [0.12] * max(8, int(bars))
         self._phase = 0.0
         self._target_energy = 0.0
+        self._audio_level = 0.0
+        self._has_live_audio = False
         self._mode = "off"
         self._reduced_motion = False
         self.setMinimumSize(140, 22)
@@ -504,6 +506,8 @@ class _WaveCanvas(QWidget):
     def set_mode(self, mode: str, reduced_motion: bool = False) -> None:
         self._mode = mode
         self._reduced_motion = bool(reduced_motion)
+        self._has_live_audio = False
+        self._audio_level = 0.0
         if mode == "off":
             self._bars = [0.08] * len(self._bars)
             self._target_energy = 0.0
@@ -514,11 +518,20 @@ class _WaveCanvas(QWidget):
     def pulse(self, level: float = 0.75) -> None:
         self._target_energy = max(self._target_energy, min(1.0, max(0.05, float(level))))
 
+    def set_audio_level(self, level: float) -> None:
+        """Drive the equalizer from normalized microphone or playback PCM samples."""
+        self._audio_level = max(0.0, min(1.0, float(level)))
+        self._has_live_audio = True
+
     def step_wave(self) -> None:
         self._phase = (self._phase + (0.42 if self._mode == "listening" else 0.34)) % (math.tau * 100.0)
-        self._target_energy *= 0.90
+        if self._has_live_audio:
+            self._target_energy += (self._audio_level - self._target_energy) * 0.48
+            base = max(0.035, self._target_energy)
+        else:
+            self._target_energy *= 0.90
+            base = max(0.45 if self._mode != "off" else 0.05, self._target_energy)
         n = len(self._bars)
-        base = max(0.45 if self._mode != "off" else 0.05, self._target_energy)
         for i in range(n):
             env = 0.42 + 0.58 * math.sin((i + 1) / (n + 1) * math.pi)
             mod = 0.40 + 0.60 * abs(math.sin(self._phase + i * 0.65))
@@ -618,6 +631,9 @@ class VoiceWaveformBar(QFrame):
 
     def pulse_level(self, level: float = 0.75) -> None:
         self.canvas.pulse(level)
+
+    def set_audio_level(self, level: float) -> None:
+        self.canvas.set_audio_level(level)
 
 
 class ToastBanner(QFrame):

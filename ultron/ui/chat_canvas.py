@@ -402,6 +402,76 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     height: 108px;
     filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.28));
   }
+  #neural-lobby {
+    display: none;
+    position: relative;
+    flex: 1 0 270px;
+    min-height: 270px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    text-align: center;
+    animation: coreLobbyRise 0.68s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  #neural-lobby::before {
+    content: "";
+    position: absolute;
+    width: 250px;
+    height: 210px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(14, 165, 233, 0.13), rgba(56, 189, 248, 0.035) 48%, transparent 73%);
+    filter: blur(8px);
+    animation: auraBreathe 5s ease-in-out infinite;
+    pointer-events: none;
+  }
+  body.show-neural-lobby #neural-lobby { display: flex; }
+  body.has-user-message #neural-lobby { display: none; }
+  #lobby-core-stage {
+    position: relative;
+    width: 168px;
+    height: 168px;
+    display: grid;
+    place-items: center;
+    z-index: 1;
+  }
+  #lobby-core-stage::before,
+  #lobby-core-stage::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid rgba(56, 189, 248, 0.16);
+    animation: haloPing 3.2s ease-out infinite;
+    pointer-events: none;
+  }
+  #lobby-core-stage::before { inset: 9px; animation-delay: 1.55s; }
+  #lobby-core-stage::after { inset: 0; }
+  #lobby-core-svg {
+    width: 154px;
+    height: 154px;
+    overflow: visible;
+    filter: drop-shadow(0 0 22px rgba(56, 189, 248, 0.30));
+  }
+  .lobby-kicker {
+    position: relative;
+    z-index: 1;
+    margin-top: 2px;
+    color: #7dd3fc;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 2.8px;
+  }
+  .lobby-caption {
+    position: relative;
+    z-index: 1;
+    color: rgba(148, 163, 184, 0.72);
+    font-size: 11px;
+    letter-spacing: 0.5px;
+  }
+  @keyframes coreLobbyRise {
+    from { opacity: 0; transform: translateY(14px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
   .hc-r1 { transform-origin: 60px 60px; animation: heroSpin 18s linear infinite; }
   .hc-r2 { transform-origin: 60px 60px; animation: heroSpinRev 11s linear infinite; }
   .hc-eye { transform-origin: 60px 60px; animation: coreBreathe 3.8s ease-in-out infinite; }
@@ -450,6 +520,9 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     .hero-grid {
       grid-template-columns: 1fr;
     }
+    #neural-lobby { flex-basis: 220px; min-height: 220px; }
+    #lobby-core-stage { width: 140px; height: 140px; }
+    #lobby-core-svg { width: 130px; height: 130px; }
   }
 
   .hero-card {
@@ -910,6 +983,10 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     animation-play-state: paused !important;
   }
   body.reduced-motion .hero-ring-spin,
+  body.reduced-motion #neural-lobby,
+  body.reduced-motion #neural-lobby::before,
+  body.reduced-motion #lobby-core-stage::before,
+  body.reduced-motion #lobby-core-stage::after,
   body.reduced-motion .hc-r1,
   body.reduced-motion .hc-r2,
   body.reduced-motion .hc-eye,
@@ -999,6 +1076,20 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
           <div class="hero-card-desc">Solve technical problems, debug code & explain concepts.</div>
         </button>
       </div>
+    </div>
+    <div id="neural-lobby" aria-hidden="true">
+      <div id="lobby-core-stage">
+        <svg id="lobby-core-svg" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="hc-halo" cx="60" cy="60" r="54" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="1.5"/>
+          <circle class="hc-r1" cx="60" cy="60" r="52" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="28 10 12 10" stroke-linecap="round"/>
+          <circle class="hc-r2" cx="60" cy="60" r="43" fill="none" stroke="rgba(239,68,68,0.75)" stroke-width="1.8" stroke-dasharray="8 9"/>
+          <polygon points="60,26 89,43 89,77 60,94 31,77 31,43" fill="rgba(10,16,32,0.85)" stroke="rgba(125,211,252,0.42)" stroke-width="1.3"/>
+          <circle class="hc-eye" cx="60" cy="60" r="14" fill="#ef4444" opacity="0.9"/>
+          <circle cx="60" cy="60" r="6" fill="#fecaca"/>
+        </svg>
+      </div>
+      <div class="lobby-kicker">ULTRON NEURAL CORE</div>
+      <div class="lobby-caption">Systems online · standing by</div>
     </div>
   </div>
   <button id="jump-latest" onclick="window.ultronJumpBottom()">↓ Latest</button>
@@ -1105,6 +1196,14 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   function showHero() {
     const hero = document.getElementById("welcome-hero");
     if (hero) hero.style.display = "block";
+    document.body.classList.remove("show-neural-lobby", "has-user-message");
+  }
+
+  function syncNeuralLobby() {
+    const hasMessages = document.querySelector(".msg-row") !== null;
+    const hasUserMessage = document.querySelector(".msg-row.user") !== null;
+    document.body.classList.toggle("has-user-message", hasUserMessage);
+    document.body.classList.toggle("show-neural-lobby", hasMessages && !hasUserMessage);
   }
 
   window.ultronClear = function() {
@@ -1137,6 +1236,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       u.remove();
     }
     if (document.querySelectorAll(".msg-row").length === 0) showHero();
+    else syncNeuralLobby();
     updateRegenButtons();
   };
 
@@ -1180,6 +1280,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       </div>
     `;
     viewport.appendChild(row);
+    syncNeuralLobby();
     updateRegenButtons();
     if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, !!payload.isUser);
     window.ultronScrollBottom(shouldScroll);
@@ -1221,6 +1322,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       </div>
     `;
     viewport.appendChild(row);
+    syncNeuralLobby();
     updateRegenButtons();
     if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, false);
     window.ultronScrollBottom(shouldScroll);

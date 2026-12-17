@@ -1,0 +1,121 @@
+"""Focused rendering and audio-reactivity checks for ULTRON's animation layer."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from unittest.mock import patch
+
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtWidgets import QApplication
+
+from ultron.config import VoiceConfig
+from ultron.core.voice import VoiceEngine
+from ultron.skills.audio_devices import audio_rms_to_level
+from ultron.ui.theme import STATE_META
+from ultron.ui.widgets import NeuralCoreWidget, VoiceWaveformBar
+
+
+class TestAnimationSystem(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication(["ultron-animation-tests", "-platform", "offscreen"])
+
+    def test_all_eight_core_states_render_distinct_frames(self) -> None:
+        states = ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error")
+        core = NeuralCoreWidget(size=128)
+        core.set_reduced_motion(True)
+        core.show()
+        self.app.processEvents()
+
+        frames: list[bytes] = []
+        for state in states:
+            with self.subTest(state=state):
+                self.assertIn(state, STATE_META)
+                core.set_state(state)
+                self.app.processEvents()
+                frame = core.grab()
+                self.assertFalse(frame.isNull())
+                frames.append(frame.toImage().convertToFormat(frame.toImage().Format.Format_RGBA8888).bits().tobytes())
+
+        self.assertEqual(len(set(frames)), len(states))
+        core.close()
+
+    def test_pcm_levels_drive_waveform_energy(self) -> None:
+        bar = VoiceWaveformBar()
+        canvas = bar.canvas
+        canvas.set_mode("listening")
+        canvas.set_audio_level(0.0)
+        for _ in range(10):
+            canvas.step_wave()
+        quiet = sum(canvas._bars) / len(canvas._bars)
+
+        canvas.set_audio_level(0.95)
+        for _ in range(10):
+            canvas.step_wave()
+        loud = sum(canvas._bars) / len(canvas._bars)
+
+        self.assertGreater(loud, quiet * 3)
+        bar.close()
+
+    def test_recording_forwards_live_pcm_levels_to_voice_callback(self) -> None:
+        levels: list[float] = []
+
+        def fake_record(*args, **kwargs):
+            kwargs["on_audio_level"](0.47)
+            return {"ok": False, "message": "test capture stopped"}
+
+        voice = VoiceEngine(VoiceConfig(input_device_id=0))
+        with patch("ultron.core.voice.record_wav_from_device", side_effect=fake_record):
+            result = voice.listen_once(timeout_sec=1, on_audio_level=levels.append)
+
+        self.assertFalse(result.ok)
+        self.assertEqual(levels, [0.47])
+
+    def test_pcm_rms_normalization_is_clamped_and_monotonic(self) -> None:
+        samples = [audio_rms_to_level(value) for value in (0.0, 0.004, 0.01, 0.03, 0.054)]
+        self.assertEqual(samples[0:2], [0.0, 0.0])
+        self.assertEqual(samples, sorted(samples))
+        self.assertEqual(samples[-1], 1.0)
+
+    def test_standby_lobby_hides_for_chat_and_returns_on_clear(self) -> None:
+        from ultron.ui.chat_canvas import ChatCanvasWidget
+
+        view = ChatCanvasWidget()
+        view.resize(960, 640)
+        view.show()
+        loop = QEventLoop()
+        result: dict[str, bool] = {}
+
+        def inspect_page(ok: bool) -> None:
+            if not ok:
+                result["loaded"] = False
+                loop.quit()
+                return
+            script = """
+              window.ultronAppend({sender:'ULTRON', raw:'ready', html:'ready', isUser:false, badge:'READY', ts:'00:00', isError:false});
+              const standbyVisible = getComputedStyle(document.getElementById('neural-lobby')).display === 'flex';
+              window.ultronAppend({sender:'YOU', raw:'hello', html:'hello', isUser:true, badge:'', ts:'00:01', isError:false});
+              const chatHidesLobby = getComputedStyle(document.getElementById('neural-lobby')).display === 'none';
+              window.ultronClear();
+              const clearRestoresWelcome = !document.body.classList.contains('show-neural-lobby') &&
+                !document.body.classList.contains('has-user-message');
+              JSON.stringify({standbyVisible, chatHidesLobby, clearRestoresWelcome});
+            """
+            view.page().runJavaScript(
+                script,
+                lambda value: (result.update(json.loads(value) if value else {}), loop.quit()),
+            )
+
+        view.loadFinished.connect(inspect_page)
+        QTimer.singleShot(15000, loop.quit)
+        loop.exec()
+        view.close()
+
+        self.assertTrue(result.get("standbyVisible"), result)
+        self.assertTrue(result.get("chatHidesLobby"), result)
+        self.assertTrue(result.get("clearRestoresWelcome"), result)
+
+
+if __name__ == "__main__":
+    unittest.main()

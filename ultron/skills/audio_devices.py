@@ -10,7 +10,7 @@ import subprocess
 import time
 import wave
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 def _is_windows() -> bool:
@@ -154,6 +154,17 @@ def compute_pcm16_rms(pcm_bytes: bytes) -> float:
     return min(1.0, math.sqrt(mean_sq) / 32768.0)
 
 
+def audio_rms_to_level(rms: float) -> float:
+    """Map linear PCM RMS to a responsive 0..1 visual level."""
+    try:
+        raw = float(rms)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(raw):
+        return 0.0
+    return min(1.0, max(0.0, (raw - 0.004) / 0.05) ** 0.7)
+
+
 def record_wav_from_device(
     output_path: str | Path,
     duration_sec: float = 5.0,
@@ -162,6 +173,7 @@ def record_wav_from_device(
     stop_on_silence: bool = True,
     silence_threshold: float = 0.012,
     silence_tail_sec: float = 1.2,
+    on_audio_level: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
     """Capture 16-bit mono PCM audio from a specific Windows waveIn device ID to a WAV file."""
     if not _is_windows():
@@ -209,6 +221,11 @@ def record_wav_from_device(
             if data:
                 recorded.extend(data)
                 rms = compute_pcm16_rms(data)
+                if on_audio_level is not None:
+                    try:
+                        on_audio_level(audio_rms_to_level(rms))
+                    except Exception:
+                        pass
                 if rms >= silence_threshold:
                     speech_detected = True
                     quiet_chunks = 0
@@ -220,6 +237,11 @@ def record_wav_from_device(
     finally:
         winmm.waveInReset(h_wave_in)
         winmm.waveInClose(h_wave_in)
+        if on_audio_level is not None:
+            try:
+                on_audio_level(0.0)
+            except Exception:
+                pass
 
     out_p = Path(output_path)
     out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -237,7 +259,11 @@ def record_wav_from_device(
     }
 
 
-def play_wav_to_device(wav_path: str | Path, device_id: int = -1) -> dict[str, Any]:
+def play_wav_to_device(
+    wav_path: str | Path,
+    device_id: int = -1,
+    on_audio_level: Callable[[float], None] | None = None,
+) -> dict[str, Any]:
     """Play a WAV file to a specific Windows waveOut device ID."""
     if not _is_windows():
         return {"ok": False, "message": "WinMM playback is only supported on Windows."}
@@ -284,12 +310,32 @@ def play_wav_to_device(wav_path: str | Path, device_id: int = -1) -> dict[str, A
         winmm.waveOutWrite(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
         est_duration = len(frames) / max(framerate * block_align, 1)
         deadline = time.monotonic() + est_duration + 3.0
+        started_at = time.monotonic()
+        sample_window = max(1, int(framerate * 0.05))
+        last_window = -1
         while (hdr.dwFlags & 0x01) == 0 and time.monotonic() < deadline:
+            if on_audio_level is not None and sampwidth == 2:
+                current_frame = max(0, int((time.monotonic() - started_at) * framerate))
+                window_idx = current_frame // sample_window
+                if window_idx != last_window:
+                    first = window_idx * sample_window
+                    last = min(first + sample_window, len(frames) // block_align)
+                    sample_bytes = frames[first * block_align : last * block_align]
+                    try:
+                        on_audio_level(audio_rms_to_level(compute_pcm16_rms(sample_bytes)))
+                    except Exception:
+                        pass
+                    last_window = window_idx
             time.sleep(0.04)
         winmm.waveOutUnprepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
     finally:
         winmm.waveOutReset(h_wave_out)
         winmm.waveOutClose(h_wave_out)
+        if on_audio_level is not None:
+            try:
+                on_audio_level(0.0)
+            except Exception:
+                pass
     return {"ok": True, "message": "Playback completed."}
 
 

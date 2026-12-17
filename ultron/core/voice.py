@@ -243,6 +243,7 @@ class VoiceEngine:
     def __init__(self, config: VoiceConfig, transformers_engine: Any = None) -> None:
         self.config = config
         self.transformers_engine = transformers_engine
+        self._audio_level_callback: Callable[[float], None] | None = None
         self._speak_lock = threading.Lock()
         self._active_proc: Optional[subprocess.Popen[str]] = None
         self._speech_host: Optional[subprocess.Popen[str]] = None
@@ -260,6 +261,19 @@ class VoiceEngine:
         self._stream_thread: Optional[threading.Thread] = None
         self._prefetch_lock = threading.Lock()
         self._prefetch_cache: dict[str, Path] = {}
+
+    def set_audio_level_callback(self, callback: Callable[[float], None] | None) -> None:
+        """Attach a thread-safe UI callback for PCM levels available during audio I/O."""
+        self._audio_level_callback = callback
+
+    def _emit_audio_level(self, level: float) -> None:
+        callback = self._audio_level_callback
+        if callback is None:
+            return
+        try:
+            callback(max(0.0, min(1.0, float(level))))
+        except Exception:
+            pass
 
     def _ensure_speech_host(self) -> Optional[subprocess.Popen[str]]:
         if os.name != "nt":
@@ -530,7 +544,11 @@ class VoiceEngine:
                 )
                 self._active_proc.wait(timeout=45)
                 if tmp_wav is not None and tmp_wav.is_file():
-                    play_wav_to_device(tmp_wav, device_id=self.config.output_device_id)
+                    play_wav_to_device(
+                        tmp_wav,
+                        device_id=self.config.output_device_id,
+                        on_audio_level=self._emit_audio_level,
+                    )
             except (OSError, subprocess.SubprocessError):
                 pass
             finally:
@@ -660,7 +678,12 @@ class VoiceEngine:
     # Microphone Speech Recognition & Wake Loop
     # ------------------------------------------------------------------
 
-    def listen_once(self, timeout_sec: Optional[int] = None) -> ListenResult:
+    def listen_once(
+        self,
+        timeout_sec: Optional[int] = None,
+        *,
+        on_audio_level: Callable[[float], None] | None = None,
+    ) -> ListenResult:
         """Capture one spoken utterance from the configured connected microphone."""
         self.stop_speaking()
         raw_t = (self.config.listen_timeout_sec or 6) if timeout_sec is None else timeout_sec
@@ -685,6 +708,7 @@ class VoiceEngine:
                     duration_sec=float(timeout),
                     device_id=self.config.input_device_id,
                     stop_on_silence=True,
+                    on_audio_level=on_audio_level if on_audio_level is not None else self._emit_audio_level,
                 )
                 if not rec.get("ok"):
                     return ListenResult(ok=False, error=str(rec.get("message", "Recording failed.")))

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import psutil
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
@@ -176,6 +176,12 @@ class TaskWorker(QThread):
             self.finished_with_result.emit(res)
         except Exception as exc:
             self.failed.emit(str(exc))
+
+
+class AudioLevelRelay(QObject):
+    """Queued Qt bridge for audio samples emitted by voice worker threads."""
+
+    level_changed = Signal(float)
 
 
 class WakeWordWorker(QThread):
@@ -624,6 +630,9 @@ class UltronWindow(QMainWindow):
         self.cfg = load_config()
         self.brain = UltronBrain(self.cfg)
         self.voice = VoiceEngine(self.cfg.voice, transformers_engine=self.brain.butler.llm.transformers)
+        self._audio_level_relay = AudioLevelRelay(self)
+        self._audio_level_relay.level_changed.connect(self._set_audio_level)
+        self.voice.set_audio_level_callback(self._audio_level_relay.level_changed.emit)
         self.pending_action: PendingAction | None = None
         self._workers: list[TaskWorker] = []
         self._wake_worker: WakeWordWorker | None = None
@@ -1820,6 +1829,8 @@ class UltronWindow(QMainWindow):
             self.side_orb.set_audio_level(lvl)
         if hasattr(self, "chat_view"):
             self.chat_view.set_audio_level(lvl)
+        if hasattr(self, "voice_bar"):
+            self.voice_bar.set_audio_level(lvl)
 
     def _append_message(
         self,
@@ -2131,7 +2142,6 @@ class UltronWindow(QMainWindow):
                 if hasattr(self, "voice_bar"):
                     self.voice_bar.set_mode("speaking", "Speaking neural response…")
                     self.voice_bar.pulse_level(0.85)
-                self._set_audio_level(0.65)
                 if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
                     self._voice_poll_timer.start()
         now = time.monotonic()
@@ -2147,7 +2157,6 @@ class UltronWindow(QMainWindow):
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("listening", "Listening on microphone…")
             self.voice_bar.pulse_level(0.70)
-        self._set_audio_level(0.55)
         worker = TaskWorker(self.voice.listen_once)
         worker.finished_with_result.connect(self._on_voice_heard)
         worker.failed.connect(self._on_worker_error)
@@ -2268,7 +2277,6 @@ class UltronWindow(QMainWindow):
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("speaking", "Speaking response…")
             self.voice_bar.pulse_level(0.78)
-        self._set_audio_level(0.55)
         self._set_status("Speaking neural response...", "#a78bfa", state="speaking")
         worker = TaskWorker(
             lambda: self.voice.speak_sentences(
