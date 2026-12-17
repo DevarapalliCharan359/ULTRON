@@ -364,7 +364,7 @@ class TestEmailAndBrainRouting(unittest.TestCase):
         self.assertIn("https://en.wikipedia.org/wiki/Avengers:_Doomsday", res_cited["message"])
 
     @patch("ultron.skills.web_agent.validate_url", return_value=(True, "https://www.youtube.com/results?search_query=mrwhoosetheboss", ""))
-    @patch("ultron.skills.web_agent.requests.get")
+    @patch("ultron.skills.web_agent._HTTP_SESSION.get")
     def test_youtube_channel_fuzzy_match_without_channel_word(self, mock_get: object, mock_val: object) -> None:
         fake_html = (
             '{"channelRenderer":{"channelId":"UCMiJRAwDNSNzuYeN2uWa0pA","canonicalBaseUrl":"/@Mrwhosetheboss"}},'
@@ -3768,7 +3768,16 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
         self.assertEqual(tw.currentIndex(), 1)
         tw.close()
 
-        # UltronWindow propagates 8 states, success pulse, and window power-save cleanly
+        # Verify offline web animation bundle & restricted file:// allowlist
+        from PySide6.QtCore import QUrl
+        from PySide6.QtWebEngineCore import QWebEnginePage
+
+        from ultron.ui.chat_canvas import _WEB_ASSETS_DIR
+
+        for asset_name in ("gsap.min.js", "motion.js", "rive.js", "rive.wasm", "three.core.js", "three.module.js", "ultron_anim.js"):
+            self.assertTrue((_WEB_ASSETS_DIR / asset_name).is_file(), f"Missing web animation asset: {asset_name}")
+
+        # UltronWindow propagates 8 states, success pulse, audio levels & window power-save cleanly
         with tempfile.TemporaryDirectory() as tmp:
             tp = Path(tmp)
             cfg = UltronConfig(output_dir=str(tp / "out"))
@@ -3783,11 +3792,20 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
             with patch.object(ui_app, "load_config", return_value=cfg), patch.object(ui_app, "save_config"):
                 win = ui_app.UltronWindow()
                 try:
-                    win.set_reduced_motion(True) if hasattr(win, "set_reduced_motion") else win._toggle_reduced_motion(False)
+                    page = win.chat_view.page()
+                    allowed_url = QUrl.fromLocalFile(str((_WEB_ASSETS_DIR / "ultron_anim.js").resolve()))
+                    blocked_url = QUrl.fromLocalFile("C:/Windows/win.ini")
+                    nav_other = QWebEnginePage.NavigationType.NavigationTypeTyped
+                    self.assertTrue(page.acceptNavigationRequest(allowed_url, nav_other, False))
+                    self.assertFalse(page.acceptNavigationRequest(blocked_url, nav_other, False))
+
                     for st in expected_states:
                         win._set_status(f"Testing {st}", state=st)
                         self.assertEqual(win.core_orb.state, st)
                         self.assertEqual(win.side_orb.state, st)
+                    win._set_audio_level(0.72)
+                    self.assertAlmostEqual(win.core_orb._audio_level, 0.72)
+                    self.assertAlmostEqual(win.side_orb._audio_level, 0.72)
                     win._trigger_success_pulse("Task Verified", duration_ms=500)
                     self.assertEqual(win.core_orb.state, "success")
                     win._revert_from_success_state()

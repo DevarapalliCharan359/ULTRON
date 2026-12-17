@@ -1752,6 +1752,7 @@ class UltronWindow(QMainWindow):
             if done:
                 self._refresh_sidebar()
                 self._append_message("ULTRON", f"Completed task **#{done['id']}**: {done['title']}", badge="TASK")
+                self._trigger_success_pulse(f"Completed task #{done['id']}")
 
     # ------------------------------------------------------------------
     # State, Status, and Messaging
@@ -1810,6 +1811,15 @@ class UltronWindow(QMainWindow):
             self._set_status("Speaking response...", "#a78bfa", state="speaking")
         else:
             self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
+
+    def _set_audio_level(self, level: float) -> None:
+        lvl = max(0.0, min(1.0, float(level)))
+        if hasattr(self, "core_orb"):
+            self.core_orb.set_audio_level(lvl)
+        if hasattr(self, "side_orb"):
+            self.side_orb.set_audio_level(lvl)
+        if hasattr(self, "chat_view"):
+            self.chat_view.set_audio_level(lvl)
 
     def _append_message(
         self,
@@ -1908,6 +1918,7 @@ class UltronWindow(QMainWindow):
                 self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
                 self.quick_provider_combo.blockSignals(False)
             self._append_message("ULTRON", "Settings saved.", badge="CONFIG")
+            self._trigger_success_pulse("Settings updated")
             if hasattr(self, "toast"):
                 self.toast.show_toast("Configuration updated & encrypted", kind="success", duration_ms=2400)
 
@@ -2076,8 +2087,7 @@ class UltronWindow(QMainWindow):
         self.voice.stop_wake_loop()
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("off")
-        if hasattr(self, "core_orb"):
-            self.core_orb.set_audio_level(0.0)
+        self._set_audio_level(0.0)
         self._set_status("Voice muted", "#38bdf8", state="idle")
 
     def _sync_voice_playback_ui(self) -> None:
@@ -2086,8 +2096,7 @@ class UltronWindow(QMainWindow):
                 self._voice_poll_timer.stop()
             if hasattr(self, "voice_bar"):
                 self.voice_bar.set_mode("off")
-            if hasattr(self, "core_orb"):
-                self.core_orb.set_audio_level(0.0)
+            self._set_audio_level(0.0)
             if self.core_orb.state == "speaking":
                 self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
         else:
@@ -2122,8 +2131,7 @@ class UltronWindow(QMainWindow):
                 if hasattr(self, "voice_bar"):
                     self.voice_bar.set_mode("speaking", "Speaking neural response…")
                     self.voice_bar.pulse_level(0.85)
-                if hasattr(self, "core_orb"):
-                    self.core_orb.set_audio_level(0.65)
+                self._set_audio_level(0.65)
                 if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
                     self._voice_poll_timer.start()
         now = time.monotonic()
@@ -2139,8 +2147,7 @@ class UltronWindow(QMainWindow):
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("listening", "Listening on microphone…")
             self.voice_bar.pulse_level(0.70)
-        if hasattr(self, "core_orb"):
-            self.core_orb.set_audio_level(0.55)
+        self._set_audio_level(0.55)
         worker = TaskWorker(self.voice.listen_once)
         worker.finished_with_result.connect(self._on_voice_heard)
         worker.failed.connect(self._on_worker_error)
@@ -2151,8 +2158,7 @@ class UltronWindow(QMainWindow):
         self.mic_btn.setEnabled(True)
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("off")
-        if hasattr(self, "core_orb"):
-            self.core_orb.set_audio_level(0.0)
+        self._set_audio_level(0.0)
         if not res.ok:
             self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
             self._append_message("ULTRON", f"Voice input: {res.error}", badge="VOICE", is_error=True)
@@ -2262,8 +2268,7 @@ class UltronWindow(QMainWindow):
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("speaking", "Speaking response…")
             self.voice_bar.pulse_level(0.78)
-        if hasattr(self, "core_orb"):
-            self.core_orb.set_audio_level(0.55)
+        self._set_audio_level(0.55)
         self._set_status("Speaking neural response...", "#a78bfa", state="speaking")
         worker = TaskWorker(
             lambda: self.voice.speak_sentences(
@@ -2276,7 +2281,7 @@ class UltronWindow(QMainWindow):
         worker.finished.connect(
             lambda: (
                 self.voice_bar.set_mode("off") if hasattr(self, "voice_bar") and not self.voice.is_speaking else None,
-                self.core_orb.set_audio_level(0.0) if hasattr(self, "core_orb") and not self.voice.is_speaking else None,
+                self._set_audio_level(0.0) if not self.voice.is_speaking else None,
                 self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
                 if not self.voice.is_speaking and self.core_orb.state == "speaking"
                 else None,

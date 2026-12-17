@@ -6,6 +6,7 @@ import html
 import json
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
@@ -14,6 +15,8 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QWidget
+
+_WEB_ASSETS_DIR = Path(__file__).resolve().with_name("assets") / "web"
 
 _FENCE_RE = re.compile(r"```([^\n`]*)\r?\n(.*?)```", re.DOTALL)
 
@@ -946,13 +949,26 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   }
 </style>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="gsap.min.js"></script>
+<script src="motion.js"></script>
+<script src="rive.js"></script>
+<script type="module">
+  try {
+    const mod = await import("./three.module.js");
+    window.THREE = mod;
+    window.dispatchEvent(new Event("ultron-three-ready"));
+  } catch (_) {}
+</script>
+<script src="ultron_anim.js"></script>
 </head>
 <body data-state="idle">
+  <canvas id="three-bg-canvas" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;"></canvas>
   <div id="ambient-aura" aria-hidden="true"></div>
   <div id="ambient-grid" aria-hidden="true"></div>
   <div id="viewport">
     <div id="welcome-hero">
       <div id="hero-core-stage">
+        <canvas id="rive-hero-canvas" width="216" height="216" style="display:none;width:108px;height:108px;" aria-hidden="true"></canvas>
         <svg id="hero-core-svg" viewBox="0 0 120 120" aria-hidden="true">
           <circle class="hc-halo" cx="60" cy="60" r="54" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="1.5"/>
           <circle class="hc-r1" cx="60" cy="60" r="52" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="28 10 12 10" stroke-linecap="round"/>
@@ -1165,6 +1181,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     `;
     viewport.appendChild(row);
     updateRegenButtons();
+    if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, !!payload.isUser);
     window.ultronScrollBottom(shouldScroll);
   };
 
@@ -1205,6 +1222,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     `;
     viewport.appendChild(row);
     updateRegenButtons();
+    if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, false);
     window.ultronScrollBottom(shouldScroll);
   };
 
@@ -1263,19 +1281,34 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
 
   window.ultronSetReducedMotion = function(enabled) {
     document.body.classList.toggle("reduced-motion", !!enabled);
+    if (window.UltronAnim) window.UltronAnim.setReducedMotion(!!enabled);
   };
 
   window.ultronSetCoreState = function(state) {
     document.body.setAttribute("data-state", state || "idle");
+    if (window.UltronAnim) window.UltronAnim.setState(state || "idle");
   };
 
   window.ultronSetWindowActive = function(active) {
     document.body.classList.toggle("window-inactive", !active);
+    if (window.UltronAnim) window.UltronAnim.setWindowActive(!!active);
+  };
+
+  window.ultronSetAudioLevel = function(level) {
+    if (window.UltronAnim) window.UltronAnim.setAudioLevel(level);
   };
 
   document.addEventListener("visibilitychange", function() {
     window.ultronSetWindowActive(!document.hidden);
   });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function() {
+      if (window.UltronAnim) window.UltronAnim.init();
+    });
+  } else {
+    if (window.UltronAnim) window.UltronAnim.init();
+  }
 </script>
 </body>
 </html>
@@ -1324,10 +1357,18 @@ class _UltronWebPage(QWebEnginePage):
         if nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
             self.externalLinkClicked.emit(url)
             return False
-        # Allow internal about:blank / data bootstrap load only
+        # Allow internal about:blank / data / qrc bootstrap and bundled assets/web/ only
         scheme = (url.scheme() or "").lower()
         if scheme in {"about", "data", "qrc", ""}:
             return True
+        if scheme == "file":
+            try:
+                local_p = Path(url.toLocalFile()).resolve()
+                web_root = _WEB_ASSETS_DIR.resolve()
+                if local_p == web_root or local_p.is_relative_to(web_root):
+                    return True
+            except Exception:
+                return False
         self.externalLinkClicked.emit(url)
         return False
 
@@ -1358,6 +1399,9 @@ class ChatCanvasWidget(QWebEngineView):
         settings = web_page.settings()
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.WebGLEnabled, True)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.Accelerated2dCanvasEnabled, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, False)
 
         self._bridge = _UltronBridge(self)
@@ -1372,7 +1416,8 @@ class ChatCanvasWidget(QWebEngineView):
         web_page.setWebChannel(self._channel)
 
         self.loadFinished.connect(self._on_load_finished)
-        self.setHtml(_CHAT_PAGE_HTML, QUrl("qrc:///"))
+        base_url = QUrl.fromLocalFile(str(_WEB_ASSETS_DIR) + "/") if _WEB_ASSETS_DIR.is_dir() else QUrl("qrc:///")
+        self.setHtml(_CHAT_PAGE_HTML, base_url)
 
     def _on_load_finished(self, ok: bool) -> None:
         self._ready = bool(ok)
@@ -1482,6 +1527,10 @@ class ChatCanvasWidget(QWebEngineView):
 
     def set_window_active(self, active: bool) -> None:
         self._run_js(f"window.ultronSetWindowActive && window.ultronSetWindowActive({json.dumps(bool(active))});")
+
+    def set_audio_level(self, level: float) -> None:
+        val = max(0.0, min(1.0, float(level)))
+        self._run_js(f"window.ultronSetAudioLevel && window.ultronSetAudioLevel({val:.3f});")
 
     def message_count(self) -> int:
         return len(self._messages)

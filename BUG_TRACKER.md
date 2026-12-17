@@ -256,3 +256,9 @@
   - **BUG-129**: `SettingsDialog` `QFormLayout` squeezed inline `BehaviourCard` widgets over adjacent API key fields — resolved by placing the 5-card **Personas** preview gallery in its own dedicated Settings tab while keeping `behaviour_combo` synced.
   - **BUG-130**: Narrow (`800x600`) windows clipped header pills and squeezed center chat — resolved via `_apply_responsive_layout()` auto-collapsing Inspector (`< 1040px`), Sidebar (`< 820px`), Telemetry (`< 1080px`), and header quick-action pills (`< 920px`, kept in `Tools ▾`), restoring automatically when widened.
   - **BUG-131**: Floating `ToastBanner` overlapped the attachment chip before `input_dock` geometry settled and `VoiceWaveformBar` started blank prior to the first 45ms timer tick — fixed via `dock.mapTo()` placement + `QTimer.singleShot(0, self.reposition)` and initial `step_wave()` render in `set_mode()`.
+
+### V60 — Three.js + GSAP + Motion + Rive Offline Integration & Test Mock Fix (`BUG-132`)
+- **Status**: COMPLETE (`91 / 91 OK` in `81.288s`).
+- **Resolved Issues**:
+  - **BUG-132**: `TestEmailAndBrainRouting.test_youtube_channel_fuzzy_match_without_channel_word` patched `ultron.skills.web_agent.requests.get` while `_safe_http_get()` uses `_HTTP_SESSION.get`, causing intermittent live YouTube fetches (`watch?v=QGIY1frbVik`) instead of deterministic mock HTML. Patched `web_agent._HTTP_SESSION.get` cleanly for fast offline repeatability.
+  - Enforced strict `_WEB_ASSETS_DIR` `file://` path scoping inside `_UltronWebPage.acceptNavigationRequest()` with `LocalContentCanAccessRemoteUrls=False` when enabling WebGL/Three.js local module loading.

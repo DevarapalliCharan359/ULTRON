@@ -286,6 +286,21 @@ class NeuralCoreWidget(QWidget):
             painter.setPen(rev_pen)
             painter.drawArc(inner_arc_rect, int((-angle_deg * 1.35) * 16), 110 * 16)
 
+            # Orbiting neural particles for Thinking / flowing synapse nodes for Responding
+            p_count = 6 if self._state == "thinking" else 4
+            orbit_r = radius * (0.91 if self._state == "thinking" else 0.85)
+            for p_idx in range(p_count):
+                dir_sign = 1.0 if p_idx % 2 == 0 else -1.15
+                theta = math.radians(angle_deg * dir_sign) + (p_idx / p_count) * math.tau
+                px = cx + math.cos(theta) * orbit_r
+                py = cy + math.sin(theta) * orbit_r
+                p_alpha = 215 if self._state == "thinking" else int(150 + 95 * pulse)
+                p_color = QColor(186, 230, 253, p_alpha) if p_idx % 2 == 0 else QColor(accent.red(), accent.green(), accent.blue(), p_alpha)
+                painter.setBrush(p_color)
+                painter.setPen(Qt.PenStyle.NoPen)
+                pr = 2.0 if self._state == "thinking" else 2.2
+                painter.drawEllipse(QPointF(px, py), pr, pr)
+
         elif self._state == "speaking":
             # Harmonic concentric vocal energy ripples keyed to audio amplitude
             amp = max(0.25, self._audio_level)

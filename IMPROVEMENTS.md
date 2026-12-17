@@ -259,3 +259,9 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
   - Expanded state architecture to all 8 states (`idle`, `listening`, `thinking`, `responding`, `speaking`, `executing`, `success`, `error`) across `theme.py` (`STATE_META`), `NeuralCoreWidget`, `ChatCanvasWidget.set_core_state()`, and `UltronWindow._trigger_success_pulse()`.
   - Added centered 108x108 SVG Neural Core hero visualizer, dynamic `#ambient-aura` & `#ambient-grid` canvas backdrop, animated 20x20 orbital mini-core chat avatars, upgraded typing pill, and `.session-fade` conversation transition in `ultron/ui/chat_canvas.py`.
   - Upgraded `ToastBanner` with smooth `QGraphicsOpacityEffect` fade-in/out, added cyan-to-violet gradient rendering to `VoiceWaveformBar`, added `install_tab_fade_animation()` on Settings & Inspector `QTabWidget`s, and paused idle animations when inactive/minimized (`changeEvent`, `visibilitychange`, `set_window_active()`).
+
+### V60 — Native + Offline Three.js 3D Neural Network, GSAP, Motion & Rive Engine (`91 / 91 OK`)
+- **Improvements**:
+  - Added orbiting neural energy particles (`Thinking` & `Responding`) inside native PySide6 `NeuralCoreWidget.paintEvent()` (`ultron/ui/widgets.py`).
+  - Bundled lightweight offline browser animation engines under `ultron/ui/assets/web/` (`three.module.js`, `three.core.js`, `gsap.min.js`, `motion.js`, `rive.js`, `rive.wasm`, `ultron_anim.js`) loaded securely inside `QWebEngineView` with `WebGLEnabled=True`, `LocalContentCanAccessRemoteUrls=False`, and `_WEB_ASSETS_DIR` `file://` path scoping (`ultron/ui/chat_canvas.py`).
+  - Implemented `ThreeBackdrop` 130-node 3D Fibonacci neural particle sphere + icosahedron synaptic wireframe responding to all 8 states & `_set_audio_level()`, GSAP state timelines, Motion bubble/card spring animations, and `@rive-app/canvas` WASM `RiveAdapter`.

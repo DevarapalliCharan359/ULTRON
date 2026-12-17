@@ -354,3 +354,7 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 ### V59 — 8-State Neural Visualizer, Ambient Grid & Smooth Transitions (`91 / 91 OK`)
 - **Unified 8-State Choreography**: Synchronized `IDLE`, `LISTENING`, `THINKING`, `RESPONDING`, `SPEAKING`, `EXECUTING`, `SUCCESS`, and `ERROR` states across header `NeuralCoreWidget`, centered 108x108 Welcome Hero core SVG, reactive ambient canvas aura & telemetry grid (`chat_canvas.py`), and animated 20x20 orbital mini-core chat avatars.
 - **Silky Transitions & Laptop Efficiency**: `QGraphicsOpacityEffect` fades on `ToastBanner` & Inspector/Settings `QTabWidget`s, `.session-fade` conversation switching, and automatic animation pause on window deactivation/minimize for HP Victus 15 efficiency.
+
+### V60 — Hybrid Native Qt + Three.js 3D Neural Lattice, GSAP, Motion & Rive Engine (`91 / 91 OK`)
+- **3D & Physics Motion Engine (`ultron/ui/assets/web/`)**: Bundled strictly offline **Three.js** (WebGL 130-particle Fibonacci sphere & synaptic icosahedron wireframe), **GSAP** state timelines, **Motion** physics spring message/card entrances, and `@rive-app/canvas` WASM **Rive** adapter (`ultron_core.riv` drop-in support) inside `QWebEngineView` (`LocalContentCanAccessRemoteUrls=False`), paired with orbiting native Qt particles in `NeuralCoreWidget` and unified `_set_audio_level()` feedback.
+- **Development History**: Updated through `PROMPT #071` in [ULTRON_HISTORY.txt](ULTRON_HISTORY.txt).

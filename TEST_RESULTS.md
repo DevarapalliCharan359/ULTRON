@@ -214,3 +214,8 @@
   - `.\.venv\Scripts\python.exe -u -m compileall -q ultron tests` — **PASSED** (exit code `0`).
   - `.\.venv\Scripts\python.exe -u -m unittest discover -s tests -v` — **91 / 91 OK** in `74.241s` (0 failures, 0 errors; added `test_ultron_8_state_animations_power_saver_hero_core` covering all 8 `STATE_META` states, `NeuralCoreWidget.set_window_active()` idle pause, `install_tab_fade_animation()`, `UltronWindow` state propagation, and `_trigger_success_pulse()`).
   - Rendered UI verification (`scratch/verify_ui_render.py`) — inspected centered 108x108 Hero Core (`ui_redesign_welcome.png`), `SPEAKING` HUD state + gradient waveform + toast (`ui_redesign_main.png`), and mini-core avatars in `800x600` view (`ui_redesign_narrow.png`).
+- **V60 (Three.js 3D Neural Lattice + GSAP + Motion + Rive + Rotating Core Particles)**:
+  - Live QtWebEngine JS Probe: `{"anim":true,"gsap":true,"motion":true,"rive":true,"three":true}`.
+  - `.\.venv\Scripts\python.exe -u -m compileall -q ultron tests` — **PASSED** (exit code `0`).
+  - `.\.venv\Scripts\python.exe -u -m unittest discover -s tests -v` — **91 / 91 OK** in `81.288s` (0 failures, 0 errors; verified 7 bundled `assets/web/` files, `_UltronWebPage` `file://` sandbox allowlist vs blocked `C:/Windows/win.ini`, `_set_audio_level()`, 8-state choreography, and `BUG-132` deterministic YouTube HTTP mock fix).
+  - Rendered UI verification (`ui_redesign_welcome.png`) — visually verified Three.js 3D wireframe neural sphere & 3D particle cloud behind the dark-glass Hero Core.

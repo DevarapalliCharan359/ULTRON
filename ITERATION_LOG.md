@@ -987,3 +987,10 @@
 - **Scope**:
   - Upgraded `theme.py`, `widgets.py`, `chat_canvas.py`, and `app.py` with full 8-state choreography (`speaking` vocal ripples + `success` emerald bloom), centered 108x108 Welcome Hero SVG Neural Core, dynamic ambient radial aura & drifting telemetry grid, animated 20x20 mini-core chat avatars, gradient `VoiceWaveformBar`, smooth `ToastBanner` opacity fade, tab switch fade transitions (`install_tab_fade_animation`), and HP Victus 15 focus/minimize power saving (`set_window_active()`).
   - Added `test_ultron_8_state_animations_power_saver_hero_core` (`tests/test_ultron.py`) and appended `PROMPT #070` to `ULTRON_HISTORY.txt`.
+
+### V60 — Offline Three.js 3D Neural Network, GSAP, Motion, Rive & Rotating Core Particles
+- **Status**: COMPLETE (`91 / 91 OK` in `81.288s`; live QtWebEngine verified `{"anim":true,"gsap":true,"motion":true,"rive":true,"three":true}`; 3D WebGL neural sphere visually verified in `ui_redesign_welcome.png`).
+- **Scope**:
+  - Kept native PySide6 6.12.1 + `QWebEngineView` desktop architecture (no web server conversion).
+  - Created `ultron/ui/assets/web/ultron_anim.js` and bundled offline runtimes (`three.module.js`, `three.core.js`, `gsap.min.js`, `motion.js`, `rive.js`, `rive.wasm`).
+  - Added orbiting particles to `NeuralCoreWidget`, unified `UltronWindow._set_audio_level()` -> `ChatCanvasWidget.set_audio_level()`, added `file://` security allowlist test + fixed `BUG-132`, and updated `ULTRON_HISTORY.txt` (`PROMPT #071`).

@@ -4541,3 +4541,57 @@ VERIFICATION RESULTS:
 STATUS: COMPLETED
 
 --------------------------------------------------
+
+PROMPT #071
+Title: Hybrid PySide6 + Three.js 3D Neural Network, GSAP, Motion & Rive Offline Animation Upgrade
+Date: 17-12-2026
+Iteration: Post-1,000 (Next-Gen 3D & Physics Animation Architecture)
+
+ORIGINAL PROMPT:
+Upgrade the UI and animation system of my existing ULTRON AI assistant.
+...
+Select compatible animation technologies (PySide6 Qt Animation Framework, Rive, GSAP, Three.js) without converting ULTRON into a web application, implement all 8 state animations (`Idle`, `Listening`, `Thinking`, `Responding`, `Speaking`, `Executing`, `Success`, `Error`), rotating particles, background particle effects, smooth sidebar/panel transitions, performance throttling when minimized/inactive, and update `ULTRON_HISTORY.txt`.
+
+CHOSEN HYBRID ARCHITECTURE:
+- Kept ULTRON 100% native Windows desktop PySide6 6.12.1 + embedded Chromium QWebEngineView (`ChatCanvasWidget` + `QWebChannel`) without adding any Node/Express server or converting ULTRON into a web app.
+- Bundled lightweight offline browser animation runtimes strictly inside `ultron/ui/assets/web/` (`three.module.js`, `three.core.js`, `gsap.min.js`, `motion.js`, `rive.js`, `rive.wasm`, and `ultron_anim.js`) with `WebGLEnabled=True`, `Accelerated2dCanvasEnabled=True`, `LocalContentCanAccessRemoteUrls=False`, and `_UltronWebPage` `file://` path restriction locked exclusively to `assets/web/`.
+
+IMPLEMENTATION UPDATES:
+1. Upgraded `NeuralCoreWidget.paintEvent()` in `ultron/ui/widgets.py` with orbiting neural energy particles (`Thinking` & `Responding`) alongside existing PySide6 8-state choreography, acoustic ripples, and emerald `Success` completion ring.
+2. Created `ultron/ui/assets/web/ultron_anim.js` and bundled offline runtimes (`gsap.min.js`, `motion.js`, `rive.js`, `rive.wasm`, `three.core.js`, `three.module.js`):
+   - **Three.js WebGL** (`ThreeBackdrop`): 130-node Fibonacci neural particle cloud + synaptic wireframe `IcosahedronGeometry` behind the canvas responding smoothly to all 8 states and live `audioLevel`, throttled at ~24 FPS in Idle and paused cleanly on `window-inactive` or `reduced-motion`.
+   - **GSAP** (`gsapAnimateState`): Orchestrates kinetic hero/state transitions and pauses `gsap.globalTimeline` when unfocused.
+   - **Motion** (`animateMessageIn`, `animateHeroCards`): Spring/cubic physics entrances for message bubbles and staggered welcome hero cards.
+   - **Rive** (`RiveAdapter`): Offline `@rive-app/canvas` WASM adapter ready to bind any dropped `./ultron_core.riv` state machine inputs (`stateIdx`, `audioLevel`, state triggers) with seamless SVG/Three.js fallback.
+3. Wired `_set_audio_level()` in `ultron/ui/app.py` + `set_audio_level()` in `ultron/ui/chat_canvas.py` across voice input, TTS playback, task completion, and Settings save completions.
+4. Fixed `test_youtube_channel_fuzzy_match_without_channel_word` in `tests/test_ultron.py` (`BUG-132`: patched `web_agent._HTTP_SESSION.get` instead of `requests.get` so unit tests stay offline-deterministic) and added assertions validating all offline web bundles and `file://` security gates.
+
+FILES MODIFIED / CREATED:
+- CREATED: ultron/ui/assets/web/gsap.min.js
+- CREATED: ultron/ui/assets/web/motion.js
+- CREATED: ultron/ui/assets/web/rive.js
+- CREATED: ultron/ui/assets/web/rive.wasm
+- CREATED: ultron/ui/assets/web/three.core.js
+- CREATED: ultron/ui/assets/web/three.module.js
+- CREATED: ultron/ui/assets/web/ultron_anim.js
+- MODIFIED: ARCHITECTURE.md
+- MODIFIED: BUG_TRACKER.md
+- MODIFIED: IMPROVEMENTS.md
+- MODIFIED: ITERATION_LOG.md
+- MODIFIED: README.md
+- MODIFIED: TEST_RESULTS.md
+- MODIFIED: ULTRON_HISTORY.txt
+- MODIFIED: tests/test_ultron.py
+- MODIFIED: ultron/ui/app.py
+- MODIFIED: ultron/ui/chat_canvas.py
+- MODIFIED: ultron/ui/widgets.py
+
+VERIFICATION RESULTS:
+- Live Chromium QtWebEngine JS Probe: `{"anim":true,"gsap":true,"motion":true,"rive":true,"three":true}`.
+- `python -m compileall -q ultron tests`: PASSED (exit code 0).
+- Rendered UI Inspection (`ui_redesign_welcome.png`): Verified 3D Three.js wireframe neural sphere + particle starfield + Hero Core SVG rendering cleanly in dark-glass desktop window.
+- `python -m unittest discover -s tests -v`: 91 / 91 tests PASSED in 81.288s.
+
+STATUS: COMPLETED
+
+--------------------------------------------------
