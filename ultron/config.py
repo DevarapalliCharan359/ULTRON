@@ -67,6 +67,7 @@ class AIConfig:
     transformers_embed_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     use_rag_by_default: bool = True
     rag_top_k: int = 4
+    behaviour_mode: str = "ultron_classic"  # ultron_classic | friendly_companion | executive_concise | witty_strategist | calm_mentor
 
 
 @dataclass

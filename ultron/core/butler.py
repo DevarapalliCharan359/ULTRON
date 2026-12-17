@@ -169,6 +169,7 @@ class AIButler:
             analyze_cognition,
             build_adaptive_system_prompt,
             extract_session_working_memory,
+            untrusted_wrap,
         )
         from ultron.core.universal_assistant import (
             compact_conversation_messages,
@@ -196,7 +197,18 @@ class AIButler:
 
         tasks = [] if cog.intent_category in {"emotional_support", "humor_sarcasm"} else self.memory.list_tasks(status="pending")[:5]
         notes = [] if cog.intent_category in {"emotional_support", "humor_sarcasm"} else self.memory.search_notes(user_text, limit=3)
-        sub_ctx = "" if cog.intent_category == "emotional_support" else self.subconscious.recall_context(user_text, limit=5)
+        include_prefs = cog.intent_category not in {
+            "casual_conversation",
+            "emotional_support",
+            "humor_sarcasm",
+        }
+        sub_ctx = (
+            ""
+            if cog.intent_category == "emotional_support"
+            else self.subconscious.recall_context(
+                user_text, limit=5, include_preferences=include_prefs
+            )
+        )
 
         style = detect_response_style(user_text)
         context_parts: list[str] = []
@@ -215,7 +227,7 @@ class AIButler:
         if notes:
             context_parts.append("Relevant notes: " + "; ".join(n["content"][:240] for n in notes))
         if rag_ctx:
-            context_parts.append(f"RAG Context:\n{rag_ctx}")
+            context_parts.append(f"RAG Context:\n{untrusted_wrap('project_rag', rag_ctx)}")
 
         sys_prompt = build_adaptive_system_prompt(
             self.config.user_name,
@@ -223,6 +235,8 @@ class AIButler:
             style,
             style_instruction(style),
             context_parts,
+            behaviour_mode=getattr(self.config.ai, "behaviour_mode", "ultron_classic"),
+            spoken_mode=bool(self.config.voice.tts_enabled),
         )
         msgs = list(recent)
         if all_recent and all_recent[-1].get("role") == "user" and all_recent[-1].get("content", "").strip() == user_text.strip():

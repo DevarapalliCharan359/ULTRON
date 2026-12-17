@@ -856,6 +856,20 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     if (ultronBridge && txt) ultronBridge.speakText(txt);
   };
 
+  window.ultronRegenMsg = function() {
+    if (ultronBridge && ultronBridge.requestRegenerate) ultronBridge.requestRegenerate();
+  };
+
+  function updateRegenButtons() {
+    const allBtns = document.querySelectorAll(".regen-btn");
+    allBtns.forEach(b => { b.style.display = "none"; });
+    const rows = Array.from(document.querySelectorAll(".msg-row.ultron:not(#active-stream-row)"));
+    if (rows.length > 0) {
+      const btn = rows[rows.length - 1].querySelector(".regen-btn");
+      if (btn) btn.style.display = "inline-block";
+    }
+  }
+
   function hideHero() {
     const hero = document.getElementById("welcome-hero");
     if (hero) hero.style.display = "none";
@@ -873,6 +887,22 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     jumpBtn.classList.remove("visible");
   };
 
+  window.ultronRemoveLastExchange = function() {
+    const rows = Array.from(document.querySelectorAll(".msg-row"));
+    while (rows.length > 0 && rows[rows.length - 1].classList.contains("ultron")) {
+      const el = rows.pop();
+      if (el.dataset.msgId) rawStore.delete(el.dataset.msgId);
+      el.remove();
+    }
+    if (rows.length > 0 && rows[rows.length - 1].classList.contains("user")) {
+      const u = rows.pop();
+      if (u.dataset.msgId) rawStore.delete(u.dataset.msgId);
+      u.remove();
+    }
+    if (document.querySelectorAll(".msg-row").length === 0) showHero();
+    updateRegenButtons();
+  };
+
   window.ultronAppend = function(payload) {
     hideHero();
     const shouldScroll = isNearBottom();
@@ -888,6 +918,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     const actionsHtml = payload.isUser
       ? `<div class="msg-actions"><button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button></div>`
       : `<div class="msg-actions">
+           <button class="act-btn regen-btn" title="Regenerate response" style="display:none" onclick="window.ultronRegenMsg()">↻</button>
            <button class="act-btn" onclick="window.ultronSpeakMsg('${id}')">🔊</button>
            <button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button>
          </div>`;
@@ -908,6 +939,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       </div>
     `;
     viewport.appendChild(row);
+    updateRegenButtons();
     window.ultronScrollBottom(shouldScroll);
   };
 
@@ -930,6 +962,8 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
           <div class="msg-identity"><span class="core-dot"></span><span>ULTRON</span><span class="msg-badge">NEURAL STREAM</span></div>
           <div class="msg-meta-right">
             <div class="msg-actions">
+              <button class="act-btn regen-btn" title="Regenerate response" style="display:none" onclick="window.ultronRegenMsg()">↻</button>
+              <button class="act-btn" onclick="window.ultronSpeakMsg('${id}')">🔊</button>
               <button class="act-btn" onclick="window.ultronCopyMsg('${id}', this)">Copy</button>
             </div>
             <span class="stream-ts">${payload.ts || ""}</span>
@@ -944,6 +978,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       </div>
     `;
     viewport.appendChild(row);
+    updateRegenButtons();
     window.ultronScrollBottom(shouldScroll);
   };
 
@@ -978,6 +1013,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     }
     row.removeAttribute("id");
     body.removeAttribute("id");
+    updateRegenButtons();
     window.ultronScrollBottom(shouldScroll);
   };
 
@@ -985,6 +1021,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     const row = document.getElementById("active-stream-row");
     if (row) row.remove();
     if (document.querySelectorAll(".msg-row").length === 0) showHero();
+    updateRegenButtons();
   };
 
   window.ultronSetReducedMotion = function(enabled) {
@@ -1002,6 +1039,7 @@ class _UltronBridge(QObject):
     copyRequested = Signal(str)
     speakRequested = Signal(str)
     quickPromptRequested = Signal(str)
+    regenerateRequested = Signal()
 
     @Slot(str)
     def copyText(self, text: str) -> None:
@@ -1017,6 +1055,10 @@ class _UltronBridge(QObject):
     @Slot(str)
     def quickPrompt(self, prompt: str) -> None:
         self.quickPromptRequested.emit(prompt or "")
+
+    @Slot()
+    def requestRegenerate(self) -> None:
+        self.regenerateRequested.emit()
 
 
 class _UltronWebPage(QWebEnginePage):
@@ -1043,6 +1085,7 @@ class ChatCanvasWidget(QWebEngineView):
     quickPromptRequested = Signal(str)
     speakRequested = Signal(str)
     textCopied = Signal(str)
+    regenerateRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1066,6 +1109,7 @@ class ChatCanvasWidget(QWebEngineView):
         self._bridge.copyRequested.connect(self.textCopied.emit)
         self._bridge.speakRequested.connect(self.speakRequested.emit)
         self._bridge.quickPromptRequested.connect(self.quickPromptRequested.emit)
+        self._bridge.regenerateRequested.connect(self.regenerateRequested.emit)
 
         self._channel = QWebChannel(web_page)
         self._channel.registerObject("ultronBridge", self._bridge)
@@ -1161,6 +1205,13 @@ class ChatCanvasWidget(QWebEngineView):
         if self._stream_active:
             self._stream_active = False
             self._run_js("window.ultronCancelStream && window.ultronCancelStream();")
+
+    def remove_last_exchange(self) -> None:
+        while self._messages and not self._messages[-1].get("isUser"):
+            self._messages.pop()
+        if self._messages and self._messages[-1].get("isUser"):
+            self._messages.pop()
+        self._run_js("window.ultronRemoveLastExchange && window.ultronRemoveLastExchange();")
 
     def set_reduced_motion(self, enabled: bool) -> None:
         self._run_js(f"window.ultronSetReducedMotion && window.ultronSetReducedMotion({json.dumps(bool(enabled))});")

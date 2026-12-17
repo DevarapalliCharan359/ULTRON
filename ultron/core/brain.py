@@ -75,6 +75,8 @@ class BrainResponse:
 
     reply: str
     speak_text: str = ""
+    speak_emotion: str = "neutral"
+    speak_tone: str = "neutral"
     pending_action: PendingAction | None = None
     artifacts: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
@@ -106,12 +108,24 @@ class UltronBrain:
             for m in self.butler.memory.recent_messages(limit=20, session_id=self.session_id)
         ]
 
+    def prepare_regenerate(self) -> str | None:
+        """Remove the last user/assistant exchange from memory + history and return the user prompt."""
+        prompt = self.butler.memory.pop_last_exchange(self.session_id)
+        if prompt is None:
+            return None
+        while self.history and self.history[-1].get("role") == "assistant":
+            self.history.pop()
+        if self.history and self.history[-1].get("role") == "user":
+            self.history.pop()
+        return prompt
+
     def process(
         self,
         user_text: str,
         on_stream_chunk: Any = None,
         on_progress: Any = None,
         autonomous: bool = False,
+        cancel_event: Any = None,
     ) -> BrainResponse:
         """Process a user query and execute, autonomously plan, or stage the appropriate skill."""
         text = user_text.strip() if isinstance(user_text, str) else ""
@@ -216,7 +230,13 @@ class UltronBrain:
 
         if has_strong_rag:
             if on_stream_chunk is not None:
-                streamed = self._try_stream_chat(text, on_stream_chunk, action_name="rag_stream", cog=cog)
+                streamed = self._try_stream_chat(
+                    text,
+                    on_stream_chunk,
+                    action_name="rag_stream",
+                    cog=cog,
+                    cancel_event=cancel_event,
+                )
                 if streamed is not None:
                     return streamed
             chat_res = self.butler.chat_with_context(
@@ -317,7 +337,13 @@ class UltronBrain:
         llm_err = ""
         if has_fast:
             if on_stream_chunk is not None:
-                streamed = self._try_stream_chat(text, on_stream_chunk, action_name="llm_stream", cog=cog)
+                streamed = self._try_stream_chat(
+                    text,
+                    on_stream_chunk,
+                    action_name="llm_stream",
+                    cog=cog,
+                    cancel_event=cancel_event,
+                )
                 if streamed is not None:
                     return streamed
             chat_res = self.butler.chat_with_context(
@@ -457,20 +483,37 @@ class UltronBrain:
         on_stream_chunk: Any,
         action_name: str = "llm_stream",
         cog: Any = None,
+        cancel_event: Any = None,
     ) -> BrainResponse | None:
         """Stream multi-turn context-aware response using Butler's full payload builder."""
         sys_prompt, msgs, temp, _ = self.butler.prepare_chat_payload(
             text, session_id=self.session_id, extra_history=self.history[:-1]
         )
         chunks: list[str] = []
+        stopped = False
         for ch in self.butler.llm.generate_stream(
             text,
             system_prompt=sys_prompt,
             temperature=temp,
             messages=msgs,
         ):
+            if cancel_event is not None and cancel_event.is_set():
+                stopped = True
+                break
             chunks.append(ch)
             on_stream_chunk(ch)
+            if cancel_event is not None and cancel_event.is_set():
+                stopped = True
+                break
+        if stopped or (cancel_event is not None and cancel_event.is_set()):
+            partial = "".join(chunks).strip()
+            reply = f"{partial}\n\n*(Stopped)*" if partial else "*(Generation stopped.)*"
+            return self._finalize(
+                BrainResponse(reply=reply, speak_text=""),
+                user_text=text,
+                action_name=action_name,
+                cog=cog,
+            )
         if not chunks:
             return None
         reply = "".join(chunks).strip()
@@ -484,6 +527,11 @@ class UltronBrain:
     def _finalize(
         self, res: BrainResponse, user_text: str = "", action_name: str = "", ok: bool = True, cog: Any = None
     ) -> BrainResponse:
+        if cog is not None:
+            if res.speak_emotion == "neutral":
+                res.speak_emotion = str(getattr(cog.emotion, "primary_emotion", "neutral") or "neutral")
+            if res.speak_tone == "neutral":
+                res.speak_tone = str(getattr(cog, "tone_mode", "neutral") or "neutral")
         if cog is not None and action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "cognitive"}:
             res.reply = polish_response_text(res.reply, cog)
         if not res.speak_text and res.reply:

@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -51,6 +52,7 @@ from PySide6.QtWidgets import (
 
 from ultron.config import UltronConfig, load_config, save_config
 from ultron.core.brain import BrainResponse, UltronBrain
+from ultron.core.cognition import BEHAVIOUR_MODES, analyze_cognition, resolve_behaviour_mode
 from ultron.core.safety import PendingAction
 from ultron.core.voice import ListenResult, VoiceEngine
 from ultron.skills import app_verifier, audio_devices, edge_browser
@@ -291,6 +293,9 @@ class SettingsDialog(QDialog):
         self.provider_combo = QComboBox()
         self.provider_combo.addItems(["auto", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
         self.provider_combo.setCurrentText(cfg.ai.provider)
+        self.behaviour_combo = QComboBox()
+        self.behaviour_combo.addItems(list(BEHAVIOUR_MODES.keys()))
+        self.behaviour_combo.setCurrentText(getattr(cfg.ai, "behaviour_mode", "ultron_classic") or "ultron_classic")
         self.claude_key = QLineEdit(cfg.ai.anthropic_api_key)
         self.claude_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.claude_model = QLineEdit(cfg.ai.claude_model)
@@ -309,6 +314,7 @@ class SettingsDialog(QDialog):
         self.rag_chk.setChecked(cfg.ai.use_rag_by_default)
 
         ai_form.addRow("Active AI Provider:", self.provider_combo)
+        ai_form.addRow("Behaviour Mode:", self.behaviour_combo)
         ai_form.addRow("Claude API Key:", self.claude_key)
         ai_form.addRow("Claude Model:", self.claude_model)
         ai_form.addRow("Gemini API Key:", self.gemini_key)
@@ -467,6 +473,7 @@ class SettingsDialog(QDialog):
     def apply_to_config(self) -> None:
         self.cfg.user_name = self.user_name.text().strip() or "Sir"
         self.cfg.ai.provider = self.provider_combo.currentText()
+        self.cfg.ai.behaviour_mode = self.behaviour_combo.currentText() or "ultron_classic"
         self.cfg.ai.anthropic_api_key = self.claude_key.text().strip()
         self.cfg.ai.claude_model = self.claude_model.text().strip() or "claude-sonnet-4-5"
         self.cfg.ai.gemini_api_key = self.gemini_key.text().strip()
@@ -541,6 +548,9 @@ class UltronWindow(QMainWindow):
         self._reduced_motion = False
         self._attached_file: str = ""
         self._normal_geometry: Any = None
+        self._cancel_event: threading.Event | None = None
+        self._stream_tts_active: bool = False
+        self._stream_tts_mood: tuple[str, str, int] = ("neutral", "neutral", 0)
 
         self._orb_icon = _create_orb_icon()
         self.setWindowIcon(self._orb_icon)
@@ -646,6 +656,11 @@ class UltronWindow(QMainWindow):
         sess_hdr = QLabel("RECENT CONVERSATIONS")
         sess_hdr.setObjectName("SectionLabel")
         sb.addWidget(sess_hdr)
+
+        self.session_search_input = QLineEdit()
+        self.session_search_input.setPlaceholderText("Filter conversations...")
+        self.session_search_input.textChanged.connect(lambda _t: self._refresh_sidebar())
+        sb.addWidget(self.session_search_input)
 
         self.sessions_list = QListWidget()
         self.sessions_list.setObjectName("CompactCardList")
@@ -956,6 +971,8 @@ class UltronWindow(QMainWindow):
         tools_menu.addAction("💻 Open Project in VS Code", lambda: self._submit_text("open project in vscode"))
         tools_menu.addAction("🎧 List Audio Devices", lambda: self._submit_text("list audio devices"))
         tools_menu.addSeparator()
+        tools_menu.addAction("🔄 Regenerate Last Reply", self._regenerate_last_reply)
+        tools_menu.addAction("📄 Export Chat (.md)", self._export_current_chat)
         tools_menu.addAction("📑 Copy Last Reply", self._copy_last_reply)
         tools_menu.addAction("🔇 Mute Speech", self.voice.stop_speaking)
         self.motion_action = tools_menu.addAction("✨ Reduced Motion", self._toggle_reduced_motion)
@@ -1044,6 +1061,7 @@ class UltronWindow(QMainWindow):
         self.chat_view.linkClicked.connect(self._on_link_clicked)
         self.chat_view.quickPromptRequested.connect(self._submit_text)
         self.chat_view.speakRequested.connect(self._speak_async)
+        self.chat_view.regenerateRequested.connect(self._regenerate_last_reply)
         self.chat_view.textCopied.connect(lambda _t: self._set_status("Copied to clipboard", "#10b981", state="idle"))
         stage_l.addWidget(self.chat_view, stretch=1)
 
@@ -1136,12 +1154,19 @@ class UltronWindow(QMainWindow):
         self.send_btn.setObjectName("PrimaryBtn")
         self.send_btn.clicked.connect(self._on_send_clicked)
 
+        self.stop_btn = QPushButton("■ Stop")
+        self.stop_btn.setObjectName("CrimsonBtn")
+        self.stop_btn.setToolTip("Stop generating response & mute speech")
+        self.stop_btn.clicked.connect(self._on_stop_clicked)
+        self.stop_btn.hide()
+
         dock_bar.addWidget(attach_btn)
         dock_bar.addWidget(self.goal_mode_btn)
         dock_bar.addSpacing(4)
         dock_bar.addWidget(self.shortcut_hint)
         dock_bar.addStretch()
         dock_bar.addWidget(self.mic_btn)
+        dock_bar.addWidget(self.stop_btn)
         dock_bar.addWidget(self.send_btn)
         dock_l.addLayout(dock_bar)
 
@@ -1382,7 +1407,13 @@ class UltronWindow(QMainWindow):
         self.active_proj_lbl.setText(f"Project: {proj['name']}" if proj else "Project: None")
 
         self.sessions_list.clear()
-        for sess in self.brain.butler.memory.list_sessions():
+        sess_query = self.session_search_input.text().strip() if hasattr(self, "session_search_input") else ""
+        sessions = (
+            self.brain.butler.memory.search_sessions(sess_query)
+            if sess_query
+            else self.brain.butler.memory.list_sessions()
+        )
+        for sess in sessions:
             item = QListWidgetItem(sess["title"])
             item.setData(Qt.ItemDataRole.UserRole, sess["id"])
             self.sessions_list.addItem(item)
@@ -1722,12 +1753,32 @@ class UltronWindow(QMainWindow):
         self._stream_chunks.clear()
         self._last_stream_render = 0.0
         self._stream_started = True
+        self._cancel_event = threading.Event()
+        if hasattr(self, "stop_btn") and hasattr(self, "send_btn"):
+            self.send_btn.hide()
+            self.stop_btn.show()
+        self.voice.stop_speaking()
+        self._stream_tts_active = bool(self.cfg.voice.tts_enabled and not auto_mode)
+        if self._stream_tts_active:
+            cog_hint = analyze_cognition(text, history=self.brain.history)
+            mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
+            self._stream_tts_mood = (
+                str(getattr(cog_hint.emotion, "primary_emotion", "neutral") or "neutral"),
+                str(getattr(cog_hint, "tone_mode", "neutral") or "neutral"),
+                int(mode_cfg.get("pitch_pct", 0)),
+            )
+            self.voice.start_stream_speech()
         self.chat_view.start_stream()
         self.goal_progress_card.hide()
 
+        cancel_ev = self._cancel_event
         worker = TaskWorker(
             lambda cb, prog: self.brain.process(
-                text, on_stream_chunk=cb, on_progress=prog, autonomous=auto_mode
+                text,
+                on_stream_chunk=cb,
+                on_progress=prog,
+                autonomous=auto_mode,
+                cancel_event=cancel_ev,
             ),
             pass_stream=True,
             pass_progress=True,
@@ -1738,6 +1789,40 @@ class UltronWindow(QMainWindow):
         worker.failed.connect(self._on_worker_error)
         self._track_worker(worker)
         worker.start()
+
+    def _on_stop_clicked(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+        self._stream_tts_active = False
+        self.voice.stop_speaking()
+        self._set_status("Stopping generation...", "#f59e0b", state="idle")
+
+    def _regenerate_last_reply(self) -> None:
+        if self._cancel_event is not None:
+            self._set_status("Wait for current generation to finish or click Stop", "#f59e0b", state="thinking")
+            return
+        prompt = self.brain.prepare_regenerate()
+        if not prompt:
+            self._set_status("Nothing to regenerate in this session", "#94a3b8", state="idle")
+            return
+        self.chat_view.remove_last_exchange()
+        self._submit_text(prompt)
+
+    def _export_current_chat(self) -> None:
+        md = self.brain.butler.memory.export_session_markdown(self.brain.session_id)
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Conversation as Markdown",
+            f"ultron_chat_{self.brain.session_id}.md",
+            "Markdown Files (*.md);;Text Files (*.txt);;All Files (*.*)",
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(md, encoding="utf-8")
+            self._set_status(f"Exported conversation to {Path(path).name}", "#10b981", state="idle")
+        except Exception as exc:
+            self._set_status(f"Export failed: {exc}", "#ef4444", state="error")
 
     def _on_goal_progress(self, data: dict[str, Any]) -> None:
         goal_txt = html.escape(str(data.get("goal", ""))[:90])
@@ -1755,11 +1840,14 @@ class UltronWindow(QMainWindow):
 
     def _on_stream_chunk(self, chunk: str) -> None:
         self._stream_chunks.append(chunk)
+        partial = "".join(self._stream_chunks)
+        if self._stream_tts_active and self.cfg.voice.tts_enabled:
+            emo, tone, pitch = self._stream_tts_mood
+            self.voice.feed_stream(partial, final=False, emotion=emo, tone_mode=tone, pitch_bias_pct=pitch)
         now = time.monotonic()
         if (now - self._last_stream_render) < 0.05 and "\n" not in chunk:
             return
         self._last_stream_render = now
-        partial = "".join(self._stream_chunks)
         self.chat_view.update_stream(partial)
         self._set_status("Streaming neural response...", "#38bdf8", state="responding")
 
@@ -1782,6 +1870,10 @@ class UltronWindow(QMainWindow):
 
     def _on_brain_response(self, res: BrainResponse) -> None:
         self.goal_progress_card.hide()
+        self._cancel_event = None
+        if hasattr(self, "stop_btn") and hasattr(self, "send_btn"):
+            self.stop_btn.hide()
+            self.send_btn.show()
         elapsed = max(0.01, time.monotonic() - self._query_started_at) if self._query_started_at else 0.0
         speed_badge = f"{elapsed:.2f}s" if elapsed > 0 else ""
         self._last_reply = res.reply
@@ -1804,8 +1896,25 @@ class UltronWindow(QMainWindow):
             self.confirm_panel.hide()
             self._set_status(f"Ready • Responded in {speed_badge} • Ctrl+Alt+U", "#38bdf8", state="idle")
 
+        was_stream_tts = self._stream_tts_active
+        self._stream_tts_active = False
         if res.speak_text and self.cfg.voice.tts_enabled:
-            self._speak_async(res.speak_text)
+            mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
+            pitch = int(mode_cfg.get("pitch_pct", 0))
+            if was_stream_tts and self.voice.streamed_chars > 0:
+                self.voice.feed_stream(
+                    "".join(self._stream_chunks) or res.reply,
+                    final=True,
+                    emotion=getattr(res, "speak_emotion", "neutral"),
+                    tone_mode=getattr(res, "speak_tone", "neutral"),
+                    pitch_bias_pct=pitch,
+                )
+            else:
+                self._speak_async(
+                    res.speak_text,
+                    emotion=getattr(res, "speak_emotion", "neutral"),
+                    tone_mode=getattr(res, "speak_tone", "neutral"),
+                )
 
     def _confirm_pending(self) -> None:
         action = self.pending_action
@@ -1837,6 +1946,11 @@ class UltronWindow(QMainWindow):
             self._speak_async("Action completed.")
 
     def _on_worker_error(self, err: str) -> None:
+        self._cancel_event = None
+        self._stream_tts_active = False
+        if hasattr(self, "stop_btn") and hasattr(self, "send_btn"):
+            self.stop_btn.hide()
+            self.send_btn.show()
         if self._stream_started:
             self._stream_started = False
             self.chat_view.cancel_stream()
@@ -1845,8 +1959,17 @@ class UltronWindow(QMainWindow):
         self._set_status("Error • Check output", "#ef4444", state="error")
         self._append_message("ULTRON", f"Error: {err}", badge="ERROR", is_error=True)
 
-    def _speak_async(self, text: str) -> None:
-        worker = TaskWorker(lambda: self.voice.speak_sentences(text))
+    def _speak_async(self, text: str, emotion: str = "neutral", tone_mode: str = "neutral") -> None:
+        mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
+        pitch = int(mode_cfg.get("pitch_pct", 0))
+        worker = TaskWorker(
+            lambda: self.voice.speak_sentences(
+                text,
+                emotion=emotion,
+                tone_mode=tone_mode,
+                pitch_bias_pct=pitch,
+            )
+        )
         self._track_worker(worker)
         worker.start()
 

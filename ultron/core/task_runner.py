@@ -76,6 +76,7 @@ class AutonomousTaskRunner:
         self.rag = rag
         self.llm = llm
         self.subconscious = subconscious
+        self._private_email_accessed = False
 
     def run_goal(
         self,
@@ -100,6 +101,7 @@ class AutonomousTaskRunner:
             }
 
         run_id = str(uuid.uuid4())[:8]
+        self._private_email_accessed = False
         self.memory.create_goal_run(run_id, clean_goal, plan=[])
         self.memory.log_subconscious_event("GOAL", f"Started autonomous goal #{run_id}: {clean_goal[:90]}")
 
@@ -502,6 +504,21 @@ class AutonomousTaskRunner:
         try:
             if check_command_safety(json.dumps(args, ensure_ascii=False)) == RiskLevel.BLOCKED:
                 return {"ok": False, "observation": "Blocked: destructive command parameters rejected."}
+
+            # Chitti-inspired privacy isolation: after reading private email in a goal run, block outbound web requests
+            if getattr(self, "_private_email_accessed", False) and tool_name in {"web_surf_qa", "web_search", "fetch_webpage", "open_edge"}:
+                return {
+                    "ok": False,
+                    "observation": "Blocked for privacy: web requests cannot run after reading inbox email in the same goal run. Start a fresh request for web tasks.",
+                }
+
+            if tool_name == "read_inbox":
+                from ultron.skills import email_skill
+
+                res = email_skill.read_recent_emails(self.config.email, limit=5)
+                if res.get("ok"):
+                    self._private_email_accessed = True
+                return {"ok": bool(res.get("ok")), "observation": str(res.get("message", ""))}
             if tool_name == "web_surf_qa":
                 q = str(args.get("question") or args.get("query") or "")
                 res = web_agent.answer_with_web_surf(q, self.config.web, llm_router=self.llm, user_name=self.config.user_name)

@@ -50,10 +50,28 @@ class SubconsciousEngine:
         self._last_pulse_ts: float = 0.0
         self._turn_counter = 0
 
-    def recall_context(self, query: str = "", limit: int = 6) -> str:
-        """Build compact subconscious context block for prompts and planning."""
+    def recall_context(
+        self, query: str = "", limit: int = 6, *, include_preferences: bool = False
+    ) -> str:
+        """Build compact subconscious context block combining matching hits with optional standing preferences."""
         safe_limit = max(1, min(50, int(limit)))
-        mems = self.memory.recall_subconscious(query, limit=safe_limit)
+        hits = self.memory.recall_subconscious(query, limit=safe_limit)
+        standing_prefs: list[dict[str, Any]] = []
+        if include_preferences:
+            try:
+                for item in self.memory.list_subconscious(limit=20):
+                    if item.get("kind") == "preference":
+                        standing_prefs.append(item)
+                        if len(standing_prefs) >= 2:
+                            break
+            except Exception:
+                pass
+        combined_by_id: dict[Any, dict[str, Any]] = {}
+        for m in [*standing_prefs, *hits]:
+            key = m.get("id") or m.get("fact")
+            if key not in combined_by_id:
+                combined_by_id[key] = m
+        mems = list(combined_by_id.values())[:safe_limit]
         if not mems:
             return ""
         lines = [f"- [{m['kind']}] ({m['topic']}): {m['fact']}" for m in mems]
@@ -88,11 +106,12 @@ class SubconsciousEngine:
         learned: list[dict[str, Any]] = []
         low = text.lower()
 
-        # Skip credential/secret strings, sarcasm, and forget requests so memory isn't polluted
-        from ultron.core.cognition import analyze_emotion
+        # Skip credential/secret strings, sensitive personal attributes, sarcasm, and forget requests
+        from ultron.core.cognition import analyze_emotion, is_sensitive_fact
 
         if (
             _looks_like_secret(text)
+            or is_sensitive_fact(text)
             or str(action_name).startswith("subconscious_forget")
             or analyze_emotion(text).is_sarcastic
         ):

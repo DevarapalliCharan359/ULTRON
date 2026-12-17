@@ -4107,3 +4107,299 @@ FILES MODIFIED:
 STATUS: COMPLETED
 
 --------------------------------------------------
+
+PROMPT #067
+Title: Chitti AI Reference Analysis & Selective ULTRON Integration
+Date: 17-12-2026
+Iteration: Post-1,000 (Reference Comparison & Architecture Upgrade)
+
+ORIGINAL PROMPT:
+# PROJECT: ULTRON
+## OBJECTIVE: Analyse Chitti AI and Upgrade ULTRON Using Its Existing Capabilities
+
+I have two completely separate AI projects:
+
+**PROJECT 1 – ULTRON (Main Project)**
+
+This is the AI assistant I want to improve and develop further.
+
+**PROJECT 2 – CHITTI AI (Reference Project)**
+
+Location:
+`C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\chitti-ai`
+
+Chitti AI already contains certain features, implementations, capabilities and architectural approaches that may be missing or less developed in ULTRON.
+
+I want you to thoroughly inspect both projects, compare their capabilities and selectively integrate useful features from Chitti into ULTRON.
+
+**ULTRON remains the primary project. CHITTI IS ONLY THE REFERENCE PROJECT.**
+
+# 1. COMPLETE PROJECT INSPECTION
+
+First, inspect both project directories.
+
+For ULTRON:
+- Understand its complete architecture.
+- Identify its existing features.
+- Examine its AI reasoning and conversational systems.
+- Understand its memory architecture.
+- Examine its voice interaction capabilities.
+- Inspect its tool integrations and automation systems.
+- Identify incomplete features and existing limitations.
+
+For Chitti:
+- Inspect its complete folder structure.
+- Examine its source code and documentation.
+- Understand its architecture.
+- Identify its implemented capabilities.
+- Examine its conversational intelligence.
+- Analyse its personality management.
+- Examine its voice generation and TTS systems.
+- Understand its memory and context management.
+- Inspect its automation, integrations and other useful features.
+
+Do not simply compare filenames. Understand how the actual implementations work.
+
+# 2. FEATURE-BY-FEATURE COMPARISON
+
+Create a comparison of both projects.
+
+Identify:
+
+- Features available in both projects.
+- Features available in Chitti but missing in ULTRON.
+- Features implemented better in Chitti.
+- Features implemented better in ULTRON.
+- Features that could be improved by combining approaches.
+- Features that are incompatible or unsuitable for integration.
+
+Pay particular attention to:
+
+1. Natural conversational intelligence.
+2. Emotional intelligence.
+3. Logical reasoning.
+4. Problem-solving.
+5. Context awareness.
+6. Short-term memory.
+7. Long-term memory.
+8. Personality customization.
+9. Human-like voice generation.
+10. Voice modulation and emotional expression.
+11. Speech recognition.
+12. Streaming responses.
+13. Tool calling.
+14. Autonomous task execution.
+15. Error handling.
+16. User interface and user experience.
+17. Background processing.
+18. Application settings and configuration.
+
+# 3. SELECTIVE FEATURE INTEGRATION
+
+After completing the comparison, identify which Chitti capabilities would genuinely improve ULTRON.
+
+For every proposed feature, explain:
+
+- What Chitti currently implements.
+- What ULTRON currently implements.
+- What ULTRON is missing.
+- How Chitti's implementation could help.
+- What needs to be modified in ULTRON.
+- Whether the feature can be integrated without breaking existing functionality.
+
+Prioritize features based on usefulness, compatibility and performance.
+
+Do not blindly copy entire modules.
+
+Adapt useful implementations to ULTRON's existing architecture.
+
+# 4. PRESERVE ULTRON'S IDENTITY
+
+This is extremely important.
+
+ULTRON must remain ULTRON.
+
+Do not:
+- Replace ULTRON's identity with Chitti.
+- Copy Chitti's personality or system prompt.
+- Replace ULTRON's existing LLM configuration.
+- Replace its existing AI providers unnecessarily.
+- Delete existing ULTRON functionality.
+- Overwrite working ULTRON modules without understanding their purpose.
+- Introduce unnecessary dependencies.
+- Copy Chitti-specific branding or interface elements.
+
+The objective is to improve ULTRON, not recreate Chitti inside it.
+
+# 5. ARCHITECTURAL INTEGRATION
+
+Before integrating anything:
+
+1. Understand how the selected Chitti feature works.
+2. Understand the corresponding ULTRON component.
+3. Identify architectural differences.
+4. Determine the safest integration approach.
+5. Adapt the implementation to ULTRON.
+6. Preserve existing APIs and interfaces wherever possible.
+7. Test the integration.
+8. Fix any regressions.
+
+Prefer modular implementations that can be maintained independently.
+
+If a feature cannot be integrated safely, document the reason rather than forcing it into ULTRON.
+
+# 6. PRIORITY AREAS
+
+Give particular attention to areas where ULTRON can benefit from Chitti's implementations:
+
+### A. Conversational Intelligence
+Improve ULTRON's ability to maintain natural, meaningful conversations.
+
+### B. Emotional Intelligence
+Improve emotional recognition, contextual responses and conversational expression.
+
+### C. Voice Intelligence
+Study Chitti's voice architecture and identify improvements to:
+- Natural speaking speed.
+- Human-like intonation.
+- Emotional modulation.
+- Speaking continuity.
+- Audio streaming.
+- Speech interruptions.
+- Conversational delivery.
+
+Preserve ULTRON's existing voice identity unless a change is explicitly required.
+
+### D. Memory
+Identify opportunities to improve:
+- Context retention.
+- Memory retrieval.
+- Conversation history.
+- Persistent user preferences.
+- Relevant information recall.
+
+### E. Reasoning and Problem-Solving
+Identify useful reasoning, planning and task-execution approaches that can improve ULTRON.
+
+# 7. DEVELOPMENT HISTORY
+
+Maintain ULTRON's existing development history file:
+
+`ULTRON_HISTORY.txt`
+
+Whenever work is performed:
+
+- Record the original development prompt.
+- Record the date and iteration.
+- Record the Chitti features analysed.
+- Record the features selected for integration.
+- Record the actual modifications made to ULTRON.
+- Record the files modified.
+- Record testing results.
+- Update the implementation status.
+
+Preserve previous history entries.
+
+Use simple English and straightforward formatting.
+
+Do not claim that a feature was integrated unless it actually was.
+
+# 8. IMPLEMENTATION STRATEGY
+
+Follow these phases:
+
+**Phase 1:** Inspect ULTRON and Chitti completely.
+
+**Phase 2:** Create a feature comparison.
+
+**Phase 3:** Identify missing and improvable ULTRON capabilities.
+
+**Phase 4:** Prepare an integration plan.
+
+**Phase 5:** Integrate the highest-priority compatible features.
+
+**Phase 6:** Test all modified components.
+
+**Phase 7:** Fix bugs and verify existing ULTRON functionality.
+
+**Phase 8:** Update ULTRON_HISTORY.txt.
+
+Do not rush into modifying code before completing the comparison.
+
+# 9. TESTING AND VALIDATION
+
+After integration, verify that:
+
+- ULTRON starts and operates correctly.
+- Existing features continue working.
+- Newly integrated features work as intended.
+- LLM connections remain functional.
+- Memory is preserved.
+- Voice functionality remains operational.
+- UI functionality is unaffected unless intentionally improved.
+- No Chitti-specific dependencies or configurations accidentally override ULTRON.
+- No existing features have regressed.
+
+# FINAL OBJECTIVE
+
+I want ULTRON to become more capable by learning from the best implementations already available in Chitti AI.
+
+Think of Chitti as a reference library of existing capabilities and ULTRON as the project being upgraded.
+
+**Do not merge the two projects. Do not replace one with the other. Do not compromise ULTRON's identity.**
+
+Study both, identify the differences, adopt what ULTRON is missing, improve what is weaker, and preserve everything that already works.
+
+The final result should be a more intelligent, capable, conversational and powerful ULTRON, built upon its own architecture and enhanced with the most useful capabilities from Chitti.
+
+CHITTI AI FEATURES ANALYZED:
+- Personas & Prompt Safety (`personas.py`, `chat.py`): Multi-persona prompt rules, spoken-delivery rules when TTS is active, and `<untrusted>` indirect prompt-injection wrapping for external content.
+- Expressive & Streaming Voice (`voice.py`, `speech.ts`): Spoken abbreviation/symbol/Indic punctuation normalization, code-fence-aware sentence streaming (`cut_speakable_prefix`), per-sentence prosody modulation, Edge-TTS lookahead prefetch, and barge-in cancellation.
+- Memory, Consent & RAG (`retrieval.py`, `indexing.py`, `files.py`, `extras.py`): Standing preference recall alongside keyword hits, sensitive fact filtering, Indic Unicode tokenization, and DOCX 200 MB zip-bomb protection.
+- LLM Reliability & Privacy Isolation (`providers.py`, `tools.py`): Pre-first-byte retry backoff (`408`/`429`/`500`/`502`/`503`/`529`) and Email-to-Web privacy isolation lock during multi-step runs.
+- Desktop/Web UX & Incompatible Backend (`App.tsx`, `Panels.tsx`, `routes.py`, `scheduler.py`, `models.py`): Stop Generating, Regenerate reply, session search, Markdown chat export, FastAPI/Next.js stack, Postgres/`pgvector`, `scrypt` web cookies, Google Calendar OAuth, and VAPID push.
+
+FEATURES SELECTED VS SKIPPED:
+- Integrated into ULTRON (adapted natively to PySide6, SQLite, and ULTRON's cognitive pipeline):
+  1. Five ULTRON behaviour modes (`ultron_classic`, `friendly_companion`, `executive_concise`, `witty_strategist`, `calm_mentor`), spoken delivery rules, `<untrusted source="project_rag">` wrapping, and passive `is_sensitive_fact()` filtering.
+  2. Real-time sentence voice streaming (`start_stream_speech`, `feed_stream`, `cut_speakable_prefix`), spoken symbol expansions, per-sentence emotional prosody (`compute_sentence_prosody`, SSML `<prosody>`/`<break>`, Edge-TTS rate/pitch), lookahead prefetch, and barge-in cancellation.
+  3. Non-emotional standing preference injection in `AIButler` (`include_preferences=True` while preserving strict unrelated-query filtering), Indic Unicode tokenization, and DOCX zip-bomb guard.
+  4. Transient HTTP retry backoff in `LLMRouter.generate_stream()` (with mock-safe status inspection) and Email-to-Web privacy isolation lock in `AutonomousTaskRunner`.
+  5. Desktop UI upgrades: `Stop Generating` button, `Regenerate` latest reply action/button, sidebar session search filter, Markdown chat export, and Settings Behaviour Mode selector.
+- Skipped as incompatible or redundant with ULTRON:
+  - Chitti's FastAPI/Next.js server, multi-user `scrypt` auth cookies, PostgreSQL/`pgvector`, Google Calendar OAuth, VAPID push, and Chitti branding (`chitti-ai` kept completely read-only and unmodified).
+
+IMPLEMENTATION UPDATES:
+1. Added `behaviour_mode` (`ultron_classic` default) to `AIConfig` and `stream_speech` (`True` default) to `VoiceConfig` in `ultron/config.py`.
+2. Added `BEHAVIOUR_MODES`, `SPOKEN_DELIVERY_RULES`, `resolve_behaviour_mode()`, `untrusted_wrap()`, and `is_sensitive_fact()` in `ultron/core/cognition.py`, integrated in `ultron/core/butler.py`.
+3. Rebuilt `ultron/core/voice.py` cleanly around existing APIs with natural spoken text normalization, code-safe `cut_speakable_prefix()`, `compute_sentence_prosody()`, emotional SSML and Edge-TTS rate/pitch modulation, lookahead prefetch, and thread-safe streaming barge-in playback.
+4. Updated `ultron/core/subconscious.py` (opt-in `include_preferences` + passive skip on sensitive facts) and `ultron/core/rag.py` (DOCX 200 MB zip-bomb check + English/Indic Unicode tokenization).
+5. Updated `ultron/core/llm_providers.py` (pre-first-byte retry backoff with safe status lookup) and `ultron/core/task_runner.py` (Email-to-Web privacy lock per goal run).
+6. Added `BrainResponse.speak_emotion` / `speak_tone`, streaming `cancel_event`, and `prepare_regenerate()` in `ultron/core/brain.py`, plus `search_sessions()`, `pop_last_exchange()`, and `export_session_markdown()` in `ultron/core/memory.py`.
+7. Wired `Behaviour Mode` dropdown in `SettingsDialog`, sidebar session filter, `■ Stop` button, `↻` Regenerate action, Markdown export, and real-time voice streaming in `ultron/ui/app.py` and `ultron/ui/chat_canvas.py`.
+8. Added 5 end-to-end integration tests in `TestChittiInspiredUpgrades` (`tests/test_ultron.py`) and resolved two regressions caught on first test run (`include_preferences` pollution of emotional recall and `.status_code` missing on lightweight SSE test mocks).
+
+FILES MODIFIED:
+- ULTRON_HISTORY.txt
+- tests/test_ultron.py
+- ultron/config.py
+- ultron/core/brain.py
+- ultron/core/butler.py
+- ultron/core/cognition.py
+- ultron/core/llm_providers.py
+- ultron/core/memory.py
+- ultron/core/rag.py
+- ultron/core/subconscious.py
+- ultron/core/task_runner.py
+- ultron/core/voice.py
+- ultron/ui/app.py
+- ultron/ui/chat_canvas.py
+
+TEST & VALIDATION RESULTS:
+- `python -m compileall -q ultron tests`: PASSED (exit code 0).
+- `python -m unittest discover -s tests -v`: 89 / 89 tests PASSED in 79.752s.
+- Visual Qt WebEngine HUD + Settings verification (`verify_ui_render.py`): PASSED cleanly.
+
+STATUS: COMPLETED
+
+--------------------------------------------------

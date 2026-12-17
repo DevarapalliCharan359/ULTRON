@@ -348,6 +348,64 @@ class ButlerMemory:
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
 
+    def search_sessions(self, query: str = "", limit: int = 30) -> list[dict[str, Any]]:
+        """Filter sessions by title or message content (newest updated first)."""
+        clean = query.strip()
+        if not clean:
+            return self.list_sessions(limit=limit)
+        safe_limit = max(1, min(200, int(limit)))
+        esc_q = self._escape_like(clean.lower())
+        pat = f"%{esc_q}%"
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT s.*
+                FROM sessions s
+                LEFT JOIN messages m ON coalesce(m.session_id, 'default') = s.id
+                WHERE lower(s.title) LIKE ? ESCAPE '\\'
+                   OR lower(coalesce(m.content, '')) LIKE ? ESCAPE '\\'
+                ORDER BY s.updated_at DESC
+                LIMIT ?
+                """,
+                (pat, pat, safe_limit),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def pop_last_exchange(self, session_id: str = "default") -> str | None:
+        """Delete the latest user turn (and any assistant reply after it) and return the user prompt."""
+        sid = session_id.strip() or "default"
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, content FROM messages WHERE coalesce(session_id, 'default') = ? AND role = 'user' ORDER BY id DESC LIMIT 1",
+                (sid,),
+            ).fetchone()
+            if not row:
+                return None
+            uid = int(row["id"])
+            prompt = str(row["content"])
+            conn.execute(
+                "DELETE FROM messages WHERE coalesce(session_id, 'default') = ? AND id >= ?",
+                (sid, uid),
+            )
+            return prompt
+
+    def export_session_markdown(self, session_id: str = "default", limit: int = 500) -> str:
+        """Render a conversation session to clean Markdown for export."""
+        sid = session_id.strip() or "default"
+        with self._connect() as conn:
+            srow = conn.execute("SELECT title, updated_at FROM sessions WHERE id = ?", (sid,)).fetchone()
+        title = str(srow["title"]) if srow and srow["title"] else ("General Butler" if sid == "default" else sid)
+        msgs = self.recent_messages(limit=limit, session_id=sid)
+        lines = [f"# ULTRON Session: {title}", f"_Session ID: `{sid}`_ | _Messages: {len(msgs)}_", ""]
+        for m in msgs:
+            role_label = "YOU" if m.get("role") == "user" else "ULTRON"
+            ts = str(m.get("created_at") or "").strip()
+            header = f"### {role_label}" + (f" ({ts})" if ts else "")
+            lines.append(header)
+            lines.append(str(m.get("content") or "").strip())
+            lines.append("")
+        return "\n".join(lines).strip() + "\n"
+
     # --- Schedules & Reminders ---
     def add_schedule(
         self,

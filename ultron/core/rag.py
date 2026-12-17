@@ -41,11 +41,22 @@ def extract_document_text(path: Path, raw_bytes: bytes) -> str:
             return ""
         try:
             with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                if sum(info.file_size for info in zf.infolist()) > 200 * 1024 * 1024:
+                    return ""
                 xml_bytes = zf.read("word/document.xml")
             low_xml = xml_bytes[:4096].lower()
             if b"<!doctype" in low_xml or b"<!entity" in low_xml:
                 return ""
             root = ET.fromstring(xml_bytes)
+            paragraphs: list[str] = []
+            for p_el in root.iter():
+                if p_el.tag.endswith("}p"):
+                    runs = [el.text for el in p_el.iter() if el.tag.endswith("}t") and el.text]
+                    line = "".join(runs).strip()
+                    if line:
+                        paragraphs.append(line)
+            if paragraphs:
+                return "\n".join(paragraphs)
             texts = [el.text for el in root.iter() if el.tag.endswith("}t") and el.text]
             return " ".join(texts)
         except Exception:
@@ -56,7 +67,8 @@ def extract_document_text(path: Path, raw_bytes: bytes) -> str:
 def _tokenize(text: Any) -> list[str]:
     raw = "" if text is None else str(text)
     expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", raw).replace("_", " ")
-    return re.findall(r"[a-zA-Z0-9]{2,}", expanded.lower())
+    # Preserve English/code tokens as well as Indic scripts (Hindi, Telugu, Tamil)
+    return re.findall(r"[a-zA-Z0-9\u0900-\u0cff]{2,}", expanded.lower())
 
 
 def _chunk_text(text: Any, chunk_size: int = 1100, overlap: int = 160) -> list[str]:
