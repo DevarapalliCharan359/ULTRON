@@ -227,4 +227,25 @@
 ## Section 13: Final Evaluation (1,000 / 1,000 Iterations Complete)
 1. **Original Baseline**: Command-oriented assistant with 15 tests (4 errors), Bing ck/a URLs, and no universal offline fallback.
 2. **Final Verified State**: 80 / 80 OK (unittest discover -s tests -v, 66.268s), 188 / 188 dataset suite (96 GSM8K + 92 HumanEval), 1,100 intelligence benchmark cases across 20 categories.
-3. **Core Upgrades**: Universal General-Purpose AI Assistant (universal_assistant.py), Autonomous ReAct Goal Runner (	ask_runner.py), Subconscious Memory (subconscious.py), DPAPI secrets, MCP client, AST code auditor, Windows 11 & Edge profile automation, and 126+ bug/edge-case fixes.
+3. **Core Upgrades**: Universal General-Purpose AI Assistant (universal_assistant.py), Autonomous ReAct Goal Runner (task_runner.py), Subconscious Memory (subconscious.py), DPAPI secrets, MCP client, AST code auditor, Windows 11 & Edge profile automation, and 126+ bug/edge-case fixes.
+
+## Section 14: Post-1,000 Upgrades & Regression Fixes (Dec 16–17, 2026)
+
+### V55 — Cognitive & Conversational Intelligence Architecture (`efb691f`)
+- **Status**: COMPLETE (81 / 81 OK).
+- **Resolved Issues**:
+  - Fixed flat/robotic response routing and isolated conversational turn history so emotional support, sarcasm/humor, casual chat, and multi-turn technical reasoning route through `ultron/core/cognition.py` and `AIButler.prepare_chat_payload()`.
+  - Added coreference subject tracking and strict topic-overlap filtering to stop stale/unrelated subconscious memories from leaking into emotional queries.
+
+### V56 — Premium Dark-Glass Desktop UI/UX Redesign (`0395129`)
+- **Status**: COMPLETE (84 / 84 OK).
+- **Resolved Issues**:
+  - Replaced legacy text widget presentation with GPU-accelerated QtWebEngine chat canvas (`ultron/ui/chat_canvas.py`), unified dark-glass stylesheet (`ultron/ui/theme.py`), SVG icons (`ultron/ui/assets/`), animated `NeuralCoreWidget`, `ChatInputEdit`, and `AttachmentChip` (`ultron/ui/widgets.py`).
+  - Fixed high-DPI/offscreen Qt rendering overlap, dropdown clipping, and Spotlight compact layout transitions (`TestPremiumUI`).
+
+### V57 — Chitti AI Reference Integration, Voice Streaming & Privacy Guards (`1750e47`)
+- **Status**: COMPLETE (89 / 89 OK in 79.752s).
+- **Bugs Caught & Fixed During Integration**:
+  - **BUG-127**: Unconditional standing `preference` injection in `SubconsciousEngine.recall_context()` caused unrelated preferences (`User prefers Python 3.12...`) to appear on emotional-support queries (`I'm having a terrible day`). Fixed by adding opt-in `include_preferences: bool = False` on `recall_context()` and enabling it inside `AIButler.prepare_chat_payload()` only for non-casual/non-emotional intents.
+  - **BUG-128**: `LLMRouter.generate_stream()` read `.status_code` unconditionally in its transient retry check, raising `AttributeError` on mock SSE response objects defining `.ok` without `.status_code`. Fixed with `int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)` across Claude, Gemini, and OpenAI stream loops.
+- **Additional Protections**: Added DOCX 200 MB uncompressed zip-bomb guard (`rag.py`), `<untrusted source="project_rag">` prompt-injection wrapping (`butler.py` / `cognition.py`), `is_sensitive_fact()` passive learning skip (`subconscious.py`), Email-to-Web per-run privacy isolation lock (`task_runner.py`), cooperative streaming cancellation (`cancel_event`), and barge-in voice cancellation (`voice.py`).
