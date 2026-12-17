@@ -981,3 +981,9 @@
   - Adopted `VoiceWaveformBar` inline equalizer + **■ Stop Voice**, `NeuralCoreWidget.set_audio_level()`, **Personas** preview cards in `SettingsDialog`, floating `ToastBanner`, softly visible message actions + user **✎ Edit**, welcome hero spinning SVG emblem, inline stream tool-status badge, sidebar context actions (`rename_session`/`delete_session`), and responsive breakpoints (`_apply_responsive_layout`).
   - Documented incompatible Chitti web-only/Emperor features as intentionally skipped to preserve ULTRON's dark-glass identity and local Windows performance.
   - Added `test_chitti_ui_ux_waveform_cards_toast_responsive` (`tests/test_ultron.py`) and updated all project logs + `ULTRON_HISTORY.txt` (`PROMPT #069`).
+
+### V59 — 8-State Neural Visualizer, Ambient Backdrop, Smooth Transitions & Power Saver
+- **Status**: COMPLETE (`91 / 91 OK` in `74.241s`; verified visually across Welcome, active `SPEAKING` HUD, and `800x600` responsive screenshots).
+- **Scope**:
+  - Upgraded `theme.py`, `widgets.py`, `chat_canvas.py`, and `app.py` with full 8-state choreography (`speaking` vocal ripples + `success` emerald bloom), centered 108x108 Welcome Hero SVG Neural Core, dynamic ambient radial aura & drifting telemetry grid, animated 20x20 mini-core chat avatars, gradient `VoiceWaveformBar`, smooth `ToastBanner` opacity fade, tab switch fade transitions (`install_tab_fade_animation`), and HP Victus 15 focus/minimize power saving (`set_window_active()`).
+  - Added `test_ultron_8_state_animations_power_saver_hero_core` (`tests/test_ultron.py`) and appended `PROMPT #070` to `ULTRON_HISTORY.txt`.

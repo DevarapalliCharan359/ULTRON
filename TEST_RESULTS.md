@@ -210,3 +210,7 @@
   - `.\.venv\Scripts\python.exe -u -m compileall -q ultron tests` — **PASSED** (exit code `0`).
   - `.\.venv\Scripts\python.exe -u -m unittest discover -s tests -v` — **90 / 90 OK** in `76.325s` (0 failures, 0 errors; added `test_chitti_ui_ux_waveform_cards_toast_responsive` covering `VoiceWaveformBar`, `ToastBanner`, `NeuralCoreWidget.set_audio_level()`, `ButlerMemory.rename_session`/`delete_session`, `SettingsDialog` Personas cards, and `_apply_responsive_layout()` narrow/wide breakpoints).
   - Rendered UI verification (`scratch/verify_ui_render.py`) inspected via PNG screenshots across `ui_redesign_welcome.png`, `ui_redesign_main.png`, `ui_redesign_narrow.png` (`800x600`), `ui_redesign_settings.png`, and `ui_redesign_personas.png`.
+- **V59 (8-State Neural Visualizer, Ambient Grid, Tab Transitions & Power Saver)**:
+  - `.\.venv\Scripts\python.exe -u -m compileall -q ultron tests` — **PASSED** (exit code `0`).
+  - `.\.venv\Scripts\python.exe -u -m unittest discover -s tests -v` — **91 / 91 OK** in `74.241s` (0 failures, 0 errors; added `test_ultron_8_state_animations_power_saver_hero_core` covering all 8 `STATE_META` states, `NeuralCoreWidget.set_window_active()` idle pause, `install_tab_fade_animation()`, `UltronWindow` state propagation, and `_trigger_success_pulse()`).
+  - Rendered UI verification (`scratch/verify_ui_render.py`) — inspected centered 108x108 Hero Core (`ui_redesign_welcome.png`), `SPEAKING` HUD state + gradient waveform + toast (`ui_redesign_main.png`), and mini-core avatars in `800x600` view (`ui_redesign_narrow.png`).

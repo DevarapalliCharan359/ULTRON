@@ -60,11 +60,23 @@ STATE_META: dict[str, dict[str, str]] = {
         "glow": "#0ea5e9",
         "badge": "STREAMING",
     },
+    "speaking": {
+        "label": "Speaking • Neural Voice Active",
+        "accent": "#a78bfa",
+        "glow": "#6366f1",
+        "badge": "SPEAKING",
+    },
     "executing": {
         "label": "Autonomous Execution • Active Goal",
         "accent": "#f59e0b",
         "glow": "#d97706",
         "badge": "EXECUTING",
+    },
+    "success": {
+        "label": "Complete • Operation Verified",
+        "accent": "#10b981",
+        "glow": "#059669",
+        "badge": "COMPLETE",
     },
     "error": {
         "label": "Alert • Attention Required",
@@ -411,7 +423,8 @@ def build_ultron_stylesheet() -> str:
 
     QListWidget::item:selected {{
         background-color: rgba(56, 189, 248, 0.14);
-        border: 1px solid rgba(56, 189, 248, 0.32);
+        border: 1px solid rgba(56, 189, 248, 0.30);
+        border-left: 3px solid {PALETTE["accent_cyan"]};
         color: #e0f2fe;
     }}
 

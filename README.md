@@ -345,8 +345,12 @@ Every batch follows **Measure Baseline -> Research/Audit -> Implement Clean Fix 
 - **Real-Time Streaming Voice**: Spoken normalization, code-block-safe `cut_speakable_prefix()`, per-sentence emotional SSML and Edge-TTS rate/pitch prosody (`compute_sentence_prosody()`), lookahead prefetch, and thread-safe `start_stream_speech()` / `feed_stream()` barge-in queue.
 - **Memory, RAG & Reliability**: Opt-in standing preferences for non-emotional AI Butler queries, Indic Unicode tokenization, 200 MB DOCX zip-bomb guard, transient HTTP retry backoff in `LLMRouter.generate_stream()`, and per-run Email-to-Web privacy lock in `AutonomousTaskRunner`.
 - **Desktop UX Controls**: **Behaviour Mode** dropdown in Settings, sidebar conversation filter, `■ Stop` generation cancellation, `↻` Regenerate latest reply, and **Tools ▾ → Export Chat (.md)**.
-- **Development History**: See [ULTRON_HISTORY.txt](ULTRON_HISTORY.txt) for chronological prompt-by-prompt records (`PROMPT #001`–`#069`).
+- **Development History**: See [ULTRON_HISTORY.txt](ULTRON_HISTORY.txt) for chronological prompt-by-prompt records (`PROMPT #001`–`#070`).
 
 ### V58 — Chitti UI, UX & Animation Adoption (`90 / 90 OK`)
 - **Voice & Live Interactions**: Inline `VoiceWaveformBar` equalizer strip (`Listening` / `Speaking` + **■ Stop Voice**), reactive `NeuralCoreWidget.set_audio_level()`, floating `ToastBanner` notifications, and inline `#active-stream-status` execution pill.
 - **Persona Preview & Message Ergonomics**: Dedicated **Personas** Settings tab with 5 interactive preview cards + live voice audition, softly visible assistant actions (`↻`/`🔊`/`Copy`), user message **✎ Edit** prompt reload, rotating SVG welcome emblem, sidebar session context menu (Rename / Export / Delete), and automatic responsive collapse at narrow window sizes (`800x600`).
+
+### V59 — 8-State Neural Visualizer, Ambient Grid & Smooth Transitions (`91 / 91 OK`)
+- **Unified 8-State Choreography**: Synchronized `IDLE`, `LISTENING`, `THINKING`, `RESPONDING`, `SPEAKING`, `EXECUTING`, `SUCCESS`, and `ERROR` states across header `NeuralCoreWidget`, centered 108x108 Welcome Hero core SVG, reactive ambient canvas aura & telemetry grid (`chat_canvas.py`), and animated 20x20 orbital mini-core chat avatars.
+- **Silky Transitions & Laptop Efficiency**: `QGraphicsOpacityEffect` fades on `ToastBanner` & Inspector/Settings `QTabWidget`s, `.session-fade` conversation switching, and automatic animation pause on window deactivation/minimize for HP Victus 15 efficiency.

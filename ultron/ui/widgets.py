@@ -18,6 +18,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QConicalGradient,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -26,10 +27,12 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QSizePolicy,
+    QTabWidget,
     QTextEdit,
     QWidget,
 )
@@ -55,12 +58,13 @@ class NeuralCoreWidget(QWidget):
         self._state: str = "idle"
         self._phase: float = 0.0
         self._reduced_motion: bool = False
+        self._window_active: bool = True
         self._hovered: bool = False
         self._pulse_strength: float = 0.5
         self._audio_level: float = 0.0
 
         self._timer = QTimer(self)
-        self._timer.setInterval(40)  # ~25 FPS smooth, light CPU footprint
+        self._timer.setInterval(45)  # Light smooth update, paused automatically when inactive
         self._timer.timeout.connect(self._tick)
 
     @property
@@ -76,6 +80,13 @@ class NeuralCoreWidget(QWidget):
         self._sync_timer()
         self.update()
 
+    def set_window_active(self, active: bool) -> None:
+        """Pause idle orbital painting when the OS window is inactive/minimized."""
+        self._window_active = bool(active)
+        self._sync_timer()
+        if active:
+            self.update()
+
     def set_audio_level(self, level: float) -> None:
         """Modulate orbital energy radius smoothly from live speech/mic level (0.0..1.0)."""
         self._audio_level = max(0.0, min(1.0, float(level)))
@@ -83,7 +94,16 @@ class NeuralCoreWidget(QWidget):
 
     def set_state(self, state: str) -> None:
         normalized = (state or "idle").strip().lower()
-        if normalized not in {"idle", "listening", "thinking", "responding", "executing", "error"}:
+        if normalized not in {
+            "idle",
+            "listening",
+            "thinking",
+            "responding",
+            "speaking",
+            "executing",
+            "success",
+            "error",
+        }:
             normalized = "idle"
         self._state = normalized
         if normalized == "idle":
@@ -94,7 +114,8 @@ class NeuralCoreWidget(QWidget):
         self.update()
 
     def _sync_timer(self) -> None:
-        if self._reduced_motion or not self.isVisible():
+        idle_paused = (not self._window_active) and (self._state == "idle")
+        if self._reduced_motion or not self.isVisible() or idle_paused:
             if self._timer.isActive():
                 self._timer.stop()
             return
@@ -131,7 +152,9 @@ class NeuralCoreWidget(QWidget):
             "listening": 0.14,
             "thinking": 0.11,
             "responding": 0.09,
+            "speaking": 0.13,
             "executing": 0.10,
+            "success": 0.10,
             "error": 0.08,
         }
         step = speed_map.get(self._state, 0.04)
@@ -262,6 +285,28 @@ class NeuralCoreWidget(QWidget):
             rev_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(rev_pen)
             painter.drawArc(inner_arc_rect, int((-angle_deg * 1.35) * 16), 110 * 16)
+
+        elif self._state == "speaking":
+            # Harmonic concentric vocal energy ripples keyed to audio amplitude
+            amp = max(0.25, self._audio_level)
+            for ring_i, speed in ((0, 1.0), (1, 1.55)):
+                r_wave = radius * (0.76 + 0.17 * (0.5 + 0.5 * math.sin(self._phase * speed + ring_i)))
+                s_rect = QRectF(cx - r_wave, cy - r_wave, r_wave * 2.0, r_wave * 2.0)
+                w_pen = QPen(QColor(accent.red(), accent.green(), accent.blue(), int(120 + 115 * amp)), 1.9 - ring_i * 0.5)
+                w_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(w_pen)
+                painter.drawArc(s_rect, int((angle_deg * (1.2 if ring_i == 0 else -1.5)) * 16), 150 * 16)
+                painter.drawArc(s_rect, int((angle_deg * (1.2 if ring_i == 0 else -1.5) + 180.0) * 16), 110 * 16)
+
+        elif self._state == "success":
+            # Emerald verification completion ring with gentle radial bloom
+            suc_pen = QPen(QColor(16, 185, 129, int(170 + 80 * pulse)), 2.3)
+            suc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(suc_pen)
+            painter.drawEllipse(arc_rect)
+            inner_suc = QPen(QColor(110, 231, 183, int(90 + 120 * pulse)), 1.4)
+            painter.setPen(inner_suc)
+            painter.drawEllipse(inner_arc_rect)
 
         elif self._state == "executing":
             # Progressive segmented orbital sweep
@@ -474,17 +519,25 @@ class _WaveCanvas(QWidget):
         if n <= 0 or w <= 0:
             return
         step = w / n
-        bar_w = max(2.0, min(4.0, step * 0.56))
-        color = QColor("#22d3ee" if self._mode == "listening" else "#38bdf8")
+        bar_w = max(2.0, min(4.2, step * 0.56))
+        grad = QLinearGradient(0.0, 0.0, w, 0.0)
+        if self._mode == "listening":
+            grad.setColorAt(0.0, QColor("#06b6d4"))
+            grad.setColorAt(0.5, QColor("#22d3ee"))
+            grad.setColorAt(1.0, QColor("#10b981"))
+        else:
+            grad.setColorAt(0.0, QColor("#38bdf8"))
+            grad.setColorAt(0.5, QColor("#818cf8"))
+            grad.setColorAt(1.0, QColor("#a78bfa"))
         painter.setPen(Qt.PenStyle.NoPen)
         for i, level in enumerate(self._bars):
             bh = max(3.0, (0.28 if self._reduced_motion else level) * (h - 4.0))
             x = i * step + (step - bar_w) / 2.0
             y = (h - bh) / 2.0
-            c = QColor(color)
-            c.setAlpha(int(145 + 100 * level))
-            painter.setBrush(c)
+            painter.setOpacity(0.58 + 0.42 * level)
+            painter.setBrush(grad)
             painter.drawRoundedRect(QRectF(x, y, bar_w, bh), 1.5, 1.5)
+        painter.setOpacity(1.0)
 
 
 class VoiceWaveformBar(QFrame):
@@ -578,10 +631,34 @@ class ToastBanner(QFrame):
         layout.addWidget(self.msg_lbl)
         layout.addWidget(dismiss_btn)
 
+        self._reduced_motion = False
+        self._effect = QGraphicsOpacityEffect(self)
+        self._effect.setOpacity(1.0)
+        self.setGraphicsEffect(self._effect)
+        self._fade_anim: QPropertyAnimation | None = None
+
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
-        self._hide_timer.timeout.connect(self.hide)
+        self._hide_timer.timeout.connect(self.fade_out)
         self.hide()
+
+    def set_reduced_motion(self, enabled: bool) -> None:
+        self._reduced_motion = bool(enabled)
+
+    def fade_out(self) -> None:
+        if self._reduced_motion or not self.isVisible():
+            self.hide()
+            return
+        if self._fade_anim is not None:
+            self._fade_anim.stop()
+        anim = QPropertyAnimation(self._effect, b"opacity", self)
+        anim.setDuration(200)
+        anim.setStartValue(float(self._effect.opacity()))
+        anim.setEndValue(0.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.finished.connect(self.hide)
+        self._fade_anim = anim
+        anim.start()
 
     def show_toast(self, text: str, kind: str = "info", duration_ms: int = 3200) -> None:
         clean = (text or "").strip()
@@ -593,8 +670,23 @@ class ToastBanner(QFrame):
         self.style().polish(self)
         self.adjustSize()
         self.reposition()
-        self.show()
-        self.raise_()
+        if self._fade_anim is not None:
+            self._fade_anim.stop()
+        if self._reduced_motion:
+            self._effect.setOpacity(1.0)
+            self.show()
+            self.raise_()
+        else:
+            self._effect.setOpacity(0.0)
+            self.show()
+            self.raise_()
+            anim = QPropertyAnimation(self._effect, b"opacity", self)
+            anim.setDuration(180)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._fade_anim = anim
+            anim.start()
         QTimer.singleShot(0, self.reposition)
         if duration_ms > 0:
             self._hide_timer.start(int(duration_ms))
@@ -614,3 +706,37 @@ class ToastBanner(QFrame):
         else:
             y = max(58, ph - th - 170)
         self.move((pw - tw) // 2, y)
+
+
+def install_tab_fade_animation(
+    tabs: QTabWidget,
+    is_reduced_motion: Callable[[], bool] | None = None,
+) -> None:
+    """Attach subtle OutCubic opacity fade-in whenever switching tabs inside QTabWidget."""
+
+    def _on_tab_changed(_idx: int) -> None:
+        if is_reduced_motion is not None and is_reduced_motion():
+            return
+        page = tabs.currentWidget()
+        if page is None:
+            return
+        eff = page.graphicsEffect()
+        if not isinstance(eff, QGraphicsOpacityEffect):
+            eff = QGraphicsOpacityEffect(page)
+            page.setGraphicsEffect(eff)
+        prev = getattr(page, "_tab_fade_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        eff.setOpacity(0.35)
+        anim = QPropertyAnimation(eff, b"opacity", page)
+        anim.setDuration(160)
+        anim.setStartValue(0.35)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        setattr(page, "_tab_fade_anim", anim)
+        anim.start()
+
+    tabs.currentChanged.connect(_on_tab_changed)

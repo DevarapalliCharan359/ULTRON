@@ -4498,3 +4498,46 @@ VERIFICATION RESULTS:
 STATUS: COMPLETED
 
 --------------------------------------------------
+
+PROMPT #070
+Title: ULTRON 8-State Neural Visualizer, Ambient Grid, Tab Transitions & HP Victus 15 Power Optimization
+Date: 17-12-2026
+Iteration: Post-1,000 (Visual Animation & UI Cohesion Engine)
+
+ORIGINAL PROMPT:
+Act as a senior UI/UX designer, frontend engineer and animation specialist.
+I noticed that ULTRON has not received the animations and visual interface capabilities from Chitti. I want this addressed in the next development iteration.
+...
+Make animations respond to ULTRON's actual state (`IDLE`, `LISTENING`, `THINKING`, `RESPONDING`, `SPEAKING`, `EXECUTING`, `SUCCESS`, `ERROR`), improve chat & panel transitions, optimize for HP Victus 15 Windows 11 battery/GPU efficiency, verify rendered screenshots & tests, and update `ULTRON_HISTORY.txt`.
+
+CHITTI FEATURES INSPECTED:
+- `Core.tsx` + `globals.css` (`#ambient-aura`, `.circuit` grid, state-keyed SVG multi-ring choreography, `talk`/`breathe`/`ping` keyframes), `Waveform.tsx`, `App.tsx` (inline `<Core />` assistant avatars, centered hero visualizer, panel/tab/session transitions), and `prefers-reduced-motion` / inactivity throttling.
+
+ANIMATIONS ADOPTED & CREATED FOR ULTRON:
+1. Full 8-State Reactive Visualizer (`IDLE`, `LISTENING`, `THINKING`, `RESPONDING`, `SPEAKING`, `EXECUTING`, `SUCCESS`, `ERROR`): Expanded `STATE_META` (`theme.py`), `NeuralCoreWidget` (`widgets.py` — added acoustic dual-arc vocal rings for `speaking` and emerald completion bloom for `success`), header badge, sidebar core, and chat canvas `body[data-state]`.
+2. Centered Welcome Hero Neural Core (`chat_canvas.py`): Added a 108x108 SVG geometric hexagon + crimson eye + counter-rotating cyan/crimson rings + expanding sonar halo above the greeting that animates dynamically per active state.
+3. Dynamic GPU-Friendly Ambient Background (`chat_canvas.py`): Added `#ambient-aura` reactive radial halo + `#ambient-grid` drifting telemetry grid keyed to `body[data-state]`.
+4. Animated Mini-Core Message Avatars, Thinking Card & Transitions (`chat_canvas.py`, `widgets.py`): Replaced flat crimson dots on ULTRON replies with animated 20x20 orbital SVG mini-cores, upgraded `#active-stream-body` thinking pill, added `.session-fade` conversation switch animation, added smooth `QGraphicsOpacityEffect` fade-in/out on `ToastBanner`, gradient cyan-to-violet `VoiceWaveformBar`, and `install_tab_fade_animation()` across Inspector & Settings tabs.
+5. HP Victus 15 Power/Performance Guard (`app.py`, `widgets.py`, `chat_canvas.py`): Hooked `UltronWindow.changeEvent` (`WindowActivate`/`WindowDeactivate`/`WindowStateChange`) + `document.visibilitychange` to pause idle core timers and CSS animations (`window-inactive`) whenever the window is unfocused or minimized, plus reduced-motion compliance.
+
+FILES MODIFIED:
+- ARCHITECTURE.md
+- IMPROVEMENTS.md
+- ITERATION_LOG.md
+- README.md
+- TEST_RESULTS.md
+- ULTRON_HISTORY.txt
+- tests/test_ultron.py
+- ultron/ui/app.py
+- ultron/ui/chat_canvas.py
+- ultron/ui/theme.py
+- ultron/ui/widgets.py
+
+VERIFICATION RESULTS:
+- `python -m compileall -q ultron tests`: PASSED (exit code 0).
+- Rendered UI verification (`verify_ui_render.py`): Inspected Welcome Hero (`ui_redesign_welcome.png`), active `SPEAKING` HUD with gradient `VoiceWaveformBar` & floating `ToastBanner` (`ui_redesign_main.png`), and `800x600` narrow responsive layout with animated mini-core chat avatars (`ui_redesign_narrow.png`).
+- `python -m unittest discover -s tests -v`: 91 / 91 tests PASSED in 74.241s (`test_ultron_8_state_animations_power_saver_hero_core`).
+
+STATUS: COMPLETED
+
+--------------------------------------------------

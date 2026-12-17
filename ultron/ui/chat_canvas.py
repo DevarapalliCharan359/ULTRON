@@ -290,20 +290,76 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     padding: 0;
     width: 100%;
     min-height: 100vh;
-    background: radial-gradient(circle at 50% 0%, rgba(14, 165, 233, 0.065), transparent 52%), #070b14;
+    background: #070b14;
     color: var(--text-main);
     font-family: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
     font-size: 13.5px;
     line-height: 1.62;
     overflow-x: hidden;
+    position: relative;
   }
 
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 3px; }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.45); }
+  /* Dynamic reactive neural backdrop (GPU composited, paused when inactive) */
+  #ambient-aura {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(680px 360px at 50% -6%, rgba(56, 189, 248, 0.11), transparent 70%),
+      radial-gradient(480px 320px at 85% 95%, rgba(239, 68, 68, 0.05), transparent 72%);
+    transition: opacity 0.45s ease, filter 0.55s ease;
+    animation: auraBreathe 7s ease-in-out infinite;
+  }
+  body[data-state="listening"] #ambient-aura {
+    background:
+      radial-gradient(720px 380px at 50% 0%, rgba(34, 211, 238, 0.17), transparent 70%),
+      radial-gradient(500px 320px at 50% 100%, rgba(16, 185, 129, 0.08), transparent 72%);
+  }
+  body[data-state="thinking"] #ambient-aura,
+  body[data-state="responding"] #ambient-aura {
+    background:
+      radial-gradient(740px 400px at 50% -4%, rgba(59, 130, 246, 0.18), transparent 70%),
+      radial-gradient(520px 340px at 20% 80%, rgba(56, 189, 248, 0.08), transparent 72%);
+  }
+  body[data-state="speaking"] #ambient-aura {
+    background:
+      radial-gradient(720px 380px at 50% -2%, rgba(167, 139, 250, 0.18), transparent 70%),
+      radial-gradient(520px 320px at 50% 95%, rgba(56, 189, 248, 0.10), transparent 72%);
+  }
+  body[data-state="executing"] #ambient-aura {
+    background: radial-gradient(720px 380px at 50% -4%, rgba(245, 158, 11, 0.15), transparent 70%);
+  }
+  body[data-state="success"] #ambient-aura {
+    background: radial-gradient(740px 390px at 50% 0%, rgba(16, 185, 129, 0.19), transparent 70%);
+  }
+  body[data-state="error"] #ambient-aura {
+    background: radial-gradient(740px 390px at 50% 0%, rgba(239, 68, 68, 0.18), transparent 70%);
+  }
+
+  #ambient-grid {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.24;
+    background-image:
+      linear-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+    background-size: 46px 46px;
+    mask-image: radial-gradient(circle at 50% 35%, #000 18%, transparent 82%);
+    -webkit-mask-image: radial-gradient(circle at 50% 35%, #000 18%, transparent 82%);
+  }
+  body[data-state="thinking"] #ambient-grid,
+  body[data-state="responding"] #ambient-grid,
+  body[data-state="executing"] #ambient-grid {
+    opacity: 0.42;
+    animation: gridDrift 10s linear infinite;
+  }
 
   #viewport {
+    position: relative;
+    z-index: 1;
     width: 100%;
     max-width: 860px;
     margin: 0 auto;
@@ -313,17 +369,49 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     flex-direction: column;
     gap: 14px;
   }
+  #viewport.session-fade {
+    animation: sessionFadeIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.45); }
 
   /* Empty Welcome Hero */
   #welcome-hero {
     margin: auto 0;
-    padding: 26px 24px;
-    border-radius: 20px;
-    background: linear-gradient(155deg, rgba(15, 23, 42, 0.78), rgba(9, 14, 26, 0.88));
-    border: 1px solid rgba(56, 189, 248, 0.16);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    padding: 28px 26px 24px 26px;
+    border-radius: 22px;
+    background: linear-gradient(155deg, rgba(15, 23, 42, 0.78), rgba(8, 13, 25, 0.90));
+    border: 1px solid rgba(56, 189, 248, 0.20);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
     animation: fadeSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    text-align: center;
   }
+  #hero-core-stage {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 10px;
+  }
+  #hero-core-svg {
+    width: 108px;
+    height: 108px;
+    filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.28));
+  }
+  .hc-r1 { transform-origin: 60px 60px; animation: heroSpin 18s linear infinite; }
+  .hc-r2 { transform-origin: 60px 60px; animation: heroSpinRev 11s linear infinite; }
+  .hc-eye { transform-origin: 60px 60px; animation: coreBreathe 3.8s ease-in-out infinite; }
+  .hc-halo { transform-origin: 60px 60px; animation: haloPing 2.8s ease-out infinite; }
+  body[data-state="thinking"] .hc-r1,
+  body[data-state="responding"] .hc-r1 { animation-duration: 2.6s; stroke: #60a5fa; }
+  body[data-state="thinking"] .hc-r2 { animation-duration: 1.8s; stroke: #38bdf8; }
+  body[data-state="listening"] .hc-halo { animation-duration: 1.2s; stroke: #22d3ee; }
+  body[data-state="speaking"] .hc-eye { animation: talkPulse 0.42s ease-in-out infinite alternate; fill: #a78bfa; }
+  body[data-state="executing"] .hc-r1 { animation-duration: 1.9s; stroke: #f59e0b; }
+  body[data-state="success"] .hc-r1 { stroke: #10b981; }
+  body[data-state="error"] .hc-r1 { stroke: #ef4444; }
+  .hero-grid { text-align: left; }
 
   .hero-eyebrow {
     font-size: 10.5px;
@@ -583,6 +671,37 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     background: rgba(148, 163, 184, 0.16);
     margin: 10px 0;
   }
+  .msg-body img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.20);
+    margin: 6px 0;
+  }
+  .mini-core {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  .mini-core-ring {
+    transform-origin: 12px 12px;
+    animation: heroSpin 12s linear infinite;
+  }
+  #active-stream-row .mini-core-ring {
+    animation-duration: 1.8s;
+    stroke: #38bdf8;
+  }
+  .typing-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 11px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    color: var(--text-dim);
+    font-size: 12.5px;
+  }
   .inline-code {
     font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
     font-size: 12.2px;
@@ -757,7 +876,42 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
   }
-  body.reduced-motion .hero-ring-spin { animation: none !important; }
+  @keyframes heroSpinRev {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+  }
+  @keyframes coreBreathe {
+    0%, 100% { transform: scale(0.95); opacity: 0.88; }
+    50% { transform: scale(1.08); opacity: 1.0; }
+  }
+  @keyframes talkPulse {
+    from { transform: scale(0.90); }
+    to { transform: scale(1.16); }
+  }
+  @keyframes haloPing {
+    0% { transform: scale(0.75); opacity: 0.45; }
+    100% { transform: scale(1.18); opacity: 0; }
+  }
+  @keyframes auraBreathe {
+    0%, 100% { opacity: 0.82; }
+    50% { opacity: 1.0; }
+  }
+  @keyframes gridDrift {
+    to { background-position: 46px 46px, -46px 0; }
+  }
+  @keyframes sessionFadeIn {
+    from { opacity: 0.18; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  body.window-inactive *, body.window-inactive #ambient-aura, body.window-inactive #ambient-grid {
+    animation-play-state: paused !important;
+  }
+  body.reduced-motion .hero-ring-spin,
+  body.reduced-motion .hc-r1,
+  body.reduced-motion .hc-r2,
+  body.reduced-motion .hc-eye,
+  body.reduced-motion .hc-halo,
+  body.reduced-motion .mini-core-ring { animation: none !important; }
 
   @keyframes fadeSlideUp {
     from { opacity: 0; transform: translateY(10px); }
@@ -793,17 +947,22 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
 </style>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
-<body>
+<body data-state="idle">
+  <div id="ambient-aura" aria-hidden="true"></div>
+  <div id="ambient-grid" aria-hidden="true"></div>
   <div id="viewport">
     <div id="welcome-hero">
-      <div class="hero-emblem-wrap">
-        <svg class="hero-emblem" viewBox="0 0 40 40" aria-hidden="true">
-          <circle cx="20" cy="20" r="17" fill="none" stroke="rgba(56,189,248,0.28)" stroke-width="1.5"/>
-          <circle class="hero-ring-spin" cx="20" cy="20" r="14" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="22 10 8 10" stroke-linecap="round"/>
-          <circle cx="20" cy="20" r="6" fill="#ef4444" opacity="0.85"/>
+      <div id="hero-core-stage">
+        <svg id="hero-core-svg" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="hc-halo" cx="60" cy="60" r="54" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="1.5"/>
+          <circle class="hc-r1" cx="60" cy="60" r="52" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="28 10 12 10" stroke-linecap="round"/>
+          <circle class="hc-r2" cx="60" cy="60" r="43" fill="none" stroke="rgba(239,68,68,0.75)" stroke-width="1.8" stroke-dasharray="8 9"/>
+          <polygon points="60,26 89,43 89,77 60,94 31,77 31,43" fill="rgba(10,16,32,0.85)" stroke="rgba(125,211,252,0.42)" stroke-width="1.3"/>
+          <circle class="hc-eye" cx="60" cy="60" r="14" fill="#ef4444" opacity="0.9"/>
+          <circle cx="60" cy="60" r="6" fill="#fecaca"/>
         </svg>
-        <div class="hero-eyebrow" style="margin-bottom:0">Neural Butler Core Online</div>
       </div>
+      <div class="hero-eyebrow" style="margin-bottom:6px">ULTRON • Neural Butler Core Online</div>
       <h1 class="hero-title">Good to see you, Sir. Where shall we focus?</h1>
       <p class="hero-sub">Conversational intelligence, autonomous multi-step execution, live web research, subconscious memory, and Windows 11 control.</p>
       <div class="hero-grid">
@@ -937,7 +1096,17 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     rawStore.clear();
     showHero();
     jumpBtn.classList.remove("visible");
+    viewport.classList.remove("session-fade");
+    void viewport.offsetWidth;
+    viewport.classList.add("session-fade");
   };
+
+  function ultronAvatarHtml() {
+    return `<svg class="mini-core" viewBox="0 0 24 24" aria-hidden="true">
+      <circle class="mini-core-ring" cx="12" cy="12" r="9.5" fill="none" stroke="#38bdf8" stroke-width="1.7" stroke-dasharray="14 6 5 6" stroke-linecap="round"/>
+      <circle cx="12" cy="12" r="4.2" fill="#ef4444"/>
+    </svg>`;
+  }
 
   window.ultronRemoveLastExchange = function() {
     const rows = Array.from(document.querySelectorAll(".msg-row"));
@@ -980,11 +1149,12 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
 
     const badgeHtml = payload.badge ? `<span class="msg-badge">${payload.badge}</span>` : "";
     const senderLabel = payload.isUser ? "YOU" : "ULTRON";
+    const idMark = payload.isUser ? `<span class="core-dot"></span>` : ultronAvatarHtml();
 
     row.innerHTML = `
       <div class="msg-bubble">
         <div class="msg-header">
-          <div class="msg-identity"><span class="core-dot"></span><span>${senderLabel}</span>${badgeHtml}</div>
+          <div class="msg-identity">${idMark}<span>${senderLabel}</span>${badgeHtml}</div>
           <div class="msg-meta-right">
             ${actionsHtml}
             <span>${payload.ts || ""}</span>
@@ -1014,7 +1184,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     row.innerHTML = `
       <div class="msg-bubble">
         <div class="msg-header">
-          <div class="msg-identity"><span class="core-dot"></span><span>ULTRON</span><span class="msg-badge">NEURAL STREAM</span></div>
+          <div class="msg-identity">${ultronAvatarHtml()}<span>ULTRON</span><span class="msg-badge">NEURAL STREAM</span></div>
           <div class="msg-meta-right">
             <div class="msg-actions">
               <button class="act-btn regen-btn" title="Regenerate response" style="display:none" onclick="window.ultronRegenMsg()">↻</button>
@@ -1094,6 +1264,18 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   window.ultronSetReducedMotion = function(enabled) {
     document.body.classList.toggle("reduced-motion", !!enabled);
   };
+
+  window.ultronSetCoreState = function(state) {
+    document.body.setAttribute("data-state", state || "idle");
+  };
+
+  window.ultronSetWindowActive = function(active) {
+    document.body.classList.toggle("window-inactive", !active);
+  };
+
+  document.addEventListener("visibilitychange", function() {
+    window.ultronSetWindowActive(!document.hidden);
+  });
 </script>
 </body>
 </html>
@@ -1293,6 +1475,13 @@ class ChatCanvasWidget(QWebEngineView):
 
     def set_reduced_motion(self, enabled: bool) -> None:
         self._run_js(f"window.ultronSetReducedMotion && window.ultronSetReducedMotion({json.dumps(bool(enabled))});")
+
+    def set_core_state(self, state: str) -> None:
+        clean = (state or "idle").strip().lower()
+        self._run_js(f"window.ultronSetCoreState && window.ultronSetCoreState({json.dumps(clean)});")
+
+    def set_window_active(self, active: bool) -> None:
+        self._run_js(f"window.ultronSetWindowActive && window.ultronSetWindowActive({json.dumps(bool(active))});")
 
     def message_count(self) -> int:
         return len(self._messages)

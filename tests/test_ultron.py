@@ -3723,6 +3723,83 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
                     win.close()
                     qapp.processEvents()
 
+    def test_ultron_8_state_animations_power_saver_hero_core(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
+
+        from ultron.config import UltronConfig
+        from ultron.ui import app as ui_app
+        from ultron.ui.theme import STATE_META
+        from ultron.ui.widgets import NeuralCoreWidget, install_tab_fade_animation
+
+        expected_states = ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error")
+        for st in expected_states:
+            self.assertIn(st, STATE_META)
+
+        qapp = QApplication.instance() or QApplication(["ultron", "-platform", "offscreen"])
+
+        # NeuralCoreWidget paints all 8 states & pauses idle timer on inactive window
+        core = NeuralCoreWidget(size=48)
+        core.show()
+        for st in expected_states:
+            core.set_state(st)
+            self.assertEqual(core.state, st)
+            pm = core.grab()
+            self.assertFalse(pm.isNull())
+        core.set_state("idle")
+        self.assertTrue(core._timer.isActive())
+        core.set_window_active(False)
+        self.assertFalse(core._timer.isActive())
+        core.set_window_active(True)
+        self.assertTrue(core._timer.isActive())
+        core.close()
+
+        # Tab fade helper installs cleanly and animates without breaking tab switching
+        tw = QTabWidget()
+        p1, p2 = QWidget(), QWidget()
+        tw.addTab(p1, "One")
+        tw.addTab(p2, "Two")
+        install_tab_fade_animation(tw)
+        tw.setCurrentIndex(1)
+        qapp.processEvents()
+        self.assertEqual(tw.currentIndex(), 1)
+        tw.close()
+
+        # UltronWindow propagates 8 states, success pulse, and window power-save cleanly
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "ub.db")
+            cfg.butler.rag_db_path = str(tp / "ur.db")
+            cfg.butler.ipc_port = 54891
+            cfg.butler.minimize_to_tray = False
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = False
+            cfg.voice.tts_enabled = False
+
+            with patch.object(ui_app, "load_config", return_value=cfg), patch.object(ui_app, "save_config"):
+                win = ui_app.UltronWindow()
+                try:
+                    win.set_reduced_motion(True) if hasattr(win, "set_reduced_motion") else win._toggle_reduced_motion(False)
+                    for st in expected_states:
+                        win._set_status(f"Testing {st}", state=st)
+                        self.assertEqual(win.core_orb.state, st)
+                        self.assertEqual(win.side_orb.state, st)
+                    win._trigger_success_pulse("Task Verified", duration_ms=500)
+                    self.assertEqual(win.core_orb.state, "success")
+                    win._revert_from_success_state()
+                    self.assertEqual(win.core_orb.state, "idle")
+                    win.chat_view.set_window_active(False)
+                    win.chat_view.set_window_active(True)
+                    qapp.processEvents()
+                finally:
+                    win._force_quit = True
+                    win.close()
+                    qapp.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

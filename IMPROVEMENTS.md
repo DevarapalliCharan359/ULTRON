@@ -253,3 +253,9 @@ Tracking verified architectural, intelligence, performance, and UX improvements 
   - Added `ToastBanner` floating notifications for clipboard copy, export, settings save, and prompt edit feedback (`ultron/ui/widgets.py`, `app.py`).
   - Upgraded `ultron/ui/chat_canvas.py` with softly visible assistant actions (`↻`/`🔊`/`Copy`), user message **✎ Edit** prompt reload (`editPromptRequested`), rotating SVG welcome hero core emblem, and inline `#active-stream-status` execution step indicator.
   - Added sidebar conversation right-click menu (**Rename**, **Export (.md)**, **Delete** with `"default"` protection via `ButlerMemory.rename_session()` / `delete_session()`), `VoiceEngine.is_speaking`, and `_apply_responsive_layout()` breakpoints down to `800x600`.
+
+### V59 — 8-State Neural Visualizer, Ambient Grid, Tab Transitions & HP Victus 15 Power Optimization (`91 / 91 OK`)
+- **Improvements**:
+  - Expanded state architecture to all 8 states (`idle`, `listening`, `thinking`, `responding`, `speaking`, `executing`, `success`, `error`) across `theme.py` (`STATE_META`), `NeuralCoreWidget`, `ChatCanvasWidget.set_core_state()`, and `UltronWindow._trigger_success_pulse()`.
+  - Added centered 108x108 SVG Neural Core hero visualizer, dynamic `#ambient-aura` & `#ambient-grid` canvas backdrop, animated 20x20 orbital mini-core chat avatars, upgraded typing pill, and `.session-fade` conversation transition in `ultron/ui/chat_canvas.py`.
+  - Upgraded `ToastBanner` with smooth `QGraphicsOpacityEffect` fade-in/out, added cyan-to-violet gradient rendering to `VoiceWaveformBar`, added `install_tab_fade_animation()` on Settings & Inspector `QTabWidget`s, and paused idle animations when inactive/minimized (`changeEvent`, `visibilitychange`, `set_window_active()`).

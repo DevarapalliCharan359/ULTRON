@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import psutil
-from PySide6.QtCore import QAbstractNativeEventFilter, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
@@ -66,6 +66,7 @@ from ultron.ui.widgets import (
     ToastBanner,
     VoiceWaveformBar,
     animate_panel_width,
+    install_tab_fade_animation,
 )
 
 _RAW_AVATAR_PM: QPixmap | None = None
@@ -505,6 +506,7 @@ class SettingsDialog(QDialog):
         mcp_layout.addWidget(mcp_hint)
         mcp_layout.addWidget(self.mcp_json_edit)
         tabs.addTab(mcp_tab, "MCP Servers")
+        install_tab_fade_animation(tabs)
 
         root.addWidget(tabs)
         buttons = QDialogButtonBox(
@@ -656,6 +658,9 @@ class UltronWindow(QMainWindow):
         self._voice_poll_timer = QTimer(self)
         self._voice_poll_timer.setInterval(200)
         self._voice_poll_timer.timeout.connect(self._sync_voice_playback_ui)
+        self._success_revert_timer = QTimer(self)
+        self._success_revert_timer.setSingleShot(True)
+        self._success_revert_timer.timeout.connect(self._revert_from_success_state)
         self._apply_styles()
         self._refresh_sidebar()
         self._refresh_inspector()
@@ -899,6 +904,7 @@ class UltronWindow(QMainWindow):
 
         # Tab 3: Windows 11 Quick Controls
         tabs.addTab(self._build_win11_controls_tab(), "Win11 Deck")
+        install_tab_fade_animation(tabs, lambda: self._reduced_motion)
 
         layout.addWidget(tabs, stretch=1)
         return panel
@@ -1304,6 +1310,20 @@ class UltronWindow(QMainWindow):
         self.chat_view.set_reduced_motion(self._reduced_motion)
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_reduced_motion(self._reduced_motion)
+        if hasattr(self, "toast"):
+            self.toast.set_reduced_motion(self._reduced_motion)
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().changeEvent(event)
+        etype = event.type()
+        if etype in {QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate, QEvent.Type.WindowStateChange}:
+            active = self.isActiveWindow() and not self.isMinimized()
+            if hasattr(self, "core_orb"):
+                self.core_orb.set_window_active(active)
+            if hasattr(self, "side_orb"):
+                self.side_orb.set_window_active(active)
+            if hasattr(self, "chat_view"):
+                self.chat_view.set_window_active(active)
 
     def _apply_responsive_layout(self, width: int | None = None) -> None:
         if getattr(self, "_compact_mode", False) or not (hasattr(self, "sidebar") and hasattr(self, "inspector")):
@@ -1760,6 +1780,8 @@ class UltronWindow(QMainWindow):
 
     def _set_status(self, text: str, orb_color: str = "#38bdf8", state: str | None = None) -> None:
         core_state = state or self._infer_core_state(text, orb_color)
+        if core_state != "success" and hasattr(self, "_success_revert_timer"):
+            self._success_revert_timer.stop()
         meta = get_state_meta(core_state)
         self.status_label.setText(text)
         self.state_badge.setText(meta["badge"])
@@ -1775,6 +1797,19 @@ class UltronWindow(QMainWindow):
             self.side_orb.set_state(core_state)
         if hasattr(self, "side_state_lbl"):
             self.side_state_lbl.setText(meta["label"].split("•")[0].strip())
+        if hasattr(self, "chat_view"):
+            self.chat_view.set_core_state(core_state)
+
+    def _trigger_success_pulse(self, label: str = "Complete", duration_ms: int = 1500) -> None:
+        self._set_status(label, "#10b981", state="success")
+        if hasattr(self, "_success_revert_timer"):
+            self._success_revert_timer.start(max(400, int(duration_ms)))
+
+    def _revert_from_success_state(self) -> None:
+        if self.voice.is_speaking:
+            self._set_status("Speaking response...", "#a78bfa", state="speaking")
+        else:
+            self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
 
     def _append_message(
         self,
@@ -2018,7 +2053,7 @@ class UltronWindow(QMainWindow):
             return
         try:
             Path(path).write_text(md, encoding="utf-8")
-            self._set_status(f"Exported conversation to {Path(path).name}", "#10b981", state="idle")
+            self._trigger_success_pulse(f"Exported conversation to {Path(path).name}")
             if hasattr(self, "toast"):
                 self.toast.show_toast(f"Exported {Path(path).name}", kind="success", duration_ms=2600)
         except Exception as exc:
@@ -2053,6 +2088,8 @@ class UltronWindow(QMainWindow):
                 self.voice_bar.set_mode("off")
             if hasattr(self, "core_orb"):
                 self.core_orb.set_audio_level(0.0)
+            if self.core_orb.state == "speaking":
+                self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
         else:
             if hasattr(self, "voice_bar"):
                 self.voice_bar.pulse_level(0.75)
@@ -2163,6 +2200,10 @@ class UltronWindow(QMainWindow):
                     tone_mode=getattr(res, "speak_tone", "neutral"),
                     pitch_bias_pct=pitch,
                 )
+                if self.voice.is_speaking:
+                    self._set_status("Speaking neural response...", "#a78bfa", state="speaking")
+                    if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
+                        self._voice_poll_timer.start()
             else:
                 self._speak_async(
                     res.speak_text,
@@ -2190,12 +2231,14 @@ class UltronWindow(QMainWindow):
         self._append_message("ULTRON", "Action cancelled.")
 
     def _on_action_executed(self, result: dict[str, Any]) -> None:
-        self._set_status("Ctrl+Alt+U Ready", "#38bdf8", state="idle")
+        self._trigger_success_pulse("Action executed & verified")
         self._update_sources_panel(list(result.get("sources") or []))
         self._refresh_sidebar()
         self._refresh_inspector()
         msg = result.get("message") or result.get("raw_output") or json.dumps(result, indent=2)
         self._append_message("ULTRON", str(msg), badge="EXECUTED")
+        if hasattr(self, "toast"):
+            self.toast.show_toast("Action executed successfully", kind="success", duration_ms=2600)
         if self.cfg.voice.tts_enabled:
             self._speak_async("Action completed.")
 
@@ -2221,6 +2264,7 @@ class UltronWindow(QMainWindow):
             self.voice_bar.pulse_level(0.78)
         if hasattr(self, "core_orb"):
             self.core_orb.set_audio_level(0.55)
+        self._set_status("Speaking neural response...", "#a78bfa", state="speaking")
         worker = TaskWorker(
             lambda: self.voice.speak_sentences(
                 text,
@@ -2233,6 +2277,9 @@ class UltronWindow(QMainWindow):
             lambda: (
                 self.voice_bar.set_mode("off") if hasattr(self, "voice_bar") and not self.voice.is_speaking else None,
                 self.core_orb.set_audio_level(0.0) if hasattr(self, "core_orb") and not self.voice.is_speaking else None,
+                self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
+                if not self.voice.is_speaking and self.core_orb.state == "speaking"
+                else None,
             )
         )
         self._track_worker(worker)
