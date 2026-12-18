@@ -13,7 +13,17 @@ from ultron.config import UltronConfig, save_config
 from ultron.core.agent_builder import AgentBuilder
 from ultron.core.butler import AIButler
 from ultron.core.llm_providers import extract_json_object
-from ultron.core.safety import PendingAction, RiskLevel, check_command_safety, eval_safe_math, is_within_dir
+from ultron.core.safety import (
+    CrisisAssessment,
+    PendingAction,
+    RiskLevel,
+    assess_conversational_safety,
+    build_crisis_system_directive,
+    check_command_safety,
+    eval_safe_math,
+    is_within_dir,
+    synthesize_crisis_response,
+)
 from ultron.core.cognition import analyze_cognition, polish_response_text, synthesize_cognitive_response
 from ultron.core.voice import compose_spoken_response
 from ultron.skills import (
@@ -142,7 +152,17 @@ class UltronBrain:
             msg = "Blocked: that command matches a destructive system operation."
             return BrainResponse(reply=msg, speak_text=msg)
 
-        # 0. Explicit Autonomous Goal Mode (Plan -> Act -> Observe -> Verify)
+        # 0. Critical Conversational Safety & Crisis Intervention Layer (highest priority over search/tools)
+        crisis = assess_conversational_safety(text, history=self.history[:-1])
+        if crisis.is_crisis:
+            return self._handle_crisis_turn(
+                text,
+                crisis,
+                on_stream_chunk=on_stream_chunk,
+                cancel_event=cancel_event,
+            )
+
+        # 0a. Explicit Autonomous Goal Mode (Plan -> Act -> Observe -> Verify)
         explicit_goal = re.match(
             r"^(?:run\s+task|execute\s+goal|run\s+autonomous(?:ly)?|goal\s*:|autonomously\s+do|complete\s+goal)\s+(.+)$",
             text,
@@ -162,8 +182,8 @@ class UltronBrain:
             msg = "There's no previous repeatable action in this session yet—tell me what you'd like me to do."
             return self._finalize(BrainResponse(reply=msg, speak_text=msg), user_text=text, action_name="clarify")
 
-        # 1. Deterministic fast intent routing (skipped when user is being sarcastic so vents don't hijack tools)
-        if not cog.emotion.is_sarcastic:
+        # 1. Deterministic fast intent routing (skipped during sarcasm, emotional distress, or topic resets)
+        if not cog.emotion.is_sarcastic and not cog.is_topic_shift and cog.intent_category != "emotional_support":
             chained = self._try_chained_steps(text)
             if chained is not None:
                 res = self._run_chained_intents(chained, original_text=text)
@@ -171,14 +191,20 @@ class UltronBrain:
 
             intent = self._route_offline_intent(text)
             if intent is not None:
-                res = self._execute_intent(intent, original_text=text)
                 act_name = str(intent.get("action", ""))
-                if res.pending_action is None and act_name not in {"smalltalk", "help", "set_llm", "clear_memory"}:
-                    self._last_safe_intent = dict(intent)
-                return self._finalize(res, user_text=text, action_name=act_name, cog=cog)
+                # When a live LLM is active, allow casual conversational smalltalk (except identity) to flow via natural LLM chat
+                if not (
+                    act_name == "smalltalk"
+                    and intent.get("kind") != "identity"
+                    and self.butler.llm.has_fast_llm()
+                ):
+                    res = self._execute_intent(intent, original_text=text)
+                    if res.pending_action is None and act_name not in {"smalltalk", "help", "set_llm", "clear_memory"}:
+                        self._last_safe_intent = dict(intent)
+                    return self._finalize(res, user_text=text, action_name=act_name, cog=cog)
 
             # Auto-escalate compound action goals ('... and save report', '... and add task ...') to autonomous runner
-            if re.search(
+            if cog.intent_category != "casual_conversation" and re.search(
                 r"\band\s+(?:save|write|export|create)\s+(?:a\s+)?(?:report|summary|file|doc|cheatsheet|cheat\s*sheet)|"
                 r"\band\s+(?:add\s+(?:a\s+)?task|remember|save\s+note)\b",
                 text,
@@ -459,6 +485,66 @@ class UltronBrain:
             ok=False,
         )
 
+    def _handle_crisis_turn(
+        self,
+        text: str,
+        crisis: CrisisAssessment,
+        *,
+        on_stream_chunk: Any = None,
+        cancel_event: Any = None,
+    ) -> BrainResponse:
+        """Handle high-risk emotional/safety statements with crisis-first protocol and zero web/tool hijacks."""
+        reply = ""
+        if self.butler.llm.has_fast_llm():
+            sys_prompt = build_crisis_system_directive(crisis, user_name=self.config.user_name)
+            msgs = list(self.history[-10:])
+            if not msgs or msgs[-1].get("content", "").strip() != text.strip():
+                msgs.append({"role": "user", "content": text})
+            if on_stream_chunk is not None:
+                chunks: list[str] = []
+                for ch in self.butler.llm.generate_stream(
+                    text,
+                    system_prompt=sys_prompt,
+                    temperature=0.3,
+                    max_tokens=450,
+                    messages=msgs,
+                ):
+                    if cancel_event is not None and cancel_event.is_set():
+                        break
+                    chunks.append(ch)
+                    on_stream_chunk(ch)
+                reply = "".join(chunks).strip()
+            else:
+                res = self.butler.llm.generate_messages(
+                    msgs,
+                    system_prompt=sys_prompt,
+                    temperature=0.3,
+                    max_tokens=450,
+                )
+                if res.ok:
+                    reply = res.text.strip()
+
+        # Verify critical safety guidance is present; otherwise guarantee deterministic safety response
+        r_low = reply.lower()
+        has_safety_anchor = bool(
+            reply
+            and any(w in r_low for w in ("safe", "distance", "emergency", "988", "112", "911", "trusted", "weapon"))
+        )
+        if not has_safety_anchor:
+            reply = synthesize_crisis_response(crisis, text, user_name=self.config.user_name)
+
+        return self._finalize(
+            BrainResponse(
+                reply=reply,
+                speak_text=reply,
+                speak_emotion="stressed_anxious",
+                speak_tone="empathetic",
+            ),
+            user_text="",  # Never learn preferences or inject habits on a crisis turn
+            action_name="critical_safety",
+            ok=True,
+        )
+
     def _run_autonomous_goal(
         self, goal: str, on_progress: Any = None, source_text: str = ""
     ) -> BrainResponse:
@@ -541,9 +627,21 @@ class UltronBrain:
         self.history.append({"role": "assistant", "content": res.reply})
         self.butler.memory.log_message("assistant", res.reply, session_id=self.session_id)
         if user_text:
+            proj = self.butler.get_active_project()
+            proj_name = proj["name"] if proj else ""
             self.butler.subconscious.reflect_on_turn(
-                user_text, res.reply, action_name=action_name, ok=ok, defer_llm=True
+                user_text,
+                res.reply,
+                action_name=action_name,
+                ok=ok,
+                defer_llm=True,
+                session_id=self.session_id,
+                project_name=proj_name,
             )
+            try:
+                self.butler.subconscious.maybe_summarize_session(self.session_id, project_name=proj_name)
+            except Exception:
+                pass
         return res
 
     def _route_offline_intent(self, text: str) -> dict[str, Any] | None:
@@ -2545,6 +2643,48 @@ class UltronBrain:
             return {"action": "subconscious_forget_topic", "topic": forget_topic.group(1).strip()}
         if re.search(r"\b(?:consolidate|cleanup|deduplicate)\s+(?:subconscious|memories?)\b", low):
             return {"action": "subconscious_consolidate"}
+        disc_time = re.search(
+            r"\bwhat\s+did\s+we\s+discuss\s+(yesterday|today|last\s+week|this\s+week|(\d+)\s+days?\s+ago)\b",
+            low,
+        )
+        if disc_time:
+            phrase = disc_time.group(1)
+            days = 1 if "yesterday" in phrase or "today" in phrase else (7 if "week" in phrase else int(disc_time.group(2) or 7))
+            return {"action": "memory_search_conversations", "query": "", "days": days}
+        if re.search(r"\bremember\s+what\s+i\s+told\s+you\s+(yesterday|earlier|before|last\s+week)\b", low):
+            days = 2 if "yesterday" in low else (7 if "week" in low else None)
+            return {"action": "memory_search_conversations", "query": "", "days": days}
+        if re.search(r"\b(?:continue|pick\s+up)\s+(?:from\s+)?where\s+we\s+(?:left\s+off|stopped)\b", low):
+            return {"action": "memory_continue_session"}
+        if re.search(r"\bdo\s+you\s+remember\s+the\s+(?:problem|issue|bug|challenge)\s+i\s+was\s+facing\b", low):
+            return {"action": "memory_search_conversations", "query": "problem", "days": None}
+        if re.search(r"\bcompare\s+(?:this|that)\s+with\s+what\s+we\s+discussed\s+(?:earlier|before)\b", low):
+            return {"action": "memory_summarize_topic", "topic": ""}
+        find_conv = re.search(
+            r"^(?:find\s+(?:the\s+)?conversation\s+(?:where\s+we\s+discussed|about)|show\s+me\s+where\s+we\s+discussed|when\s+did\s+we\s+(?:last\s+)?discuss)\s+(.+?)[\?\.]*$",
+            text,
+            re.IGNORECASE,
+        )
+        if find_conv:
+            return {"action": "memory_search_conversations", "query": find_conv.group(1).strip(), "days": None}
+        if re.search(r"\bwhat\s+decisions\s+have\s+we\s+made\b", low):
+            return {"action": "memory_summarize_topic", "topic": "decisions"}
+        sum_topic = re.search(
+            r"^summarize\s+(?:everything\s+)?(?:we\s+(?:have\s+)?discussed\s+about|about)\s+(.+?)[\?\.]*$",
+            text,
+            re.IGNORECASE,
+        )
+        if sum_topic:
+            return {"action": "memory_summarize_topic", "topic": sum_topic.group(1).strip()}
+        upd_mem = re.search(
+            r"^update\s+what\s+you\s+remember\s+about\s+([^:]+?)(?:\s+to\s+|\s*:\s*)(.+)$",
+            text,
+            re.IGNORECASE,
+        )
+        if upd_mem:
+            return {"action": "memory_update_fact", "topic": upd_mem.group(1).strip(), "fact": upd_mem.group(2).strip()}
+        if re.search(r"\b(?:backup\s+memory|backup\s+memories|verify\s+memory\s+integrity)\b", low):
+            return {"action": "memory_backup"}
         if re.search(r"\b(?:list\s+goal\s+runs|goal\s+history|autonomous\s+history)\b", low):
             return {"action": "list_goal_runs"}
 
@@ -2927,16 +3067,18 @@ class UltronBrain:
         if action == "smalltalk":
             kind = str(intent.get("kind", "greet"))
             if kind == "thanks":
-                reply = f"You're welcome, {self.config.user_name}. Ready whenever you need me."
+                reply = "You're welcome—let me know what you'd like to tackle next."
             elif kind == "identity":
                 reply = (
-                    f"I'm **ULTRON**, your Windows 11 AI Butler — built to manage your PC, surf the web via Edge, "
-                    f"run multi-LLM & RAG workflows, and execute multi-step autonomous tasks. Ask for `help` to see my full toolkit."
+                    "I'm **ULTRON**, your personal AI companion and Windows 11 butler — built for natural conversation, "
+                    "problem-solving, coding, web research via Edge, and PC automation."
                 )
             elif kind == "bye":
-                reply = f"Standing by, {self.config.user_name}. Press `Ctrl+Alt+U` anytime you need me."
+                reply = "Standing by whenever you need me. Take care."
             elif kind == "ack":
-                reply = f"Understood, {self.config.user_name}. Ready for your next instruction."
+                reply = "Got it. Ready whenever you are."
+            elif re.match(r"^(?:hey|hi|hello)\b", original_text.strip(), re.I) and "how are" not in original_text.lower():
+                reply = "Hey there—what's on your mind today?"
             else:
                 reply = f"Doing well and all systems online, {self.config.user_name}. How can I help you today?"
             return BrainResponse(reply=reply, speak_text=reply)
@@ -4763,6 +4905,78 @@ class UltronBrain:
         if action == "subconscious_consolidate":
             removed = self.butler.memory.consolidate_subconscious()
             return BrainResponse(reply=f"Consolidated subconscious memory (removed **{removed}** redundant duplicate(s)).")
+
+        if action == "memory_search_conversations":
+            q = str(intent.get("query", "")).strip()
+            days = intent.get("days")
+            proj = self.butler.get_active_project()
+            proj_name = proj["name"] if proj else ""
+            hits = self.butler.memory.search_conversations_advanced(
+                query=q, days=days, project_name="", limit=8
+            )
+            if not hits:
+                scope = f"in the last {days} day(s)" if days else f"matching `{q}`"
+                return BrainResponse(reply=f"I couldn't find any past conversations {scope}.")
+            lines = []
+            for h in hits:
+                when = str(h.get("matched_at") or h.get("session_updated_at") or "")[:16]
+                snippet = str(h.get("matched_content") or h.get("summary") or "").replace("\n", " ")[:110]
+                lines.append(f"- **`{h['session_id']}`** ({h.get('title', 'Chat')}, {when}): {snippet}")
+            header = f"**Matching Conversations**{f' for `{q}`' if q else ''}:"
+            return BrainResponse(reply=header + "\n" + "\n".join(lines))
+
+        if action == "memory_continue_session":
+            convs = self.butler.memory.search_conversations_advanced(query="", limit=4)
+            other = [c for c in convs if c.get("session_id") != self.session_id and (c.get("summary") or c.get("matched_content"))]
+            target = other[0] if other else (convs[0] if convs else None)
+            if not target:
+                return BrainResponse(reply="We don't have an earlier saved session to resume yet—tell me what you'd like to continue working on.")
+            sid = str(target["session_id"])
+            msgs = self.butler.memory.recent_messages(limit=4, session_id=sid)
+            snippet = str(target.get("summary") or target.get("matched_content") or "")[:180]
+            tail = f"\n- **Last exchange**: `{msgs[-1]['content'][:140]}`" if msgs else ""
+            return BrainResponse(
+                reply=f"**Picking up from session `{sid}` ({target.get('title', 'Previous Chat')}):**\n- **Context**: {snippet}{tail}\n\nWhat step do you want to tackle next?"
+            )
+
+        if action == "memory_summarize_topic":
+            topic = str(intent.get("topic", "")).strip()
+            mems = self.butler.memory.recall_subconscious(topic, limit=8) if topic else self.butler.memory.list_subconscious(limit=8)
+            convs = self.butler.memory.search_conversations_advanced(query="" if topic == "decisions" else topic, limit=5)
+            parts: list[str] = []
+            if mems:
+                parts.append("**Saved Memories:**\n" + "\n".join(f"- [{m['kind']}/{m['topic']}] {m['fact']}" for m in mems))
+            if convs:
+                parts.append("**Related Conversations:**\n" + "\n".join(
+                    f"- `{c['session_id']}` ({c.get('title', 'Chat')}): {str(c.get('summary') or c.get('matched_content') or '')[:110]}"
+                    for c in convs
+                ))
+            if not parts:
+                return BrainResponse(reply=f"I have no recorded discussions or decisions about `{topic}` yet.")
+            return BrainResponse(reply="\n\n".join(parts))
+
+        if action == "memory_update_fact":
+            topic = str(intent.get("topic", "")).strip()
+            fact = str(intent.get("fact", "")).strip()
+            proj = self.butler.get_active_project()
+            proj_name = proj["name"] if proj else ""
+            matches = self.butler.memory.recall_subconscious(topic, limit=1)
+            if matches:
+                updated = self.butler.memory.update_subconscious_memory(
+                    int(matches[0]["id"]), fact, topic=topic, project_name=proj_name or None
+                )
+                return BrainResponse(reply=f"Updated memory **#{updated.get('id')}** ({topic}): *{fact}*")
+            rec = self.butler.memory.upsert_subconscious_memory(
+                "fact", topic, fact, confidence=0.9, project_name=proj_name
+            )
+            return BrainResponse(reply=f"Stored new memory **#{rec.get('id')}** ({topic}): *{fact}*")
+
+        if action == "memory_backup":
+            ok_int, status = self.butler.memory.verify_integrity()
+            backup_path = self.butler.memory.backup_database()
+            return BrainResponse(
+                reply=f"Memory integrity check: **{status}** (`{'OK' if ok_int else 'WARN'}`).\nBackup saved to `{backup_path}`."
+            )
 
         if action == "list_goal_runs":
             runs = self.butler.memory.list_goal_runs(limit=12)

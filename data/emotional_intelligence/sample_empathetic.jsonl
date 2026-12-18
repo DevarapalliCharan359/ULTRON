@@ -1,0 +1,5 @@
+{"id": "ei_001", "text": "I had a terrible day.", "emotion": "sadness", "ei_mode": "listening"}
+{"id": "ei_002", "text": "Nobody understands me.", "emotion": "loneliness", "ei_mode": "listening"}
+{"id": "ei_003", "text": "I'm so overwhelmed with everything due tomorrow.", "emotion": "anxiety", "ei_mode": "calm"}
+{"id": "ei_004", "text": "I lost all motivation to work on this project.", "emotion": "loss_of_motivation", "ei_mode": "encouragement"}
+{"id": "ei_005", "text": "I think I made a mistake.", "emotion": "disappointment", "ei_mode": "support"}

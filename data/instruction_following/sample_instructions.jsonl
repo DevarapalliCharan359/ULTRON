@@ -1,0 +1,3 @@
+{"id": "inst_001", "prompt": "Explain that in simpler terms", "requires_prior_turn": true}
+{"id": "inst_002", "prompt": "Convert that into a checklist", "requires_prior_turn": true}
+{"id": "inst_003", "prompt": "Summarize everything we discussed about Python", "expected_action": "memory_summarize_topic"}

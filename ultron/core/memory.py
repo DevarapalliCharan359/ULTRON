@@ -134,6 +134,22 @@ class ButlerMemory:
             cols = [r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
             if "session_id" not in cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN session_id TEXT DEFAULT 'default'")
+            session_cols = [r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
+            if "summary" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN summary TEXT DEFAULT ''")
+            if "topics" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN topics TEXT DEFAULT ''")
+            if "project_name" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN project_name TEXT DEFAULT ''")
+            if "summary_msg_count" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN summary_msg_count INTEGER DEFAULT 0")
+            sub_cols = [r["name"] for r in conn.execute("PRAGMA table_info(subconscious_memories)").fetchall()]
+            if "project_name" not in sub_cols:
+                conn.execute("ALTER TABLE subconscious_memories ADD COLUMN project_name TEXT DEFAULT ''")
+            if "source_session_id" not in sub_cols:
+                conn.execute("ALTER TABLE subconscious_memories ADD COLUMN source_session_id TEXT DEFAULT ''")
+            if "importance" not in sub_cols:
+                conn.execute("ALTER TABLE subconscious_memories ADD COLUMN importance REAL DEFAULT 0.8")
             now = _utc_now()
             conn.execute(
                 "INSERT OR IGNORE INTO sessions (id, title, created_at, updated_at) VALUES ('default', 'General Butler', ?, ?)",
@@ -549,13 +565,25 @@ class ButlerMemory:
 
     # --- Subconscious Memory, Cognitive Feed & Autonomous Goal Runs ---
     def upsert_subconscious_memory(
-        self, kind: str, topic: str, fact: str, confidence: float = 0.85
+        self,
+        kind: str,
+        topic: str,
+        fact: str,
+        confidence: float = 0.85,
+        project_name: str = "",
+        source_session_id: str = "",
+        importance: float = 0.8,
     ) -> dict[str, Any]:
+        """Insert or reinforce a subconscious memory."""
+        clean_kind = (kind or "fact").strip()[:40]
+        clean_topic = (topic or "general").strip()[:80]
+        clean_fact = (fact or "").strip()[:500]
+        clean_proj = (project_name or "").strip()[:120]
+        clean_sess = (source_session_id or "").strip()[:120]
+        if not clean_fact:
+            return {}
         import re
 
-        clean_kind = kind.strip() or "fact"
-        clean_topic = topic.strip()[:80] or "general"
-        clean_fact = fact.strip()[:500]
         low_fact = clean_fact.lower()
         now = _utc_now()
         with self._connect() as conn:
@@ -565,7 +593,7 @@ class ButlerMemory:
                     "DELETE FROM subconscious_memories WHERE lower(topic) = 'profile' AND (lower(fact) LIKE '%my name is%' OR lower(fact) LIKE '%call me%') AND lower(fact) != lower(?)",
                     (clean_fact,),
                 )
-            # Belief revision: declarative key-value statements ('my editor is Neovim') supersede prior values for the same key
+            # Belief revision: declarative key-value statements ('my editor is Neovim') supersede prior values
             m_kv = re.match(r"^(?:my\s+)([a-z0-9 _-]{2,32})\s+is\s+.+$", low_fact)
             if m_kv:
                 kv_key = self._escape_like(m_kv.group(1).strip())
@@ -573,7 +601,7 @@ class ButlerMemory:
                     "DELETE FROM subconscious_memories WHERE (lower(fact) LIKE ? ESCAPE '\\' OR lower(fact) LIKE ? ESCAPE '\\') AND lower(fact) != lower(?)",
                     (f"my {kv_key} is %", f"{kv_key} is %", clean_fact),
                 )
-            # Belief revision: opposite preferences ('never use X' vs 'i prefer X' / 'always use X') reconcile cleanly
+            # Belief revision: opposite preferences ('never use X' vs 'i prefer X' / 'always use X')
             if clean_kind.lower() == "preference":
                 m_neg = re.search(r"\b(?:never\s+use|i\s+hate|i\s+dislike|don'?t\s+ever)\s+([^,.;!\n]+)", low_fact)
                 m_pos = re.search(r"\b(?:i\s+prefer|i\s+like|always\s+use|please\s+always)\s+([^,.;!\n]+)", low_fact)
@@ -593,46 +621,113 @@ class ButlerMemory:
                         )
 
             existing = conn.execute(
-                "SELECT * FROM subconscious_memories WHERE lower(topic) = lower(?) AND lower(fact) = lower(?) LIMIT 1",
-                (clean_topic, clean_fact),
+                "SELECT * FROM subconscious_memories WHERE lower(fact) = lower(?) LIMIT 1",
+                (clean_fact,),
             ).fetchone()
+            if not existing and " is " in clean_fact.lower():
+                prefix = clean_fact.lower().split(" is ", 1)[0].strip() + " is %"
+                existing = conn.execute(
+                    "SELECT * FROM subconscious_memories WHERE lower(fact) LIKE ? LIMIT 1",
+                    (prefix,),
+                ).fetchone()
             if existing:
+                new_conf = min(1.0, max(float(existing["confidence"]), float(confidence)) + 0.03)
+                new_imp = min(1.0, max(float(existing["importance"] or 0.8), float(importance)))
+                proj_val = clean_proj or (existing["project_name"] or "")
+                sess_val = clean_sess or (existing["source_session_id"] or "")
                 conn.execute(
-                    "UPDATE subconscious_memories SET hits = hits + 1, confidence = ?, updated_at = ? WHERE id = ?",
-                    (min(1.0, max(float(existing["confidence"]), float(confidence))), now, existing["id"]),
+                    """
+                    UPDATE subconscious_memories
+                    SET fact = ?, hits = hits + 1, confidence = ?, importance = ?, project_name = ?, source_session_id = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (clean_fact, new_conf, new_imp, proj_val, sess_val, now, existing["id"]),
                 )
                 row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (existing["id"],)).fetchone()
                 return dict(row) if row else {}
             cur = conn.execute(
                 """
-                INSERT INTO subconscious_memories (kind, topic, fact, confidence, hits, created_at, updated_at)
-                VALUES (?, ?, ?, ?, 1, ?, ?)
+                INSERT INTO subconscious_memories
+                (kind, topic, fact, confidence, hits, project_name, source_session_id, importance, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
                 """,
-                (clean_kind, clean_topic, clean_fact, float(confidence), now, now),
+                (clean_kind, clean_topic, clean_fact, float(confidence), clean_proj, clean_sess, float(importance), now, now),
             )
             row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (cur.lastrowid,)).fetchone()
             return dict(row) if row else {}
 
-    def recall_subconscious(self, query: str = "", limit: int = 8) -> list[dict[str, Any]]:
+    def update_subconscious_memory(
+        self,
+        mem_id: int,
+        fact: str,
+        topic: str | None = None,
+        project_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Update an existing subconscious memory in-place."""
+        clean_fact = (fact or "").strip()[:500]
+        if not clean_fact:
+            return {}
+        now = _utc_now()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM subconscious_memories WHERE id = ?",
+                (int(mem_id),),
+            ).fetchone()
+            if not existing:
+                return {}
+            new_topic = (topic.strip()[:80] if topic is not None else existing["topic"])
+            new_proj = (project_name.strip()[:120] if project_name is not None else (existing["project_name"] or ""))
+            conn.execute(
+                "UPDATE subconscious_memories SET fact = ?, topic = ?, project_name = ?, updated_at = ? WHERE id = ?",
+                (clean_fact, new_topic, new_proj, now, int(mem_id)),
+            )
+            row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (int(mem_id),)).fetchone()
+            return dict(row) if row else {}
+
+    def recall_subconscious(
+        self,
+        query: str = "",
+        limit: int = 8,
+        project_name: str = "",
+        cross_project: bool = False,
+    ) -> list[dict[str, Any]]:
         if not query or not isinstance(query, str):
             return []
         tokens = [t.lower() for t in query.split() if len(t) >= 3][:8]
+        clean_proj = (project_name or "").strip().lower()
         with self._connect() as conn:
             rows = [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT * FROM subconscious_memories ORDER BY hits DESC, updated_at DESC LIMIT 80"
+                    "SELECT * FROM subconscious_memories ORDER BY hits DESC, updated_at DESC LIMIT 120"
                 ).fetchall()
+            ]
+        if clean_proj and not cross_project:
+            rows = [
+                r
+                for r in rows
+                if not (r.get("project_name") or "").strip()
+                or (r.get("project_name") or "").strip().lower() == clean_proj
             ]
         if not tokens:
             return rows[:limit]
         scored: list[tuple[float, dict[str, Any]]] = []
-        for r in rows:
-            hay = f"{r['topic']} {r['fact']} {r['kind']}".lower()
+        for idx, r in enumerate(rows):
+            hay = f"{r['topic']} {r['fact']} {r['kind']} {r.get('project_name', '')}".lower()
             overlap = sum(1 for t in tokens if t in hay)
             if overlap == 0:
                 continue
-            score = overlap * 2.0 + float(r.get("confidence", 0.5)) + min(3.0, 0.2 * int(r.get("hits", 1)))
+            proj_bonus = 0.6 if (clean_proj and (r.get("project_name") or "").strip().lower() == clean_proj) else 0.0
+            imp_bonus = float(r.get("importance") or 0.8) * 0.5
+            recency_bonus = max(0.0, 0.3 - (idx * 0.01))
+            score = (
+                overlap * 2.0
+                + float(r.get("confidence", 0.5))
+                + min(3.0, 0.2 * int(r.get("hits", 1)))
+                + proj_bonus
+                + imp_bonus
+                + recency_bonus
+            )
             scored.append((score, r))
         scored.sort(key=lambda item: item[0], reverse=True)
         return [r for s, r in scored[:limit] if s > 0.5]
@@ -848,6 +943,129 @@ class ButlerMemory:
                     (max(2, int(min_hits)), limit),
                 ).fetchall()
             ]
+
+    def update_session_summary(
+        self,
+        session_id: str,
+        summary: str,
+        topics: str = "",
+        project_name: str = "",
+        msg_count: int = 0,
+    ) -> None:
+        """Persist an automatic summary and topic tags for a conversation session."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE sessions
+                SET summary = ?, topics = ?, project_name = COALESCE(NULLIF(?, ''), project_name),
+                    summary_msg_count = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    (summary or "").strip()[:1500],
+                    (topics or "").strip()[:240],
+                    (project_name or "").strip()[:120],
+                    int(msg_count),
+                    _utc_now(),
+                    session_id,
+                ),
+            )
+
+    def get_session_meta(self, session_id: str) -> dict[str, Any]:
+        """Return session metadata including summary, topics, project_name, and message count."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            if not row:
+                return {}
+            data = dict(row)
+            cnt = conn.execute(
+                "SELECT COUNT(*) AS c FROM messages WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            data["message_count"] = int(cnt["c"]) if cnt else 0
+            return data
+
+    def search_conversations_advanced(
+        self,
+        query: str = "",
+        days: int | None = None,
+        project_name: str = "",
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Search past conversations by keyword, topic, project, and/or recency window (days)."""
+        clean_q = (query or "").strip()
+        clean_proj = (project_name or "").strip()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if days is not None and int(days) > 0:
+            clauses.append("m.created_at >= datetime('now', ?)")
+            params.append(f"-{int(days)} days")
+        if clean_proj:
+            clauses.append("lower(COALESCE(s.project_name, '')) = lower(?)")
+            params.append(clean_proj)
+        if clean_q:
+            like = f"%{clean_q}%"
+            clauses.append(
+                "(m.content LIKE ? OR s.title LIKE ? OR COALESCE(s.summary, '') LIKE ? OR COALESCE(s.topics, '') LIKE ?)"
+            )
+            params.extend([like, like, like, like])
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        sql = f"""
+            SELECT s.id AS session_id, s.title, s.summary, s.topics, s.project_name,
+                   s.created_at AS session_created_at, s.updated_at AS session_updated_at,
+                   m.content AS matched_content, m.role AS matched_role, m.created_at AS matched_at
+            FROM sessions s
+            LEFT JOIN messages m ON m.session_id = s.id
+            {where_sql}
+            ORDER BY COALESCE(m.created_at, s.updated_at) DESC
+            LIMIT ?
+        """
+        params.append(max(1, min(50, int(limit) * 3)))
+        with self._connect() as conn:
+            rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        seen: set[str] = set()
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            sid = r["session_id"]
+            if sid in seen:
+                continue
+            seen.add(sid)
+            results.append(r)
+            if len(results) >= limit:
+                break
+        return results
+
+    def backup_database(self, dest_path: str | Path | None = None) -> Path:
+        """Create a consistent hot SQLite backup of the persistent memory database."""
+        import shutil
+
+        if dest_path is None:
+            backup_dir = self.db_path.parent / "backups"
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            target = backup_dir / f"{self.db_path.stem}_{stamp}.db"
+        else:
+            target = Path(dest_path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as src:
+            src.commit()
+            dst = sqlite3.connect(str(target))
+            try:
+                src.backup(dst)
+                dst.commit()
+            finally:
+                dst.close()
+        return target
+
+    def verify_integrity(self) -> tuple[bool, str]:
+        """Run SQLite PRAGMA quick_check to verify database integrity."""
+        try:
+            with self._connect() as conn:
+                row = conn.execute("PRAGMA quick_check").fetchone()
+                status = str(row[0]) if row else "unknown"
+                return (status.lower() == "ok", status)
+        except Exception as exc:
+            return (False, str(exc))
 
     def close(self) -> None:
         """Close any transient state held by the SQLite memory store."""

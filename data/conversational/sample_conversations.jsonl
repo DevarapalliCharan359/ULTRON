@@ -1,0 +1,3 @@
+{"id": "conv_001", "turns": [{"role": "user", "content": "Hey ULTRON."}, {"role": "user", "content": "Nothing much, just bored."}], "intent": "casual_conversation", "ei_mode": "companionship"}
+{"id": "conv_002", "turns": [{"role": "user", "content": "Actually, forget it. Let's talk about something else."}], "intent": "casual_conversation", "topic_shift": true}
+{"id": "conv_003", "turns": [{"role": "user", "content": "Tell me something interesting."}], "intent": "casual_conversation", "suppress_web": true}
