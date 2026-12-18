@@ -172,10 +172,11 @@ def record_wav_from_device(
     sample_rate: int = 16000,
     stop_on_silence: bool = True,
     silence_threshold: float = 0.012,
-    silence_tail_sec: float = 1.2,
+    silence_tail_sec: float = 1.4,
     on_audio_level: Callable[[float], None] | None = None,
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
-    """Capture 16-bit mono PCM audio from a specific Windows waveIn device ID to a WAV file."""
+    """Capture 16-bit mono PCM audio with noise-adaptive VAD and interruption support."""
     if not _is_windows():
         return {"ok": False, "message": "WinMM recording is only supported on Windows."}
     if duration_sec <= 0 or duration_sec > 300:
@@ -199,40 +200,57 @@ def record_wav_from_device(
     if res != 0:
         return {"ok": False, "message": f"Failed to open microphone device {device_id} (WinMM error {res})."}
 
-    chunk_bytes = int(sample_rate * 0.25) * 2  # 250ms chunks
-    num_chunks = max(1, int(duration_sec / 0.25))
+    chunk_sec = 0.20
+    chunk_bytes = int(sample_rate * chunk_sec) * 2
+    num_chunks = max(1, int(duration_sec / chunk_sec))
     recorded = bytearray()
+    pre_roll = b""
     speech_detected = False
+    ambient_floor = 0.0
     quiet_chunks = 0
-    quiet_limit = max(2, int(silence_tail_sec / 0.25))
+    quiet_limit = max(3, int(silence_tail_sec / chunk_sec))
 
     try:
         winmm.waveInStart(h_wave_in)
-        for _ in range(num_chunks):
+        for idx in range(num_chunks):
+            if cancel_event is not None and cancel_event.is_set():
+                break
             buf = ctypes.create_string_buffer(chunk_bytes)
             hdr = WAVEHDR(lpData=ctypes.cast(buf, ctypes.c_void_p), dwBufferLength=chunk_bytes)
             winmm.waveInPrepareHeader(h_wave_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
             winmm.waveInAddBuffer(h_wave_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
             deadline = time.monotonic() + 1.0
             while (hdr.dwFlags & 0x01) == 0 and time.monotonic() < deadline:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
                 time.sleep(0.02)
             winmm.waveInUnprepareHeader(h_wave_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
             data = buf.raw[: hdr.dwBytesRecorded]
             if data:
-                recorded.extend(data)
                 rms = compute_pcm16_rms(data)
                 if on_audio_level is not None:
                     try:
                         on_audio_level(audio_rms_to_level(rms))
                     except Exception:
                         pass
-                if rms >= silence_threshold:
+                if not speech_detected:
+                    ambient_floor = rms if idx == 0 else (0.75 * ambient_floor + 0.25 * rms)
+                eff_threshold = max(float(silence_threshold), min(0.06, ambient_floor * 2.2))
+                if rms >= eff_threshold:
+                    if not speech_detected and pre_roll:
+                        recorded.extend(pre_roll)
                     speech_detected = True
                     quiet_chunks = 0
-                elif speech_detected and stop_on_silence:
-                    quiet_chunks += 1
-                    if quiet_chunks >= quiet_limit:
-                        break
+                    recorded.extend(data)
+                else:
+                    if speech_detected:
+                        recorded.extend(data)
+                        if stop_on_silence:
+                            quiet_chunks += 1
+                            if quiet_chunks >= quiet_limit:
+                                break
+                    else:
+                        pre_roll = data
         winmm.waveInStop(h_wave_in)
     finally:
         winmm.waveInReset(h_wave_in)
@@ -263,6 +281,7 @@ def play_wav_to_device(
     wav_path: str | Path,
     device_id: int = -1,
     on_audio_level: Callable[[float], None] | None = None,
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Play a WAV file to a specific Windows waveOut device ID."""
     if not _is_windows():
@@ -314,6 +333,8 @@ def play_wav_to_device(
         sample_window = max(1, int(framerate * 0.05))
         last_window = -1
         while (hdr.dwFlags & 0x01) == 0 and time.monotonic() < deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                break
             if on_audio_level is not None and sampwidth == 2:
                 current_frame = max(0, int((time.monotonic() - started_at) * framerate))
                 window_idx = current_frame // sample_window
@@ -326,7 +347,7 @@ def play_wav_to_device(
                     except Exception:
                         pass
                     last_window = window_idx
-            time.sleep(0.04)
+            time.sleep(0.03)
         winmm.waveOutUnprepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
     finally:
         winmm.waveOutReset(h_wave_out)

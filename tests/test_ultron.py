@@ -113,6 +113,11 @@ class TestButlerMemoryAndRAG(unittest.TestCase):
             mem.log_message("user", "Hello Alpha", session_id=sess["id"])
             self.assertEqual(len(mem.recent_messages(session_id=sess["id"])), 1)
             self.assertGreaterEqual(len(mem.list_sessions()), 2)
+            sess_beta = mem.create_session("Beta Sprint")
+            self.assertTrue(mem.set_session_pinned(sess["id"], True))
+            self.assertEqual(mem.list_sessions()[0]["id"], sess["id"])
+            self.assertEqual(mem.search_sessions("Alpha")[0]["id"], sess["id"])
+            self.assertTrue(mem.set_session_pinned(sess["id"], False))
             mem.register_project("sample_proj", str(proj_dir), stack="Python")
             task = mem.add_task("Write unit tests", project_name="sample_proj")
             self.assertEqual(task["status"], "pending")
@@ -364,7 +369,7 @@ class TestEmailAndBrainRouting(unittest.TestCase):
         self.assertIn("https://en.wikipedia.org/wiki/Avengers:_Doomsday", res_cited["message"])
 
     @patch("ultron.skills.web_agent.validate_url", return_value=(True, "https://www.youtube.com/results?search_query=mrwhoosetheboss", ""))
-    @patch("ultron.skills.web_agent._HTTP_SESSION.get")
+    @patch("ultron.skills.web_agent.requests.get")
     def test_youtube_channel_fuzzy_match_without_channel_word(self, mock_get: object, mock_val: object) -> None:
         fake_html = (
             '{"channelRenderer":{"channelId":"UCMiJRAwDNSNzuYeN2uWa0pA","canonicalBaseUrl":"/@Mrwhosetheboss"}},'
@@ -3144,21 +3149,24 @@ class TestAutonomousAndSubconscious(unittest.TestCase):
 
 
 class TestPremiumUI(unittest.TestCase):
-    """Tests for the redesigned dark-glass UI theme, neural core, smart input, chat canvas & HUD."""
+    """Tests for ULTRON's workspace theme, accessible motion, smart input, and chat canvas."""
 
     def test_theme_tokens_assets_and_stylesheet(self) -> None:
-        from ultron.ui.theme import PALETTE, build_ultron_stylesheet, get_state_meta
+        from ultron.ui.theme import STATE_META, build_ultron_stylesheet, get_state_meta
 
-        self.assertIn("bg_base", PALETTE)
-        for state in ("idle", "listening", "thinking", "responding", "executing", "error"):
+        self.assertEqual(len(STATE_META), 8)
+        for state in ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error"):
             meta = get_state_meta(state)
             self.assertIn("accent", meta)
             self.assertIn("badge", meta)
-        self.assertEqual(get_state_meta("unknown_state")["badge"], "STANDBY")
-        qss = build_ultron_stylesheet()
+        self.assertEqual(get_state_meta("unknown_state")["badge"], "READY")
+        qss = build_ultron_stylesheet("dark", "violet")
         self.assertIn("QFrame#InputDock", qss)
-        self.assertIn("QComboBox::down-arrow", qss)
-        self.assertIn("QCheckBox::indicator:checked", qss)
+        self.assertIn("#111116", qss)
+        self.assertIn("#9b8afb", qss)
+        light_qss = build_ultron_stylesheet("light", "green")
+        self.assertIn("#f7f7fa", light_qss)
+        self.assertIn("#72b99a", light_qss)
 
         assets_dir = Path(__file__).resolve().parent.parent / "ultron" / "ui" / "assets"
         self.assertTrue((assets_dir / "chevron_down.svg").is_file())
@@ -3257,11 +3265,11 @@ class TestPremiumUI(unittest.TestCase):
             ):
                 win = ui_app.UltronWindow()
                 try:
-                    self.assertGreaterEqual(win.chat_view.message_count(), 1)
+                    self.assertEqual(win.chat_view.message_count(), 0)
                     win.chat_view.start_stream()
                     win.chat_view.update_stream("Partial answer...")
                     win.chat_view.finish_stream("Final answer.", badge="0.12s")
-                    self.assertGreaterEqual(win.chat_view.message_count(), 2)
+                    self.assertEqual(win.chat_view.message_count(), 1)
                     win.chat_view.start_stream()
                     win.chat_view.cancel_stream()
                     win._toggle_reduced_motion(True)
@@ -3275,6 +3283,53 @@ class TestPremiumUI(unittest.TestCase):
                     win._force_quit = True
                     win.close()
                     app.processEvents()
+
+    def test_settings_voice_preview_uses_unsaved_selection(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ultron.config import UltronConfig, load_config
+        from ultron.ui import app as ui_app
+
+        app = QApplication.instance() or QApplication(["ultron", "-platform", "offscreen"])
+        cfg = UltronConfig()
+        self.assertEqual(cfg.voice.edge_tts_voice, "en-GB-RyanNeural")
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy_cfg = Path(tmp) / "config.json"
+            legacy_cfg.write_text(
+                json.dumps({"voice": {"edge_tts_voice": "en-US-AndrewMultilingualNeural"}}), encoding="utf-8"
+            )
+            self.assertEqual(load_config(legacy_cfg).voice.edge_tts_voice, "en-GB-RyanNeural")
+        cfg.voice.tts_enabled = True
+        dialog = ui_app.SettingsDialog(cfg)
+        try:
+            labels = [dialog.settings_tabs.tabText(i) for i in range(dialog.settings_tabs.count())]
+            self.assertIn("Privacy && Butler", labels)
+            self.assertIn("Tools && Integrations", labels)
+            dialog.tts_backend_combo.setCurrentText("edge_tts")
+            dialog.edge_tts_voice.setCurrentText("en-GB-RyanNeural")
+            dialog.tts_pitch.setValue(7)
+            with patch("ultron.core.voice.VoiceEngine") as engine_type:
+                dialog.voice_preview_btn.click()
+                worker = dialog._preview_worker
+                self.assertIsNotNone(worker)
+                self.assertTrue(worker.wait(3000))
+                app.processEvents()
+                preview_cfg = engine_type.call_args.args[0]
+                self.assertEqual(preview_cfg.tts_backend, "edge_tts")
+                self.assertEqual(preview_cfg.edge_tts_voice, "en-GB-RyanNeural")
+                self.assertEqual(preview_cfg.pitch_bias_pct, 7)
+                dialog.edge_tts_voice.setCurrentText("en-GB-ThomasNeural")
+                dialog.voice_preview_btn.click()
+                second_worker = dialog._preview_worker
+                self.assertTrue(second_worker.wait(3000))
+                app.processEvents()
+                engine_type.assert_called_once()
+                engine_type.return_value.stop_speaking.assert_called_once()
+                self.assertEqual(engine_type.return_value.speak.call_count, 2)
+                dialog._stop_voice_preview()
+                engine_type.return_value.shutdown.assert_called_once()
+        finally:
+            dialog.close()
+            app.processEvents()
 
 
 class TestChittiInspiredUpgrades(unittest.TestCase):
@@ -3334,7 +3389,8 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
             cfg.butler.rag_db_path = str(tp / "r.db")
             butler = AIButler(cfg)
             try:
-                butler.register_project(str(proj_dir))
+                with patch("ultron.core.butler.save_config"):
+                    butler.register_project(str(proj_dir))
                 sys_p, _msgs, _temp, rag_ctx = butler.prepare_chat_payload("How does compute_tax work?")
                 self.assertIn('<untrusted source="project_rag">', sys_p)
                 self.assertIn("compute_tax", rag_ctx)
@@ -3361,6 +3417,10 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
         self.assertIn("versus", cleaned)
         self.assertIn("to", cleaned)
         self.assertNotIn("https://example.com", cleaned)
+        long_reply = " ".join(f"Complete sentence number {i} stays in the spoken reply." for i in range(1, 240))
+        self.assertGreater(len(long_reply), 10000)
+        self.assertEqual(_clean_for_speech(long_reply, max_chars=None), long_reply)
+        self.assertEqual(compose_spoken_response(long_reply), long_reply)
 
         # Streaming prefix splits on sentence boundary without splitting inside ``` code blocks
         self.assertEqual(cut_speakable_prefix("First sentence. Second half", final=False), len("First sentence. "))
@@ -3378,21 +3438,91 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
         self.assertIn("<prosody", ssml)
         self.assertIn("<break time=", ssml)
 
-        ve = VoiceEngine(VoiceConfig(tts_enabled=True, tts_backend="system_speech", stream_speech=True))
+        ve = VoiceEngine(
+            VoiceConfig(tts_enabled=True, tts_backend="system_speech", stream_speech=True, pitch_bias_pct=7)
+        )
         try:
-            with patch.object(ve, "speak_sentences") as mock_speak:
+            with patch.object(ve, "_ensure_stream_worker"):
                 ve.start_stream_speech()
                 tok_before = ve._stream_token
                 q1 = ve.feed_stream("First spoken line. Still typing", final=False)
-                self.assertEqual(q1, 1)
+                self.assertEqual(q1, 0)
                 self.assertGreater(ve.streamed_chars, 0)
                 q2 = ve.feed_stream("First spoken line. Still typing part two!", final=True)
                 self.assertEqual(q2, 1)
+                queued = ve._stream_queue.get_nowait()
+                self.assertIn("First spoken line", queued[1])
+                self.assertIn("part two", queued[1])
                 ve.stop_speaking()
                 self.assertGreater(ve._stream_token, tok_before)
-                mock_speak.assert_not_called()
+
+                ve.start_stream_speech()
+                very_long = " ".join(f"Complete sentence number {i} remains available." for i in range(1, 240))
+                q3 = ve.feed_stream(very_long, final=True)
+                self.assertEqual(q3, 1)
+                queued_long = ve._stream_queue.get_nowait()[1]
+                self.assertGreater(len(queued_long), 10000)
+                self.assertTrue(queued_long.endswith("remains available."))
         finally:
             ve.shutdown()
+
+        speak_once = VoiceEngine(VoiceConfig(tts_enabled=True, tts_backend="system_speech", stream_speech=True))
+        try:
+            with patch.object(speak_once, "speak") as mock_speak:
+                speak_once.speak_sentences("First sentence. Second sentence. Third sentence.")
+            mock_speak.assert_called_once()
+            self.assertEqual(mock_speak.call_args.args[0], "First sentence. Second sentence. Third sentence.")
+        finally:
+            speak_once.shutdown()
+
+    def test_edge_tts_audio_buffer_orders_chunks_and_times_out(self) -> None:
+        import asyncio
+        import sys
+        from types import ModuleType
+
+        from ultron.config import VoiceConfig
+        from ultron.core.voice import EDGE_TTS_CHUNK_TIMEOUT_SEC, VoiceEngine
+
+        voice = VoiceEngine(VoiceConfig(tts_enabled=True, tts_backend="edge_tts"))
+
+        class OrderedCommunicate:
+            def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+                pass
+
+            def stream(self) -> Any:
+                async def _chunks() -> Any:
+                    for part in (b"first-", b"second-", b"third"):
+                        yield {"type": "audio", "data": part}
+
+                return _chunks()
+
+        edge_module = ModuleType("edge_tts")
+        edge_module.Communicate = OrderedCommunicate  # type: ignore[attr-defined]
+        try:
+            with patch.dict(sys.modules, {"edge_tts": edge_module}), patch(
+                "ultron.core.voice.importlib.util.find_spec", return_value=object()
+            ):
+                audio_path = voice._synthesize_edge_file("sample", generation=voice._speech_generation)
+                self.assertIsNotNone(audio_path)
+                self.assertEqual(audio_path.read_bytes(), b"first-second-third")
+                audio_path.unlink()
+
+                class SlowCommunicate:
+                    def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+                        pass
+
+                    def stream(self) -> Any:
+                        async def _chunks() -> Any:
+                            await asyncio.sleep(0.2)
+                            yield {"type": "audio", "data": b"late"}
+
+                        return _chunks()
+
+                edge_module.Communicate = SlowCommunicate  # type: ignore[attr-defined]
+                with patch("ultron.core.voice.EDGE_TTS_CHUNK_TIMEOUT_SEC", min(0.005, EDGE_TTS_CHUNK_TIMEOUT_SEC)):
+                    self.assertIsNone(voice._synthesize_edge_file("sample", generation=voice._speech_generation))
+        finally:
+            voice.shutdown()
 
     def test_subconscious_preferences_rag_indic_and_docx_guard(self) -> None:
         import io
@@ -3712,6 +3842,9 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
                     self.assertFalse(win.toast.isHidden())
 
                     # Responsive breakpoints collapse panels cleanly at narrow widths & restore wide
+                    self.assertFalse(win._inspector_open)  # Context starts closed to preserve workspace width
+                    win._toggle_inspector(True)
+                    self.assertTrue(win._inspector_open)
                     win._apply_responsive_layout(780)
                     self.assertFalse(win._inspector_open)
                     self.assertFalse(win._sidebar_open)

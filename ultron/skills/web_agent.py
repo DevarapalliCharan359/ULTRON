@@ -492,8 +492,8 @@ def resolve_youtube_url(
 
     html_body = ""
     try:
-        r, _ = _safe_http_get(safe_search, cfg, headers=DEFAULT_HEADERS, timeout=cfg.timeout_sec)
-        if r.ok:
+        r, _, _ = _safe_http_get(safe_search, cfg, timeout=cfg.timeout_sec)
+        if r is not None and r.ok:
             html_body = r.text
     except Exception:
         pass

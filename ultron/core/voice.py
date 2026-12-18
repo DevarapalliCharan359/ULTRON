@@ -42,6 +42,7 @@ ULTRON_COMMAND_HINTS = [
 ]
 
 _RE_EMOJI = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", re.UNICODE)
+EDGE_TTS_CHUNK_TIMEOUT_SEC = 20.0
 
 
 def _encode_ps(script: str) -> str:
@@ -49,7 +50,7 @@ def _encode_ps(script: str) -> str:
     return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
 
 
-def _clean_for_speech(text: Any, max_chars: int = 520) -> str:
+def _clean_for_speech(text: Any, max_chars: int | None = 2400) -> str:
     """Strip code blocks, URLs, markdown, emojis, and expand symbols so speech sounds natural."""
     raw = "" if text is None else str(text)
     if not raw.strip():
@@ -71,7 +72,7 @@ def _clean_for_speech(text: Any, max_chars: int = 520) -> str:
     joined = ". ".join(lines)
     joined = re.sub(r"\.\.+", ".", joined)
     joined = re.sub(r"\s{2,}", " ", joined).strip()
-    if len(joined) > max_chars:
+    if max_chars is not None and len(joined) > max_chars:
         joined = joined[:max_chars].rsplit(" ", 1)[0] + "."
     return joined
 
@@ -145,6 +146,26 @@ def compute_sentence_prosody(
     return {"rate": rate, "pitch_pct": pitch_pct, "pause_ms": pause_ms}
 
 
+def clean_asr_transcript(text: str) -> str:
+    """Normalize ASR transcript, removing hallucination tags and consecutive duplicate phrases."""
+    raw = re.sub(r"\[(?:BLANK_AUDIO|MUSIC|NOISE|SILENCE|INAUDIBLE)\]", " ", text or "", flags=re.IGNORECASE)
+    raw = re.sub(r"\s{2,}", " ", raw).strip()
+    if not raw:
+        return ""
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", raw) if p.strip()]
+    deduped: list[str] = []
+    for p in parts:
+        if not deduped or deduped[-1].lower() != p.lower():
+            deduped.append(p)
+    joined = " ".join(deduped).strip()
+    # Also collapse immediate word-level duplicate loops (e.g. "open settings open settings")
+    words = joined.split()
+    n = len(words)
+    if n >= 4 and n % 2 == 0 and [w.lower().strip(",.!?") for w in words[: n // 2]] == [w.lower().strip(",.!?") for w in words[n // 2 :]]:
+        joined = " ".join(words[: n // 2])
+    return joined
+
+
 def compose_spoken_response(
     reply_text: Any,
     speak_hint: Any = "",
@@ -154,9 +175,9 @@ def compose_spoken_response(
     """Generate concise, natural butler speech from a detailed Markdown reply."""
     raw_hint = "" if speak_hint is None else str(speak_hint)
     if raw_hint.strip():
-        return _clean_for_speech(raw_hint, max_chars=420)
+        return _clean_for_speech(raw_hint, max_chars=None)
     raw_reply = "" if reply_text is None else str(reply_text)
-    cleaned = _clean_for_speech(raw_reply, max_chars=480)
+    cleaned = _clean_for_speech(raw_reply, max_chars=None)
     if len(raw_reply) > 700 and llm_router is not None:
         try:
             res = llm_router.generate(
@@ -167,7 +188,7 @@ def compose_spoken_response(
                 max_tokens=120,
             )
             if res.ok and res.text.strip():
-                return _clean_for_speech(res.text, max_chars=420)
+                return _clean_for_speech(res.text, max_chars=None)
         except Exception:
             pass
     return cleaned
@@ -245,6 +266,9 @@ class VoiceEngine:
         self.transformers_engine = transformers_engine
         self._audio_level_callback: Callable[[float], None] | None = None
         self._speak_lock = threading.Lock()
+        self._generation_lock = threading.RLock()
+        self._speech_generation = 0
+        self._active_mci_alias = ""
         self._active_proc: Optional[subprocess.Popen[str]] = None
         self._speech_host: Optional[subprocess.Popen[str]] = None
         self._stop_continuous = threading.Event()
@@ -257,10 +281,13 @@ class VoiceEngine:
         self._stream_fed: int = 0
         self._stream_sentence_idx: int = 0
         self._stream_active: bool = False
-        self._stream_queue: queue.Queue[tuple[int, str, str, str, int, int] | None] = queue.Queue()
+        self._stream_text: str = ""
+        self._stream_generation: int = 0
+        self._stream_queue: queue.Queue[tuple[int, str, str, str, int, int, int] | None] = queue.Queue()
         self._stream_thread: Optional[threading.Thread] = None
         self._prefetch_lock = threading.Lock()
         self._prefetch_cache: dict[str, Path] = {}
+        self._last_spoke_end_ts: float = 0.0
 
     def set_audio_level_callback(self, callback: Callable[[float], None] | None) -> None:
         """Attach a thread-safe UI callback for PCM levels available during audio I/O."""
@@ -274,6 +301,12 @@ class VoiceEngine:
             callback(max(0.0, min(1.0, float(level))))
         except Exception:
             pass
+
+    def _is_generation_current(self, generation: int | None) -> bool:
+        if generation is None:
+            return not self._stop_requested.is_set()
+        with self._generation_lock:
+            return generation == self._speech_generation and not self._stop_requested.is_set()
 
     def _ensure_speech_host(self) -> Optional[subprocess.Popen[str]]:
         if os.name != "nt":
@@ -331,19 +364,25 @@ class VoiceEngine:
 
     def stop_speaking(self) -> None:
         """Stop any currently playing speech synthesis process and clear queued stream (barge-in)."""
-        self._stop_requested.set()
+        with self._generation_lock:
+            self._speech_generation += 1
+            self._stop_requested.set()
         with self._stream_lock:
             self._stream_token += 1
             self._stream_fed = 0
             self._stream_active = False
+            self._stream_text = ""
         self._clear_stream_queue()
         if os.name == "nt":
             try:
                 import ctypes
-
-                ctypes.windll.winmm.mciSendStringW("close all", None, 0, None)
+                alias = self._active_mci_alias
+                if alias:
+                    ctypes.windll.winmm.mciSendStringW(f"stop {alias}", None, 0, None)
+                    ctypes.windll.winmm.mciSendStringW(f"close {alias}", None, 0, None)
             except Exception:
                 pass
+        self._active_mci_alias = ""
         for attr in ("_active_proc", "_speech_host"):
             proc = getattr(self, attr)
             if proc and proc.poll() is None:
@@ -369,7 +408,14 @@ class VoiceEngine:
         p_hz = max(-25, min(25, int(round(pitch_pct * 0.8))))
         return f"{r_pct:+d}%", f"{p_hz:+d}Hz"
 
-    def _synthesize_edge_file(self, spoken: str, rate: int = 1, pitch_pct: int = 0) -> Path | None:
+    def _synthesize_edge_file(
+        self,
+        spoken: str,
+        rate: int = 1,
+        pitch_pct: int = 0,
+        *,
+        generation: int | None = None,
+    ) -> Path | None:
         if importlib.util.find_spec("edge_tts") is None:
             return None
         try:
@@ -381,21 +427,56 @@ class VoiceEngine:
             mp3_path = Path(mp3_name)
             r_str, p_str = self._format_edge_rate_pitch(rate, pitch_pct)
 
-            async def _save() -> None:
+            async def _save() -> bool:
                 comm = edge_tts.Communicate(
                     spoken,
-                    self.config.edge_tts_voice or "en-US-AndrewMultilingualNeural",
+                    self.config.edge_tts_voice or "en-GB-RyanNeural",
                     rate=r_str,
                     pitch=p_str,
                 )
-                await comm.save(str(mp3_path))
+                with mp3_path.open("wb") as out:
+                    stream = comm.stream().__aiter__()
+                    while self._is_generation_current(generation):
+                        next_chunk = asyncio.create_task(stream.__anext__())
+                        chunk_started = time.monotonic()
+                        while not next_chunk.done():
+                            if not self._is_generation_current(generation):
+                                next_chunk.cancel()
+                                try:
+                                    await next_chunk
+                                except BaseException:
+                                    pass
+                                return False
+                            if time.monotonic() - chunk_started >= EDGE_TTS_CHUNK_TIMEOUT_SEC:
+                                next_chunk.cancel()
+                                try:
+                                    await next_chunk
+                                except BaseException:
+                                    pass
+                                return False
+                            await asyncio.sleep(0.03)
+                        try:
+                            chunk = next_chunk.result()
+                        except StopAsyncIteration:
+                            break
+                        if chunk.get("type") == "audio":
+                            out.write(chunk.get("data", b""))
+                return self._is_generation_current(generation)
 
-            asyncio.run(_save())
+            completed = asyncio.run(_save())
+            if not completed:
+                mp3_path.unlink(missing_ok=True)
+                return None
             if not mp3_path.is_file() or mp3_path.stat().st_size == 0:
                 mp3_path.unlink(missing_ok=True)
                 return None
             return mp3_path
         except Exception:
+            try:
+                if "mp3_path" in locals():
+                    mp3_path.unlink(missing_ok=True)
+            except OSError:
+                pass
             return None
 
     def _prefetch_edge(self, key: str, spoken: str, rate: int, pitch_pct: int) -> None:
@@ -414,7 +495,14 @@ class VoiceEngine:
 
         threading.Thread(target=_bg, daemon=True).start()
 
-    def _try_edge_tts(self, spoken: str, rate: int | None = None, pitch_pct: int = 0) -> bool:
+    def _try_edge_tts(
+        self,
+        spoken: str,
+        rate: int | None = None,
+        pitch_pct: int = 0,
+        *,
+        generation: int,
+    ) -> bool:
         """Synthesize expressive neural voice via edge-tts when installed and online."""
         if importlib.util.find_spec("edge_tts") is None:
             return False
@@ -429,17 +517,51 @@ class VoiceEngine:
             with self._prefetch_lock:
                 mp3_path = self._prefetch_cache.pop(cache_key, None)
             if mp3_path is None or not mp3_path.is_file():
-                mp3_path = self._synthesize_edge_file(spoken, rate=eff_rate, pitch_pct=pitch_pct)
+                mp3_path = self._synthesize_edge_file(
+                    spoken, rate=eff_rate, pitch_pct=pitch_pct, generation=generation
+                )
             if mp3_path is None:
                 return False
             try:
+                if self._stop_requested.is_set() or generation != self._speech_generation:
+                    return False
                 alias = f"ultron_{threading.get_ident()}"
+                self._active_mci_alias = alias
                 winmm = ctypes.windll.winmm
-                winmm.mciSendStringW(f'open "{mp3_path}" type mpegvideo alias {alias}', None, 0, None)
-                winmm.mciSendStringW(f"play {alias} wait", None, 0, None)
+                if winmm.mciSendStringW(f'open "{mp3_path}" type mpegvideo alias {alias}', None, 0, None) != 0:
+                    return False
+                if self._stop_requested.is_set() or generation != self._speech_generation:
+                    winmm.mciSendStringW(f"close {alias}", None, 0, None)
+                    return False
+                if winmm.mciSendStringW(f"play {alias}", None, 0, None) != 0:
+                    winmm.mciSendStringW(f"close {alias}", None, 0, None)
+                    return False
+                buf = ctypes.create_unicode_buffer(64)
+                while True:
+                    if self._stop_requested.is_set() or generation != self._speech_generation:
+                        winmm.mciSendStringW(f"stop {alias}", None, 0, None)
+                        break
+                    rc = winmm.mciSendStringW(f"status {alias} mode", buf, 64, None)
+                    mode = buf.value.strip().lower() if rc == 0 else "stopped"
+                    if mode not in {"playing", "seeking"}:
+                        break
+                    time.sleep(0.035)
                 winmm.mciSendStringW(f"close {alias}", None, 0, None)
-                return True
+                self._active_mci_alias = ""
+                return not self._stop_requested.is_set() and generation == self._speech_generation
             finally:
+                try:
+                    alias_now = locals().get("alias", "")
+                    winmm_now = locals().get("winmm")
+                    if alias_now and winmm_now is not None:
+                        winmm_now.mciSendStringW(f"stop {alias_now}", None, 0, None)
+                        winmm_now.mciSendStringW(f"close {alias_now}", None, 0, None)
+                    if self._active_mci_alias == alias_now:
+                        self._active_mci_alias = ""
+                except Exception:
+                    pass
+                self._emit_audio_level(0.0)
+                self._last_spoke_end_ts = time.monotonic()
                 mp3_path.unlink(missing_ok=True)
         except Exception:
             return False
@@ -452,26 +574,71 @@ class VoiceEngine:
         tone_mode: str = "neutral",
         pitch_bias_pct: int = 0,
         rate_override: int | None = None,
+        _expected_generation: int | None = None,
     ) -> None:
         """Speak text using expressive edge-tts or persistent Windows System.Speech host."""
         if not self.config.tts_enabled:
             return
-        spoken = _clean_for_speech(text)
+        spoken = _clean_for_speech(text, max_chars=None)
         if not spoken:
             return
 
-        self._stop_requested.clear()
+        if _expected_generation is None:
+            # A direct utterance supersedes queued work. The generation and stop flag
+            # are changed together so a late stop can never be cleared by this job.
+            with self._generation_lock:
+                self._stop_requested.set()
+                if self._speak_lock.locked():
+                    for attr in ("_active_proc", "_speech_host"):
+                        proc = getattr(self, attr)
+                        if proc and proc.poll() is None:
+                            try:
+                                proc.terminate()
+                            except OSError:
+                                pass
+                            setattr(self, attr, None)
+                    if os.name == "nt" and self._active_mci_alias:
+                        try:
+                            import ctypes
+                            alias = self._active_mci_alias
+                            ctypes.windll.winmm.mciSendStringW(f"stop {alias}", None, 0, None)
+                            ctypes.windll.winmm.mciSendStringW(f"close {alias}", None, 0, None)
+                        except Exception:
+                            pass
+                        self._active_mci_alias = ""
+                self._speech_generation += 1
+                generation = self._speech_generation
+                self._stop_requested.clear()
+        else:
+            generation = _expected_generation
+            with self._generation_lock:
+                if generation != self._speech_generation or self._stop_requested.is_set():
+                    return
+        effective_pitch_bias = int(pitch_bias_pct)
+        if _expected_generation is None:
+            effective_pitch_bias += int(getattr(self.config, "pitch_bias_pct", 0))
+
+        def cancelled() -> bool:
+            with self._generation_lock:
+                return self._stop_requested.is_set() or generation != self._speech_generation
+
         with self._speak_lock:
+            if cancelled():
+                return
             eff_rate = max(-10, min(10, int(self.config.tts_rate if rate_override is None else rate_override)))
-            if self.config.tts_backend == "edge_tts":
+            if self.config.tts_backend in {"auto", "edge_tts"}:
                 pros = compute_sentence_prosody(
                     spoken,
                     base_rate=eff_rate,
                     emotion=emotion,
                     tone_mode=tone_mode,
-                    pitch_bias_pct=pitch_bias_pct,
+                    pitch_bias_pct=effective_pitch_bias,
                 )
-                if self._try_edge_tts(spoken, rate=pros["rate"], pitch_pct=pros["pitch_pct"]):
+                if self._try_edge_tts(
+                    spoken, rate=pros["rate"], pitch_pct=pros["pitch_pct"], generation=generation
+                ):
+                    return
+                if cancelled():
                     return
 
             use_target_device = self.config.output_device_id >= 0
@@ -488,7 +655,7 @@ class VoiceEngine:
                             voice_name=self.config.voice_name,
                             emotion=emotion,
                             tone_mode=tone_mode,
-                            pitch_bias_pct=pitch_bias_pct,
+                            pitch_bias_pct=effective_pitch_bias,
                         )
                         if self.config.use_ssml
                         else spoken
@@ -498,7 +665,13 @@ class VoiceEngine:
                     try:
                         host.stdin.write(f"{mode}|{eff_rate}|{v_b64}|{p_b64}\n")
                         host.stdin.flush()
-                        host.stdout.readline()
+                        while not cancelled():
+                            response = host.stdout.readline()
+                            if response:
+                                break
+                            if host.poll() is not None:
+                                break
+                            time.sleep(0.025)
                         return
                     except Exception:
                         self._speech_host = None
@@ -521,7 +694,7 @@ class VoiceEngine:
                     voice_name=self.config.voice_name,
                     emotion=emotion,
                     tone_mode=tone_mode,
-                    pitch_bias_pct=pitch_bias_pct,
+                    pitch_bias_pct=effective_pitch_bias,
                 )
                 speak_call = f"$synth.SpeakSsml('{ssml.replace(chr(39), chr(39)*2)}')\n"
             else:
@@ -542,17 +715,23 @@ class VoiceEngine:
                     creationflags=creation_flags,
                     text=True,
                 )
-                self._active_proc.wait(timeout=45)
+                while not cancelled() and self._active_proc.poll() is None:
+                    try:
+                        self._active_proc.wait(timeout=0.1)
+                    except subprocess.TimeoutExpired:
+                        continue
                 if tmp_wav is not None and tmp_wav.is_file():
                     play_wav_to_device(
                         tmp_wav,
                         device_id=self.config.output_device_id,
                         on_audio_level=self._emit_audio_level,
+                        cancel_event=self._stop_requested,
                     )
             except (OSError, subprocess.SubprocessError):
                 pass
             finally:
                 self._active_proc = None
+                self._last_spoke_end_ts = time.monotonic()
                 if tmp_wav is not None:
                     tmp_wav.unlink(missing_ok=True)
 
@@ -571,29 +750,18 @@ class VoiceEngine:
             item = self._stream_queue.get()
             if item is None:
                 continue
-            token, sent, emotion, tone_mode, pitch_bias, pause_ms = item
+            token, spoken, emotion, tone_mode, pitch_bias, pause_ms, generation = item
             with self._stream_lock:
                 current_token = self._stream_token
-            if token != current_token or self._stop_requested.is_set():
+            if token != current_token or self._stop_requested.is_set() or generation != self._speech_generation:
                 continue
-
-            # Lookahead prefetch next queued Edge-TTS item cleanly if available
-            try:
-                nxt = self._stream_queue.queue[0] if not self._stream_queue.empty() else None
-                if isinstance(nxt, tuple) and nxt[0] == current_token:
-                    nxt_pros = compute_sentence_prosody(
-                        nxt[1], base_rate=self.config.tts_rate, emotion=nxt[2], tone_mode=nxt[3], pitch_bias_pct=nxt[4]
-                    )
-                    self._prefetch_edge(f"{nxt_pros['rate']}:{nxt_pros['pitch_pct']}:{nxt[1]}", nxt[1], nxt_pros["rate"], nxt_pros["pitch_pct"])
-            except Exception:
-                pass
-
-            self.speak(sent, emotion=emotion, tone_mode=tone_mode, pitch_bias_pct=pitch_bias)
-            with self._stream_lock:
-                if token != self._stream_token or self._stop_requested.is_set():
-                    continue
-            if pause_ms > 0 and not self._stream_queue.empty():
-                time.sleep(min(0.45, pause_ms / 1000.0))
+            self.speak(
+                spoken,
+                emotion=emotion,
+                tone_mode=tone_mode,
+                pitch_bias_pct=pitch_bias,
+                _expected_generation=generation,
+            )
 
     @property
     def is_speaking(self) -> bool:
@@ -608,11 +776,14 @@ class VoiceEngine:
     def start_stream_speech(self) -> None:
         """Reset streaming speech state for a fresh turn."""
         self.stop_speaking()
-        self._stop_requested.clear()
+        with self._generation_lock:
+            self._stop_requested.clear()
+            self._stream_generation = self._speech_generation
         with self._stream_lock:
             self._stream_token += 1
             self._stream_fed = 0
             self._stream_sentence_idx = 0
+            self._stream_text = ""
             self._stream_active = True
 
     def feed_stream(
@@ -624,55 +795,36 @@ class VoiceEngine:
         tone_mode: str = "neutral",
         pitch_bias_pct: int = 0,
     ) -> int:
-        """Feed live LLM text; queues newly completed speakable sentences without blocking."""
+        """Buffer cumulative LLM text, then synthesize the completed reply as one utterance."""
         if not self.config.tts_enabled or not self.config.stream_speech:
             return 0
         raw = full_text or ""
         with self._stream_lock:
             if not self._stream_active:
-                self._stop_requested.clear()
-                self._stream_token += 1
-                self._stream_fed = 0
-                self._stream_sentence_idx = 0
-                self._stream_active = True
+                return 0
             token = self._stream_token
-            fed = self._stream_fed
+            self._stream_text = raw
+            self._stream_fed = len(raw)
+            generation = self._stream_generation
+            if not final:
+                return 0
+            self._stream_active = False
 
-        if len(raw) <= fed:
-            if final:
-                with self._stream_lock:
-                    self._stream_active = False
+        spoken = _clean_for_speech(raw, max_chars=None)
+        if not spoken or self._stop_requested.is_set() or generation != self._speech_generation:
             return 0
-
-        cut = cut_speakable_prefix(raw[fed:], final=final, before=raw[:fed])
-        enqueued = 0
-        if cut > 0:
-            slice_txt = raw[fed : fed + cut]
-            with self._stream_lock:
-                self._stream_fed += cut
-            spoken = _clean_for_speech(slice_txt, max_chars=900)
-            if spoken:
-                parts = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", spoken) if s.strip()]
-                self._ensure_stream_worker()
-                for part in parts:
-                    with self._stream_lock:
-                        idx = self._stream_sentence_idx
-                        self._stream_sentence_idx += 1
-                    pros = compute_sentence_prosody(
-                        part,
-                        index=idx,
-                        base_rate=self.config.tts_rate,
-                        emotion=emotion,
-                        tone_mode=tone_mode,
-                        pitch_bias_pct=pitch_bias_pct,
-                    )
-                    self._stream_queue.put((token, part, emotion, tone_mode, pros["pitch_pct"], pros["pause_ms"]))
-                    enqueued += 1
-
-        if final:
-            with self._stream_lock:
-                self._stream_active = False
-        return enqueued
+        pros = compute_sentence_prosody(
+            spoken,
+            base_rate=self.config.tts_rate,
+            emotion=emotion,
+            tone_mode=tone_mode,
+            pitch_bias_pct=pitch_bias_pct + int(getattr(self.config, "pitch_bias_pct", 0)),
+        )
+        self._ensure_stream_worker()
+        self._stream_queue.put(
+            (token, spoken, emotion, tone_mode, pros["pitch_pct"], pros["pause_ms"], generation)
+        )
+        return 1
 
     # ------------------------------------------------------------------
     # Microphone Speech Recognition & Wake Loop
@@ -684,16 +836,20 @@ class VoiceEngine:
         *,
         on_audio_level: Callable[[float], None] | None = None,
     ) -> ListenResult:
-        """Capture one spoken utterance from the configured connected microphone."""
+        """Capture one spoken utterance with feedback-loop protection and clean ASR fallback."""
+        was_speaking = self.is_speaking
         self.stop_speaking()
+        if was_speaking or (time.monotonic() - self._last_spoke_end_ts) < 0.15:
+            time.sleep(0.15)
         raw_t = (self.config.listen_timeout_sec or 6) if timeout_sec is None else timeout_sec
         timeout = max(1, min(60, int(raw_t)))
+        stt_mode = (self.config.stt_backend or "auto").lower().strip()
         use_faster_whisper = (
-            self.config.stt_backend == "faster_whisper"
+            stt_mode in {"auto", "faster_whisper"}
             and importlib.util.find_spec("faster_whisper") is not None
         )
         use_whisper = (
-            self.config.stt_backend == "transformers_whisper"
+            stt_mode in {"auto", "transformers_whisper"}
             and is_transformers_available()
             and self.transformers_engine is not None
         )
@@ -708,7 +864,9 @@ class VoiceEngine:
                     duration_sec=float(timeout),
                     device_id=self.config.input_device_id,
                     stop_on_silence=True,
+                    silence_tail_sec=1.6,
                     on_audio_level=on_audio_level if on_audio_level is not None else self._emit_audio_level,
+                    cancel_event=self._stop_continuous if self._stop_continuous.is_set() else None,
                 )
                 if not rec.get("ok"):
                     return ListenResult(ok=False, error=str(rec.get("message", "Recording failed.")))
@@ -722,7 +880,7 @@ class VoiceEngine:
                         if self._fw_model is None:
                             self._fw_model = WhisperModel("tiny.en", device="cpu", compute_type="int8")
                         segments, _ = self._fw_model.transcribe(str(wav_path))
-                        text = " ".join(seg.text.strip() for seg in segments).strip()
+                        text = clean_asr_transcript(" ".join(seg.text.strip() for seg in segments))
                         if text:
                             return ListenResult(ok=True, text=text, backend="faster_whisper")
                     except Exception:
@@ -730,8 +888,10 @@ class VoiceEngine:
 
                 if use_whisper and self.transformers_engine is not None:
                     try:
-                        text = self.transformers_engine.transcribe_wav(
-                            wav_path, model_name=self.config.whisper_model
+                        text = clean_asr_transcript(
+                            self.transformers_engine.transcribe_wav(
+                                wav_path, model_name=self.config.whisper_model
+                            )
                         )
                         if text:
                             return ListenResult(ok=True, text=text, backend="whisper")
@@ -802,7 +962,7 @@ class VoiceEngine:
             err = (proc.stderr or "").strip() or "No microphone or Windows Speech Recognition engine available."
             return ListenResult(ok=False, error=err)
 
-        heard = (proc.stdout or "").strip()
+        heard = clean_asr_transcript((proc.stdout or "").strip())
         if not heard:
             return ListenResult(ok=False, error="No speech detected before timeout.")
         return ListenResult(ok=True, text=heard, backend="system_speech")
@@ -815,6 +975,9 @@ class VoiceEngine:
         """Continuously listen for the configured wake word and dispatch commands."""
         self._stop_continuous.clear()
         while not self._stop_continuous.is_set():
+            if self.is_speaking:
+                time.sleep(0.25)
+                continue
             res = self.listen_once(timeout_sec=4)
             if self._stop_continuous.is_set():
                 break
@@ -842,43 +1005,13 @@ class VoiceEngine:
         tone_mode: str = "neutral",
         pitch_bias_pct: int = 0,
     ) -> None:
-        """Speak long text one sentence at a time with natural prosody and responsive barge-in."""
+        """Speak a complete response as one utterance to avoid gaps between TTS segments."""
         if not self.config.tts_enabled:
             return
-        cleaned = _clean_for_speech(text, max_chars=900)
+        cleaned = _clean_for_speech(text, max_chars=None)
         if not cleaned:
             return
-        parts = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", cleaned) if s.strip()]
-        if len(parts) <= 1 or not self.config.stream_speech:
-            self.speak(cleaned, emotion=emotion, tone_mode=tone_mode, pitch_bias_pct=pitch_bias_pct)
-            return
-        self._stop_requested.clear()
-        for idx, sentence in enumerate(parts):
-            if self._stop_requested.is_set():
-                break
-            pros = compute_sentence_prosody(
-                sentence,
-                index=idx,
-                base_rate=self.config.tts_rate,
-                emotion=emotion,
-                tone_mode=tone_mode,
-                pitch_bias_pct=pitch_bias_pct,
-            )
-            if idx + 1 < len(parts):
-                nxt = parts[idx + 1]
-                nxt_p = compute_sentence_prosody(
-                    nxt, index=idx + 1, base_rate=self.config.tts_rate, emotion=emotion, tone_mode=tone_mode, pitch_bias_pct=pitch_bias_pct
-                )
-                self._prefetch_edge(f"{nxt_p['rate']}:{nxt_p['pitch_pct']}:{nxt}", nxt, nxt_p["rate"], nxt_p["pitch_pct"])
-            self.speak(
-                sentence,
-                emotion=emotion,
-                tone_mode=tone_mode,
-                pitch_bias_pct=pros["pitch_pct"],
-                rate_override=pros["rate"],
-            )
-            if idx + 1 < len(parts) and not self._stop_requested.is_set():
-                time.sleep(min(0.4, pros["pause_ms"] / 1000.0))
+        self.speak(cleaned, emotion=emotion, tone_mode=tone_mode, pitch_bias_pct=pitch_bias_pct)
 
     def stop_wake_loop(self) -> None:
         """Signal the continuous wake-word loop to stop."""

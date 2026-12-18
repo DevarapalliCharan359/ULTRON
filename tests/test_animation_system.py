@@ -78,7 +78,7 @@ class TestAnimationSystem(unittest.TestCase):
         self.assertEqual(samples, sorted(samples))
         self.assertEqual(samples[-1], 1.0)
 
-    def test_standby_lobby_hides_for_chat_and_returns_on_clear(self) -> None:
+    def test_workspace_welcome_hides_for_chat_and_returns_on_clear(self) -> None:
         from ultron.ui.chat_canvas import ChatCanvasWidget
 
         view = ChatCanvasWidget()
@@ -93,14 +93,12 @@ class TestAnimationSystem(unittest.TestCase):
                 loop.quit()
                 return
             script = """
-              window.ultronAppend({sender:'ULTRON', raw:'ready', html:'ready', isUser:false, badge:'READY', ts:'00:00', isError:false});
-              const standbyVisible = getComputedStyle(document.getElementById('neural-lobby')).display === 'flex';
+              const welcomeVisible = getComputedStyle(document.getElementById('welcome-hero')).display !== 'none';
               window.ultronAppend({sender:'YOU', raw:'hello', html:'hello', isUser:true, badge:'', ts:'00:01', isError:false});
-              const chatHidesLobby = getComputedStyle(document.getElementById('neural-lobby')).display === 'none';
+              const chatHidesWelcome = getComputedStyle(document.getElementById('welcome-hero')).display === 'none';
               window.ultronClear();
-              const clearRestoresWelcome = !document.body.classList.contains('show-neural-lobby') &&
-                !document.body.classList.contains('has-user-message');
-              JSON.stringify({standbyVisible, chatHidesLobby, clearRestoresWelcome});
+              const clearRestoresWelcome = getComputedStyle(document.getElementById('welcome-hero')).display !== 'none';
+              JSON.stringify({welcomeVisible, chatHidesWelcome, clearRestoresWelcome});
             """
             view.page().runJavaScript(
                 script,
@@ -112,9 +110,67 @@ class TestAnimationSystem(unittest.TestCase):
         loop.exec()
         view.close()
 
-        self.assertTrue(result.get("standbyVisible"), result)
-        self.assertTrue(result.get("chatHidesLobby"), result)
+        self.assertTrue(result.get("welcomeVisible"), result)
+        self.assertTrue(result.get("chatHidesWelcome"), result)
         self.assertTrue(result.get("clearRestoresWelcome"), result)
+
+    def test_web_animation_state_choreography_audio_and_reduced_motion(self) -> None:
+        from ultron.ui.chat_canvas import ChatCanvasWidget
+
+        view = ChatCanvasWidget()
+        view.resize(960, 640)
+        view.show()
+        loop = QEventLoop()
+        result: dict[str, object] = {}
+
+        def inspect_page(ok: bool) -> None:
+            if not ok:
+                result["loaded"] = False
+                loop.quit()
+                return
+            script = """
+              window.ultronSetReducedMotion(false);
+              const states = ['idle','listening','thinking','responding','speaking','executing','success','error'];
+              const observed = states.map(state => {
+                window.ultronSetCoreState(state);
+                return [state, document.body.getAttribute('data-state')];
+              });
+              window.ultronSetAudioLevel(0.72);
+              const audioLevel = getComputedStyle(document.body).getPropertyValue('--audio-level').trim();
+              window.ultronSetReducedMotion(true);
+              window.ultronSetCoreState('success');
+              const reduced = document.body.classList.contains('reduced-motion');
+              window.ultronSetCoreState('unknown-state');
+              window.ultronSetTheme('light', 'green');
+              JSON.stringify({
+                observed,
+                audioLevel,
+                reduced,
+                invalidFallsBackToIdle: document.body.getAttribute('data-state') === 'idle',
+                theme: document.body.dataset.theme,
+                accent: document.body.dataset.accent
+              });
+            """
+            view.page().runJavaScript(
+                script,
+                lambda value: (result.update(json.loads(value) if value else {}), loop.quit()),
+            )
+
+        view.loadFinished.connect(inspect_page)
+        QTimer.singleShot(15000, loop.quit)
+        loop.exec()
+        view.close()
+
+        self.assertTrue(result.get("observed"), result)
+        self.assertEqual(
+            [entry[1:] for entry in result["observed"]],
+            [[state] for state in ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error")],
+        )
+        self.assertEqual(result["audioLevel"], "0.72")
+        self.assertTrue(result["reduced"])
+        self.assertTrue(result["invalidFallsBackToIdle"])
+        self.assertEqual(result["theme"], "light")
+        self.assertEqual(result["accent"], "green")
 
 
 if __name__ == "__main__":

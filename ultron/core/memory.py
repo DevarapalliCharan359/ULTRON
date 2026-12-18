@@ -134,6 +134,9 @@ class ButlerMemory:
             cols = [r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
             if "session_id" not in cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN session_id TEXT DEFAULT 'default'")
+            session_cols = [r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
+            if "pinned" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN pinned INTEGER DEFAULT 0")
             now = _utc_now()
             conn.execute(
                 "INSERT OR IGNORE INTO sessions (id, title, created_at, updated_at) VALUES ('default', 'General Butler', ?, ?)",
@@ -317,7 +320,7 @@ class ButlerMemory:
         safe_limit = max(1, min(500, int(limit)))
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (safe_limit,)
+                "SELECT * FROM sessions ORDER BY pinned DESC, updated_at DESC LIMIT ?", (safe_limit,)
             ).fetchall()
             return [dict(r) for r in rows]
 
@@ -333,6 +336,15 @@ class ButlerMemory:
                 "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?",
                 (clean, now, sid),
             )
+            return bool(cur.rowcount)
+
+    def set_session_pinned(self, session_id: str, pinned: bool) -> bool:
+        """Pin or unpin a conversation so it stays above recent sessions."""
+        sid = (session_id or "").strip()
+        if not sid:
+            return False
+        with self._connect() as conn:
+            cur = conn.execute("UPDATE sessions SET pinned = ? WHERE id = ?", (int(bool(pinned)), sid))
             return bool(cur.rowcount)
 
     def delete_session(self, session_id: str) -> bool:
@@ -388,7 +400,7 @@ class ButlerMemory:
                 LEFT JOIN messages m ON coalesce(m.session_id, 'default') = s.id
                 WHERE lower(s.title) LIKE ? ESCAPE '\\'
                    OR lower(coalesce(m.content, '')) LIKE ? ESCAPE '\\'
-                ORDER BY s.updated_at DESC
+                ORDER BY s.pinned DESC, s.updated_at DESC
                 LIMIT ?
                 """,
                 (pat, pat, safe_limit),

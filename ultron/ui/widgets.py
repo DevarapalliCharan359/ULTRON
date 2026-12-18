@@ -512,7 +512,7 @@ class _WaveCanvas(QWidget):
             self._bars = [0.08] * len(self._bars)
             self._target_energy = 0.0
         else:
-            self._target_energy = 0.65 if mode == "listening" else 0.55
+            self._target_energy = 0.34 if mode == "listening" else 0.26
         self.update()
 
     def pulse(self, level: float = 0.75) -> None:
@@ -530,7 +530,7 @@ class _WaveCanvas(QWidget):
             base = max(0.035, self._target_energy)
         else:
             self._target_energy *= 0.90
-            base = max(0.45 if self._mode != "off" else 0.05, self._target_energy)
+            base = max(0.26 if self._mode != "off" else 0.05, self._target_energy)
         n = len(self._bars)
         for i in range(n):
             env = 0.42 + 0.58 * math.sin((i + 1) / (n + 1) * math.pi)
@@ -550,13 +550,13 @@ class _WaveCanvas(QWidget):
         bar_w = max(2.0, min(4.2, step * 0.56))
         grad = QLinearGradient(0.0, 0.0, w, 0.0)
         if self._mode == "listening":
-            grad.setColorAt(0.0, QColor("#06b6d4"))
-            grad.setColorAt(0.5, QColor("#22d3ee"))
-            grad.setColorAt(1.0, QColor("#10b981"))
+            grad.setColorAt(0.0, QColor("#7798d8"))
+            grad.setColorAt(0.5, QColor("#83a6ed"))
+            grad.setColorAt(1.0, QColor("#91b7d9"))
         else:
-            grad.setColorAt(0.0, QColor("#38bdf8"))
-            grad.setColorAt(0.5, QColor("#818cf8"))
-            grad.setColorAt(1.0, QColor("#a78bfa"))
+            grad.setColorAt(0.0, QColor("#9388d3"))
+            grad.setColorAt(0.5, QColor("#9b8afb"))
+            grad.setColorAt(1.0, QColor("#b3a7e6"))
         painter.setPen(Qt.PenStyle.NoPen)
         for i, level in enumerate(self._bars):
             bh = max(3.0, (0.28 if self._reduced_motion else level) * (h - 4.0))
@@ -569,7 +569,7 @@ class _WaveCanvas(QWidget):
 
 
 class VoiceWaveformBar(QFrame):
-    """Inline composer waveform strip active during microphone capture or neural voice playback."""
+    """Inline composer waveform for microphone capture or speech playback."""
 
     muteRequested = Signal()
 
@@ -628,6 +628,10 @@ class VoiceWaveformBar(QFrame):
             self.canvas.step_wave()
             if not self._timer.isActive():
                 self._timer.start()
+
+    @property
+    def mode(self) -> str:
+        return self._mode
 
     def pulse_level(self, level: float = 0.75) -> None:
         self.canvas.pulse(level)
