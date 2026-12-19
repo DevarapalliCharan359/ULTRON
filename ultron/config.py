@@ -33,8 +33,9 @@ class VoiceConfig:
 
     tts_enabled: bool = True
     tts_backend: str = "auto"  # auto | system_speech | edge_tts
-    edge_tts_voice: str = "en-US-AndrewMultilingualNeural"
+    edge_tts_voice: str = "en-GB-RyanNeural"
     tts_rate: int = 1  # -10 to 10 for System.Speech
+    pitch_bias_pct: int = 0  # -20 to 20, expressed with SSML/Edge TTS prosody
     use_ssml: bool = True
     stream_speech: bool = True
     voice_name: str = ""  # Empty = system default
@@ -111,6 +112,16 @@ class MCPConfig:
 
 
 @dataclass
+class AppearanceConfig:
+    """Persistent presentation preferences for the desktop and chat canvas."""
+
+    theme: str = "dark"  # dark | light
+    accent: str = "violet"  # violet | blue | green
+    reduced_motion: bool = False
+    compact_sidebar: bool = False
+
+
+@dataclass
 class UltronConfig:
     """Root application configuration."""
 
@@ -123,6 +134,7 @@ class UltronConfig:
     web: WebConfig = field(default_factory=WebConfig)
     butler: ButlerConfig = field(default_factory=ButlerConfig)
     mcp: MCPConfig = field(default_factory=MCPConfig)
+    appearance: AppearanceConfig = field(default_factory=AppearanceConfig)
 
 
 def _merge_dataclass(cls: type, data: Any) -> Any:
@@ -161,10 +173,13 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
                 }:
                     cfg.ai.gemini_model = "gemini-3.5-flash-lite"
                 cfg.voice = _merge_dataclass(VoiceConfig, raw.get("voice"))
+                if cfg.voice.edge_tts_voice == "en-US-AndrewMultilingualNeural":
+                    cfg.voice.edge_tts_voice = "en-GB-RyanNeural"
                 cfg.email = _merge_dataclass(EmailConfig, raw.get("email"))
                 cfg.web = _merge_dataclass(WebConfig, raw.get("web"))
                 cfg.butler = _merge_dataclass(ButlerConfig, raw.get("butler"))
                 cfg.mcp = _merge_dataclass(MCPConfig, raw.get("mcp"))
+                cfg.appearance = _merge_dataclass(AppearanceConfig, raw.get("appearance"))
         except (OSError, ValueError, TypeError):
             pass
 

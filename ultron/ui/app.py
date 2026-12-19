@@ -1,9 +1,10 @@
-"""PySide6 Futuristic Dark-Glass Desktop UI for ULTRON (Neural Core, Animated Streaming Canvas, Tray & Ctrl+Alt+U)."""
+"""PySide6 desktop workspace for ULTRON with embedded chat, voice, and system tools."""
 
 from __future__ import annotations
 
 import base64
 import ctypes
+from dataclasses import replace
 import html
 import json
 import os
@@ -17,7 +18,7 @@ from typing import Any, Callable
 
 import psutil
 from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -135,8 +136,19 @@ def _load_ultron_avatar_pixmap(size: int = 52, ring_color: str = "#ef4444") -> Q
 
 
 def _create_orb_icon() -> QIcon:
-    """Create the ULTRON Windows taskbar & tray icon from the avatar."""
-    return QIcon(_load_ultron_avatar_pixmap(64, "#38bdf8"))
+    """Create a simple ULTRON monogram for the taskbar and system tray."""
+    icon_pixmap = QPixmap(64, 64)
+    icon_pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(icon_pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor("#9b8afb"), 2))
+    painter.setBrush(QColor("#23212d"))
+    painter.drawRoundedRect(5, 5, 54, 54, 15, 15)
+    painter.setPen(QColor("#f1eff6"))
+    painter.setFont(QFont("Segoe UI", 32, QFont.Weight.DemiBold))
+    painter.drawText(0, 46, "U")
+    painter.end()
+    return QIcon(icon_pixmap)
 
 
 def _render_markdown_html(text: str) -> str:
@@ -282,23 +294,62 @@ class SettingsDialog(QDialog):
 
     def __init__(self, cfg: UltronConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("ULTRON Settings")
-        self.setMinimumSize(600, 520)
+        self.setWindowTitle("ULTRON Preferences")
+        self.setMinimumSize(760, 620)
+        self.resize(900, 700)
         self.cfg = cfg
-        self.setStyleSheet(build_ultron_stylesheet())
+        self._preview_engine: Any = None
+        self._preview_worker: TaskWorker | None = None
+        self.finished.connect(self._stop_voice_preview)
+        self.setStyleSheet(build_ultron_stylesheet(cfg.appearance.theme, cfg.appearance.accent))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
 
-        hdr_title = QLabel("System & Neural Configuration")
-        hdr_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #f8fafc;")
-        hdr_sub = QLabel("Configure AI backends, connected microphones/speakers, Windows butler integration, and MCP tools.")
-        hdr_sub.setStyleSheet("font-size: 11.5px; color: #94a3b8;")
+        hdr_title = QLabel("Preferences")
+        hdr_title.setStyleSheet("font-size: 16px; font-weight: 700;")
+        hdr_sub = QLabel("Make ULTRON feel right for the way you work.")
+        muted_text = "#a6a2b0" if cfg.appearance.theme == "dark" else "#706b7a"
+        hdr_sub.setStyleSheet(f"font-size: 11.5px; color: {muted_text};")
         root.addWidget(hdr_title)
         root.addWidget(hdr_sub)
 
         tabs = QTabWidget()
+        self.settings_tabs = tabs
+
+        def add_settings_tab(widget: QWidget, label: str) -> None:
+            page = QScrollArea()
+            page.setWidgetResizable(True)
+            page.setFrameShape(QScrollArea.Shape.NoFrame)
+            page.setWidget(widget)
+            tabs.addTab(page, label)
+
+        # --- Workspace appearance and motion ---
+        appearance_tab = QWidget()
+        appearance_form = QFormLayout(appearance_tab)
+        appearance_form.setContentsMargins(18, 18, 18, 18)
+        appearance_form.setSpacing(14)
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItem("Dark", "dark")
+        self.theme_combo.addItem("Light", "light")
+        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(cfg.appearance.theme)))
+        self.accent_combo = QComboBox()
+        for name, label in (("violet", "Soft violet"), ("blue", "Clear blue"), ("green", "Sage green")):
+            self.accent_combo.addItem(label, name)
+        self.accent_combo.setCurrentIndex(max(0, self.accent_combo.findData(cfg.appearance.accent)))
+        self.reduced_motion_chk = QCheckBox("Reduce non-essential movement")
+        self.reduced_motion_chk.setChecked(cfg.appearance.reduced_motion)
+        self.compact_sidebar_chk = QCheckBox("Use a more compact conversation sidebar")
+        self.compact_sidebar_chk.setChecked(cfg.appearance.compact_sidebar)
+        appearance_hint = QLabel("Motion stays subtle and follows your system accessibility preference.")
+        appearance_hint.setWordWrap(True)
+        appearance_form.addRow("Color theme", self.theme_combo)
+        appearance_form.addRow("Accent color", self.accent_combo)
+        appearance_form.addRow("Animation", self.reduced_motion_chk)
+        appearance_form.addRow("Sidebar", self.compact_sidebar_chk)
+        appearance_form.addRow("", appearance_hint)
+        add_settings_tab(appearance_tab, "Appearance")
 
         # --- Tab 1: AI / LLMs / Transformers ---
         ai_tab = QWidget()
@@ -341,7 +392,7 @@ class SettingsDialog(QDialog):
         ai_form.addRow("Transformers Model:", self.tf_model)
         ai_form.addRow("Transformers Embed:", self.tf_embed)
         ai_form.addRow("", self.rag_chk)
-        tabs.addTab(ai_tab, "AI && RAG")
+        add_settings_tab(ai_tab, "AI Models")
 
         # --- Tab 2: Behaviour Personas (Card Gallery + Voice Preview) ---
         persona_tab = QWidget()
@@ -349,11 +400,10 @@ class SettingsDialog(QDialog):
         persona_l.setContentsMargins(10, 10, 10, 10)
         persona_l.setSpacing(8)
         persona_intro = QLabel("Select ULTRON's conversational demeanour and audition its live voice delivery:")
-        persona_intro.setStyleSheet("font-size: 12px; color: #94a3b8;")
+        persona_intro.setStyleSheet("font-size: 12px;")
         persona_l.addWidget(persona_intro)
 
         self._behaviour_cards: dict[str, QFrame] = {}
-        self._preview_worker: TaskWorker | None = None
         sample_lines = {
             "ultron_classic": "All neural systems stand ready, Sir. How shall we proceed?",
             "friendly_companion": "Hey! Great to see you—what are we tackling together today?",
@@ -372,12 +422,12 @@ class SettingsDialog(QDialog):
 
             sel_btn = QPushButton(str(meta.get("name", key)))
             sel_btn.setObjectName("GhostIconBtn")
-            sel_btn.setStyleSheet("text-align: left; font-weight: 700; font-size: 12.5px; color: #f8fafc; padding: 2px 4px;")
+            sel_btn.setStyleSheet("text-align: left; font-weight: 700; font-size: 12.5px; padding: 2px 4px;")
             sel_btn.clicked.connect(lambda _c=False, k=key: self._select_behaviour_card(k))
 
             desc_lbl = QLabel(str(meta.get("description", "")))
             desc_lbl.setWordWrap(True)
-            desc_lbl.setStyleSheet("font-size: 11.5px; color: #94a3b8;")
+            desc_lbl.setStyleSheet("font-size: 11.5px;")
 
             info_col = QVBoxLayout()
             info_col.setSpacing(2)
@@ -398,7 +448,7 @@ class SettingsDialog(QDialog):
             self._behaviour_cards[key] = card
         persona_l.addStretch(1)
         self.behaviour_combo.currentTextChanged.connect(self._sync_behaviour_cards)
-        tabs.addTab(persona_tab, "Personas")
+        add_settings_tab(persona_tab, "Personality")
 
         # --- Tab 3: Voice & Audio Devices ---
         voice_tab = QWidget()
@@ -425,7 +475,13 @@ class SettingsDialog(QDialog):
         self.tts_backend_combo = QComboBox()
         self.tts_backend_combo.addItems(["auto", "system_speech", "edge_tts"])
         self.tts_backend_combo.setCurrentText(cfg.voice.tts_backend)
-        self.edge_tts_voice = QLineEdit(cfg.voice.edge_tts_voice)
+        self.edge_tts_voice = QComboBox()
+        self.edge_tts_voice.setEditable(True)
+        voice_options = dict.fromkeys(
+            [cfg.voice.edge_tts_voice, "en-GB-RyanNeural", "en-GB-ThomasNeural", "en-US-AndrewMultilingualNeural"]
+        )
+        self.edge_tts_voice.addItems(list(voice_options))
+        self.edge_tts_voice.setCurrentText(cfg.voice.edge_tts_voice)
 
         self.stt_combo = QComboBox()
         self.stt_combo.addItems(["auto", "system_speech", "faster_whisper", "transformers_whisper"])
@@ -438,6 +494,18 @@ class SettingsDialog(QDialog):
         self.tts_rate = QSpinBox()
         self.tts_rate.setRange(-10, 10)
         self.tts_rate.setValue(cfg.voice.tts_rate)
+        self.tts_pitch = QSpinBox()
+        self.tts_pitch.setRange(-20, 20)
+        self.tts_pitch.setSuffix(" %")
+        self.tts_pitch.setValue(cfg.voice.pitch_bias_pct)
+        self.stream_speech_chk = QCheckBox("Speak assistant replies after generation finishes")
+        self.stream_speech_chk.setChecked(cfg.voice.stream_speech)
+        self.voice_preview_btn = QPushButton("Preview current voice")
+        self.voice_preview_btn.setObjectName("PrimaryBtn")
+        self.voice_preview_btn.setToolTip("Audition the selected speech engine and voice without saving preferences")
+        self.voice_preview_btn.clicked.connect(self._preview_current_voice)
+        self.voice_preview_btn.setEnabled(self.tts_enabled.isChecked())
+        self.tts_enabled.toggled.connect(self.voice_preview_btn.setEnabled)
 
         voice_form.addRow("Connected Microphone:", self.mic_combo)
         voice_form.addRow("Connected Speaker:", self.spk_combo)
@@ -446,9 +514,12 @@ class SettingsDialog(QDialog):
         voice_form.addRow("STT Engine:", self.stt_combo)
         voice_form.addRow("Wake Word:", self.wake_word)
         voice_form.addRow("Voice Rate (-10..10):", self.tts_rate)
+        voice_form.addRow("Voice Pitch:", self.tts_pitch)
+        voice_form.addRow("Playback:", self.stream_speech_chk)
+        voice_form.addRow("Voice preview:", self.voice_preview_btn)
         voice_form.addRow("", self.tts_enabled)
         voice_form.addRow("", self.ssml_enabled)
-        tabs.addTab(voice_tab, "Voice && Audio")
+        add_settings_tab(voice_tab, "Voice")
 
         # --- Tab 3: Safety, Tray, Web & Email ---
         sys_tab = QWidget()
@@ -495,7 +566,7 @@ class SettingsDialog(QDialog):
         sys_form.addRow("SMTP Host:", self.smtp_host)
         sys_form.addRow("IMAP Host:", self.imap_host)
         sys_form.addRow("Security:", privacy_lbl)
-        tabs.addTab(sys_tab, "Butler, Web && Email")
+        add_settings_tab(sys_tab, "Privacy && Butler")
 
         # --- Tab 4: MCP Servers ---
         mcp_tab = QWidget()
@@ -505,13 +576,13 @@ class SettingsDialog(QDialog):
         self.mcp_enabled.setChecked(cfg.mcp.enabled)
         mcp_hint = QLabel('MCP Servers JSON (name -> {"command":"...","args":[...]} or {"url":"https://..."}):')
         mcp_hint.setWordWrap(True)
-        mcp_hint.setStyleSheet("color: #94a3b8; font-size: 11.5px;")
+        mcp_hint.setStyleSheet("font-size: 11.5px;")
         self.mcp_json_edit = QTextEdit()
         self.mcp_json_edit.setPlainText(json.dumps(cfg.mcp.servers, indent=2))
         mcp_layout.addWidget(self.mcp_enabled)
         mcp_layout.addWidget(mcp_hint)
         mcp_layout.addWidget(self.mcp_json_edit)
-        tabs.addTab(mcp_tab, "MCP Servers")
+        add_settings_tab(mcp_tab, "Tools && Integrations")
         install_tab_fade_animation(tabs)
 
         root.addWidget(tabs)
@@ -537,19 +608,56 @@ class SettingsDialog(QDialog):
 
     def _preview_behaviour(self, key: str, sample_text: str) -> None:
         self._select_behaviour_card(key)
-        from ultron.core.voice import VoiceEngine
-
         mode_cfg = BEHAVIOUR_MODES.get(key, BEHAVIOUR_MODES["ultron_classic"])
         pitch = int(mode_cfg.get("pitch_pct", 0))
         rate_delta = round((float(mode_cfg.get("rate_mult", 1.0)) - 1.0) * 12)
-        v_cfg = self.cfg.voice
+        v_cfg = self._voice_preview_config()
         if not v_cfg.tts_enabled:
             return
-        ve = VoiceEngine(v_cfg)
-        worker = TaskWorker(lambda: (ve.speak(sample_text, pitch_bias_pct=pitch, rate_override=v_cfg.tts_rate + rate_delta), ve.shutdown()))
+        self._start_voice_preview(sample_text, v_cfg, pitch, v_cfg.tts_rate + rate_delta)
+
+    def _voice_preview_config(self) -> Any:
+        cfg = replace(self.cfg.voice)
+        cfg.tts_backend = self.tts_backend_combo.currentText()
+        cfg.edge_tts_voice = self.edge_tts_voice.currentText().strip() or cfg.edge_tts_voice
+        cfg.tts_rate = self.tts_rate.value()
+        cfg.pitch_bias_pct = self.tts_pitch.value()
+        cfg.use_ssml = self.ssml_enabled.isChecked()
+        cfg.tts_enabled = self.tts_enabled.isChecked()
+        speaker_id = self.spk_combo.currentData()
+        cfg.output_device_id = int(speaker_id) if speaker_id is not None else -1
+        return cfg
+
+    def _start_voice_preview(self, sample_text: str, v_cfg: Any, pitch: int = 0, rate: int | None = None) -> None:
+        from ultron.core.voice import VoiceEngine
+
+        if self._preview_engine is None:
+            self._preview_engine = VoiceEngine(v_cfg)
+        else:
+            self._preview_engine.stop_speaking()
+            self._preview_engine.config = v_cfg
+        ve = self._preview_engine
+        worker = TaskWorker(
+            lambda: ve.speak(sample_text, pitch_bias_pct=pitch, rate_override=rate)
+        )
         self._preview_worker = worker
         worker.finished.connect(worker.deleteLater)
         worker.start()
+
+    def _preview_current_voice(self) -> None:
+        v_cfg = self._voice_preview_config()
+        if not v_cfg.tts_enabled:
+            return
+        self._start_voice_preview(
+            "Good evening. Your plans are in order, and I am ready when you are.",
+            v_cfg,
+            rate=v_cfg.tts_rate,
+        )
+
+    def _stop_voice_preview(self, *_args: Any) -> None:
+        if self._preview_engine is not None:
+            self._preview_engine.shutdown()
+            self._preview_engine = None
 
     def validate_mcp_json(self) -> tuple[bool, str]:
         raw = self.mcp_json_edit.toPlainText().strip() or "{}"
@@ -569,6 +677,10 @@ class SettingsDialog(QDialog):
         super().accept()
 
     def apply_to_config(self) -> None:
+        self.cfg.appearance.theme = str(self.theme_combo.currentData() or "dark")
+        self.cfg.appearance.accent = str(self.accent_combo.currentData() or "violet")
+        self.cfg.appearance.reduced_motion = self.reduced_motion_chk.isChecked()
+        self.cfg.appearance.compact_sidebar = self.compact_sidebar_chk.isChecked()
         self.cfg.user_name = self.user_name.text().strip() or "Sir"
         self.cfg.ai.provider = self.provider_combo.currentText()
         self.cfg.ai.behaviour_mode = self.behaviour_combo.currentText() or "ultron_classic"
@@ -592,12 +704,14 @@ class SettingsDialog(QDialog):
         self.cfg.voice.output_device_id = int(spk_data) if spk_data is not None else -1
         self.cfg.voice.output_device_name = self.spk_combo.currentText()
         self.cfg.voice.tts_backend = self.tts_backend_combo.currentText()
-        self.cfg.voice.edge_tts_voice = self.edge_tts_voice.text().strip() or "en-US-AndrewMultilingualNeural"
+        self.cfg.voice.edge_tts_voice = self.edge_tts_voice.currentText().strip() or "en-GB-RyanNeural"
         self.cfg.voice.stt_backend = self.stt_combo.currentText()
         self.cfg.voice.wake_word = self.wake_word.text().strip() or "ultron"
         self.cfg.voice.tts_enabled = self.tts_enabled.isChecked()
         self.cfg.voice.use_ssml = self.ssml_enabled.isChecked()
         self.cfg.voice.tts_rate = self.tts_rate.value()
+        self.cfg.voice.pitch_bias_pct = self.tts_pitch.value()
+        self.cfg.voice.stream_speech = self.stream_speech_chk.isChecked()
 
         self.cfg.require_confirmation = self.confirm_chk.isChecked()
         self.cfg.butler.minimize_to_tray = self.tray_chk.isChecked()
@@ -623,7 +737,7 @@ class SettingsDialog(QDialog):
 
 
 class UltronWindow(QMainWindow):
-    """Main ULTRON Futuristic Conversational AI Butler & Command Center."""
+    """Main ULTRON assistant workspace."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -645,10 +759,10 @@ class UltronWindow(QMainWindow):
         self._query_started_at: float = 0.0
         self._compact_mode = False
         self._sidebar_open = True
-        self._inspector_open = True
+        self._inspector_open = False
         self._auto_collapsed_sidebar = False
         self._auto_collapsed_inspector = False
-        self._reduced_motion = False
+        self._reduced_motion = bool(self.cfg.appearance.reduced_motion)
         self._attached_file: str = ""
         self._normal_geometry: Any = None
         self._cancel_event: threading.Event | None = None
@@ -657,13 +771,17 @@ class UltronWindow(QMainWindow):
 
         self._orb_icon = _create_orb_icon()
         self.setWindowIcon(self._orb_icon)
-        self.setWindowTitle("ULTRON — Autonomous AI Butler")
+        self.setWindowTitle("ULTRON — Assistant")
         self.resize(1380, 860)
         self.setMinimumSize(680, 440)
         self.setAcceptDrops(True)
 
         self._build_ui()
+        if self.cfg.appearance.compact_sidebar:
+            self.sidebar.setMaximumWidth(244)
         self.toast = ToastBanner(self)
+        self.voice_bar.set_reduced_motion(self._reduced_motion)
+        self.toast.set_reduced_motion(self._reduced_motion)
         self._voice_poll_timer = QTimer(self)
         self._voice_poll_timer.setInterval(200)
         self._voice_poll_timer.timeout.connect(self._sync_voice_playback_ui)
@@ -673,23 +791,23 @@ class UltronWindow(QMainWindow):
         self._apply_styles()
         self._refresh_sidebar()
         self._refresh_inspector()
+        self.chat_view.set_theme(self.cfg.appearance.theme, self.cfg.appearance.accent)
+        for message in self.brain.butler.memory.recent_messages(limit=30, session_id=self.brain.session_id):
+            self._append_message("YOU" if message["role"] == "user" else "ULTRON", message["content"])
+        self.core_orb.set_reduced_motion(self._reduced_motion)
+        self.side_orb.set_reduced_motion(self._reduced_motion)
+        self.chat_view.set_reduced_motion(self._reduced_motion)
+        if self._inspector_open:
+            self.inspector.show()
+        else:
+            self.inspector.hide()
         self._setup_tray()
         self._start_ipc_and_hotkey()
         self._start_proactive_monitor()
         self.voice.warmup()
-        self.butler_initial_greeting()
 
     def butler_initial_greeting(self) -> None:
-        self._append_message(
-            "ULTRON",
-            (
-                f"Neural systems online, **{self.cfg.user_name}**. Autonomous Goal Runner, Subconscious Memory, "
-                "live Web Surfing via Edge, Audio Devices, and Windows 11 Controls are standing by.\n\n"
-                "Ask naturally, drop a file for analysis, toggle **⚡ Auto-Goal** for multi-step execution, "
-                "or summon me anytime with `Ctrl+Alt+U`."
-            ),
-            badge="READY",
-        )
+        """Retained for compatibility; the chat canvas now provides the empty-state welcome."""
 
     # ------------------------------------------------------------------
     # Sidebar (Left Navigation)
@@ -710,23 +828,25 @@ class UltronWindow(QMainWindow):
         hero_card = QFrame()
         hero_card.setObjectName("GlassCard")
         hero_l = QHBoxLayout(hero_card)
-        hero_l.setContentsMargins(10, 10, 10, 10)
+        hero_l.setContentsMargins(4, 4, 4, 8)
         hero_l.setSpacing(10)
         self.side_orb = NeuralCoreWidget(size=48, avatar_pixmap=_get_raw_avatar_pixmap())
+        self.side_orb.hide()
         self.side_orb.setToolTip("ULTRON Core Identity")
         hero_meta = QVBoxLayout()
         hero_meta.setSpacing(2)
         hero_title = QLabel("ULTRON")
         hero_title.setObjectName("BrandTitle")
-        self.side_state_lbl = QLabel("Neural Core Standby")
+        self.side_state_lbl = QLabel("Your assistant")
         self.side_state_lbl.setObjectName("BrandSubtitle")
         hero_meta.addWidget(hero_title)
         hero_meta.addWidget(self.side_state_lbl)
         hero_l.addWidget(self.side_orb)
         hero_l.addLayout(hero_meta, stretch=1)
+        hero_card.setStyleSheet("background: transparent; border: none;")
         sb.addWidget(hero_card)
 
-        new_chat_btn = QPushButton("＋  New Conversation")
+        new_chat_btn = QPushButton("＋  New chat")
         new_chat_btn.setObjectName("PrimaryBtn")
         new_chat_btn.clicked.connect(self._new_chat)
         sb.addWidget(new_chat_btn)
@@ -738,7 +858,7 @@ class UltronWindow(QMainWindow):
         ctx_l.setContentsMargins(10, 9, 10, 9)
         ctx_l.setSpacing(7)
 
-        prov_lbl = QLabel("AI Model Backend")
+        prov_lbl = QLabel("MODEL")
         prov_lbl.setObjectName("SectionLabel")
         self.quick_provider_combo = QComboBox()
         self.quick_provider_combo.addItems(["auto", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
@@ -749,7 +869,7 @@ class UltronWindow(QMainWindow):
         proj_row.setSpacing(6)
         self.active_proj_lbl = QLabel("Project: None")
         self.active_proj_lbl.setWordWrap(True)
-        self.active_proj_lbl.setStyleSheet("color:#7dd3fc; font-size:11.5px; font-weight:500;")
+        self.active_proj_lbl.setStyleSheet("color:#a6a2b0; font-size:11.5px; font-weight:500;")
         proj_btn = QPushButton("Open")
         proj_btn.setObjectName("QuickActionPill")
         proj_btn.setFixedWidth(56)
@@ -763,12 +883,12 @@ class UltronWindow(QMainWindow):
         sb.addWidget(ctx_card)
 
         # Conversations
-        sess_hdr = QLabel("RECENT CONVERSATIONS")
+        sess_hdr = QLabel("CHATS")
         sess_hdr.setObjectName("SectionLabel")
         sb.addWidget(sess_hdr)
 
         self.session_search_input = QLineEdit()
-        self.session_search_input.setPlaceholderText("Filter conversations...")
+        self.session_search_input.setPlaceholderText("Search chats…")
         self.session_search_input.textChanged.connect(lambda _t: self._refresh_sidebar())
         sb.addWidget(self.session_search_input)
 
@@ -780,7 +900,7 @@ class UltronWindow(QMainWindow):
         sb.addWidget(self.sessions_list, stretch=1)
 
         # Pending Tasks
-        task_hdr = QLabel("PENDING TASKS")
+        task_hdr = QLabel("TASKS")
         task_hdr.setObjectName("SectionLabel")
         sb.addWidget(task_hdr)
 
@@ -820,12 +940,12 @@ class UltronWindow(QMainWindow):
         layout.setSpacing(10)
 
         hdr_row = QHBoxLayout()
-        title = QLabel("NEURAL INSPECTOR")
+        title = QLabel("CONTEXT")
         title.setObjectName("SectionLabel")
         title.setStyleSheet("color:#cbd5e1; font-weight:700; letter-spacing:1.5px; font-size:10.5px;")
-        pulse_btn = QPushButton("⚡ Pulse")
+        pulse_btn = QPushButton("Refresh")
         pulse_btn.setObjectName("QuickActionPill")
-        pulse_btn.setToolTip("Trigger immediate subconscious memory reflection")
+        pulse_btn.setToolTip("Refresh assistant memory and context")
         pulse_btn.clicked.connect(lambda: (self.brain.butler.subconscious.pulse(), self._refresh_inspector()))
         hdr_row.addWidget(title)
         hdr_row.addStretch()
@@ -843,18 +963,38 @@ class UltronWindow(QMainWindow):
         sub_l.setSpacing(7)
         feed_lbl = QLabel("COGNITIVE STREAM")
         feed_lbl.setObjectName("SectionLabel")
-        feed_lbl.setStyleSheet("color:#38bdf8; font-size:10px; font-weight:700; letter-spacing:1.2px;")
+        feed_lbl.setStyleSheet("font-size:10px; font-weight:700; letter-spacing:1px;")
         self.sub_feed_list = QListWidget()
         self.sub_feed_list.setObjectName("CompactCardList")
         self.sub_feed_list.setWordWrap(True)
 
-        mem_lbl = QLabel("MEMORIES (DOUBLE-CLICK FORGET)")
+        mem_lbl = QLabel("MEMORIES (SELECT TO EDIT / DELETE)")
         mem_lbl.setObjectName("SectionLabel")
         mem_lbl.setStyleSheet("color:#f87171; font-size:10px; font-weight:700; letter-spacing:1.2px;")
         self.sub_mem_list = QListWidget()
         self.sub_mem_list.setObjectName("CompactCardList")
         self.sub_mem_list.setWordWrap(True)
         self.sub_mem_list.itemDoubleClicked.connect(self._on_sub_mem_double_clicked)
+
+        mem_btn_row = QHBoxLayout()
+        mem_btn_row.setSpacing(6)
+        edit_mem_btn = QPushButton("Edit")
+        edit_mem_btn.setObjectName("QuickActionPill")
+        edit_mem_btn.clicked.connect(self._on_edit_selected_memory)
+        del_mem_btn = QPushButton("Delete")
+        del_mem_btn.setObjectName("QuickActionPill")
+        del_mem_btn.clicked.connect(self._on_delete_selected_memory)
+        mem_btn_row.addWidget(edit_mem_btn)
+        mem_btn_row.addWidget(del_mem_btn)
+        mem_btn_row.addStretch()
+
+        trace_lbl = QLabel("LAST RETRIEVAL TRACE")
+        trace_lbl.setObjectName("SectionLabel")
+        trace_lbl.setStyleSheet("color:#34d399; font-size:10px; font-weight:700; letter-spacing:1.2px;")
+        self.sub_trace_list = QListWidget()
+        self.sub_trace_list.setObjectName("CompactCardList")
+        self.sub_trace_list.setWordWrap(True)
+        self.sub_trace_list.setMaximumHeight(90)
 
         teach_row = QHBoxLayout()
         teach_row.setSpacing(6)
@@ -873,7 +1013,7 @@ class UltronWindow(QMainWindow):
         sub_l.addWidget(mem_lbl)
         sub_l.addWidget(self.sub_mem_list, stretch=1)
         sub_l.addLayout(teach_row)
-        tabs.addTab(sub_tab, "Subconscious")
+        tabs.addTab(sub_tab, "Memory")
 
         # Tab 2: Autonomous Goals & Schedules
         goal_tab = QWidget()
@@ -881,13 +1021,13 @@ class UltronWindow(QMainWindow):
         goal_l.setContentsMargins(6, 8, 6, 6)
         goal_l.setSpacing(7)
         g_lbl = QLabel("AUTONOMOUS GOAL RUNS")
-        g_lbl.setStyleSheet("color:#38bdf8; font-size:10px; font-weight:700; letter-spacing:1.2px;")
+        g_lbl.setStyleSheet("font-size:10px; font-weight:700; letter-spacing:1px;")
         self.goals_list = QListWidget()
         self.goals_list.setObjectName("CompactCardList")
         self.goals_list.setWordWrap(True)
 
         s_lbl = QLabel("TIMERS & SCHEDULES (DOUBLE-CLICK CANCEL)")
-        s_lbl.setStyleSheet("color:#94a3b8; font-size:10px; font-weight:700; letter-spacing:1.2px;")
+        s_lbl.setStyleSheet("font-size:10px; font-weight:700; letter-spacing:1px;")
         self.scheds_list = QListWidget()
         self.scheds_list.setObjectName("CompactCardList")
         self.scheds_list.itemDoubleClicked.connect(self._on_sched_double_clicked)
@@ -909,10 +1049,10 @@ class UltronWindow(QMainWindow):
         goal_l.addWidget(s_lbl)
         goal_l.addWidget(self.scheds_list, stretch=1)
         goal_l.addLayout(rem_row)
-        tabs.addTab(goal_tab, "Goals && Timers")
+        tabs.addTab(goal_tab, "Plans")
 
         # Tab 3: Windows 11 Quick Controls
-        tabs.addTab(self._build_win11_controls_tab(), "Win11 Deck")
+        tabs.addTab(self._build_win11_controls_tab(), "Controls")
         install_tab_fade_animation(tabs, lambda: self._reduced_motion)
 
         layout.addWidget(tabs, stretch=1)
@@ -938,9 +1078,9 @@ class UltronWindow(QMainWindow):
 
         vol_row = QHBoxLayout()
         vol_hdr = QLabel("Master Volume")
-        vol_hdr.setStyleSheet("color:#7dd3fc; font-weight:600; font-size:11.5px;")
+        vol_hdr.setStyleSheet("font-weight:600; font-size:11.5px;")
         self.vol_val_lbl = QLabel("50%")
-        self.vol_val_lbl.setStyleSheet("color:#94a3b8; font-size:11px;")
+        self.vol_val_lbl.setStyleSheet("font-size:11px;")
         vol_row.addWidget(vol_hdr)
         vol_row.addStretch()
         vol_row.addWidget(self.vol_val_lbl)
@@ -952,9 +1092,9 @@ class UltronWindow(QMainWindow):
 
         br_row = QHBoxLayout()
         br_hdr = QLabel("Display Brightness")
-        br_hdr.setStyleSheet("color:#7dd3fc; font-weight:600; font-size:11.5px;")
+        br_hdr.setStyleSheet("font-weight:600; font-size:11.5px;")
         self.br_val_lbl = QLabel("75%")
-        self.br_val_lbl.setStyleSheet("color:#94a3b8; font-size:11px;")
+        self.br_val_lbl.setStyleSheet("font-size:11px;")
         br_row.addWidget(br_hdr)
         br_row.addStretch()
         br_row.addWidget(self.br_val_lbl)
@@ -1028,7 +1168,8 @@ class UltronWindow(QMainWindow):
         self.sidebar_btn.clicked.connect(self._toggle_sidebar)
 
         self.core_orb = NeuralCoreWidget(size=42, avatar_pixmap=_get_raw_avatar_pixmap())
-        self.core_orb.setToolTip("ULTRON Neural Core — Click to focus prompt")
+        self.core_orb.setToolTip("ULTRON")
+        self.core_orb.hide()
         self.core_orb.clicked.connect(lambda: self.input_box.setFocus())
 
         title_col = QVBoxLayout()
@@ -1037,13 +1178,13 @@ class UltronWindow(QMainWindow):
         title_top.setSpacing(8)
         title = QLabel("ULTRON")
         title.setObjectName("BrandTitle")
-        self.state_badge = QLabel("STANDBY")
+        self.state_badge = QLabel("READY")
         self.state_badge.setObjectName("StateBadge")
         title_top.addWidget(title)
         title_top.addWidget(self.state_badge)
         title_top.addStretch()
 
-        self.status_label = QLabel("Ctrl+Alt+U Ready • Conversational & Butler Systems Active")
+        self.status_label = QLabel("Ready · Ctrl+Alt+U")
         self.status_label.setObjectName("BrandSubtitle")
         title_col.addLayout(title_top)
         title_col.addWidget(self.status_label)
@@ -1075,7 +1216,7 @@ class UltronWindow(QMainWindow):
         self.undo_btn.clicked.connect(lambda: self._submit_text("undo last action"))
 
         self.tools_btn = QToolButton()
-        self.tools_btn.setText("Tools ▾")
+        self.tools_btn.setText("More")
         self.tools_btn.setObjectName("QuickActionPill")
         self.tools_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         tools_menu = QMenu(self.tools_btn)
@@ -1094,6 +1235,8 @@ class UltronWindow(QMainWindow):
         tools_menu.addAction("🔇 Mute Speech", self.voice.stop_speaking)
         self.motion_action = tools_menu.addAction("✨ Reduced Motion", self._toggle_reduced_motion)
         self.motion_action.setCheckable(True)
+        self.motion_action.setChecked(self._reduced_motion)
+        tools_menu.addAction("Focus mode", lambda: self.set_compact_mode(not self._compact_mode))
         self.tools_btn.setMenu(tools_menu)
 
         self.wake_btn = QPushButton("Wake")
@@ -1115,11 +1258,11 @@ class UltronWindow(QMainWindow):
         self.compact_btn.setToolTip("Toggle Compact Spotlight Command Bar vs Full HUD")
         self.compact_btn.clicked.connect(lambda checked: self.set_compact_mode(checked))
 
-        self.inspector_btn = QPushButton("Inspector")
+        self.inspector_btn = QPushButton("Context")
         self.inspector_btn.setObjectName("GhostIconBtn")
         self.inspector_btn.setCheckable(True)
-        self.inspector_btn.setChecked(True)
-        self.inspector_btn.setToolTip("Show/Hide Neural Inspector Panel")
+        self.inspector_btn.setChecked(False)
+        self.inspector_btn.setToolTip("Show or hide context, goals, and system controls")
         self.inspector_btn.clicked.connect(self._toggle_inspector)
 
         self.settings_btn = QPushButton("⚙")
@@ -1129,7 +1272,6 @@ class UltronWindow(QMainWindow):
         self.settings_btn.clicked.connect(self._open_settings)
 
         nav_l.addWidget(self.sidebar_btn)
-        nav_l.addWidget(self.core_orb)
         nav_l.addLayout(title_col)
         nav_l.addStretch(1)
         nav_l.addWidget(self.tele_frame)
@@ -1142,6 +1284,8 @@ class UltronWindow(QMainWindow):
         nav_l.addWidget(self.compact_btn)
         nav_l.addWidget(self.inspector_btn)
         nav_l.addWidget(self.settings_btn)
+        for quiet_action in (self.tele_frame, self.brief_btn, self.screen_btn, self.undo_btn, self.compact_btn):
+            quiet_action.hide()
         shell_l.addWidget(self.top_nav)
 
         # Lower Tri-Pane Workspace (Left Sidebar | Center Chat Stage | Right Inspector)
@@ -1195,7 +1339,7 @@ class UltronWindow(QMainWindow):
         src_layout.setContentsMargins(12, 7, 12, 7)
         src_layout.setSpacing(8)
         src_label = QLabel("Sources:")
-        src_label.setStyleSheet("color: #7dd3fc; font-weight: 600; font-size: 12px;")
+        src_label.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.sources_combo = QComboBox()
         self.sources_combo.setMinimumWidth(240)
         self.sources_open_btn = QPushButton("Open in Edge")
@@ -1249,7 +1393,7 @@ class UltronWindow(QMainWindow):
 
         self.input_box = ChatInputEdit(min_height=38, max_height=130)
         self.input_box.setPlaceholderText(
-            "Ask ULTRON anything, drop a file, or toggle ⚡ Auto-Goal for multi-step execution..."
+            "Message ULTRON…"
         )
         self.input_box.submitRequested.connect(self._on_send_clicked)
         self.input_box.focusChanged.connect(self._on_input_focus_changed)
@@ -1305,7 +1449,7 @@ class UltronWindow(QMainWindow):
         shell_l.addLayout(outer_row, stretch=1)
 
     def _apply_styles(self) -> None:
-        self.setStyleSheet(build_ultron_stylesheet())
+        self.setStyleSheet(build_ultron_stylesheet(self.cfg.appearance.theme, self.cfg.appearance.accent))
 
     def _on_input_focus_changed(self, focused: bool) -> None:
         self.input_dock.setProperty("focused", bool(focused))
@@ -1314,6 +1458,9 @@ class UltronWindow(QMainWindow):
 
     def _toggle_reduced_motion(self, checked: bool) -> None:
         self._reduced_motion = bool(checked)
+        self.cfg.appearance.reduced_motion = self._reduced_motion
+        if hasattr(self, "motion_action"):
+            self.motion_action.setChecked(self._reduced_motion)
         self.core_orb.set_reduced_motion(self._reduced_motion)
         self.side_orb.set_reduced_motion(self._reduced_motion)
         self.chat_view.set_reduced_motion(self._reduced_motion)
@@ -1321,6 +1468,7 @@ class UltronWindow(QMainWindow):
             self.voice_bar.set_reduced_motion(self._reduced_motion)
         if hasattr(self, "toast"):
             self.toast.set_reduced_motion(self._reduced_motion)
+        save_config(self.cfg)
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -1364,14 +1512,7 @@ class UltronWindow(QMainWindow):
             self.sidebar.setMaximumWidth(SIDEBAR_WIDTH)
             self.sidebar.show()
 
-        # Keep top bar buttons unclipped on narrow viewports (accessible via Tools dropdown)
-        if hasattr(self, "tele_frame"):
-            self.tele_frame.setVisible(w >= 1080)
-        if hasattr(self, "brief_btn"):
-            show_pills = w >= 920
-            self.brief_btn.setVisible(show_pills)
-            self.screen_btn.setVisible(show_pills)
-            self.undo_btn.setVisible(show_pills)
+        # Secondary actions stay in the More menu at every width.
 
     def resizeEvent(self, event: Any) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -1602,8 +1743,11 @@ class UltronWindow(QMainWindow):
             else self.brain.butler.memory.list_sessions()
         )
         for sess in sessions:
-            item = QListWidgetItem(sess["title"])
+            pinned = bool(sess.get("pinned", False))
+            item = QListWidgetItem(("📌  " if pinned else "") + sess["title"])
             item.setData(Qt.ItemDataRole.UserRole, sess["id"])
+            item.setData(Qt.ItemDataRole.UserRole + 1, pinned)
+            item.setData(Qt.ItemDataRole.UserRole + 2, sess["title"])
             self.sessions_list.addItem(item)
             if sess["id"] == self.brain.session_id:
                 self.sessions_list.setCurrentItem(item)
@@ -1628,9 +1772,23 @@ class UltronWindow(QMainWindow):
         if hasattr(self, "sub_mem_list"):
             self.sub_mem_list.clear()
             for m in self.brain.butler.memory.list_subconscious(limit=20):
-                it = QListWidgetItem(f"#{m['id']} [{m['kind']}] {m['fact']}")
+                proj_tag = f" ({m['project_name']})" if m.get("project_name") else ""
+                it = QListWidgetItem(f"#{m['id']} [{m['kind']}{proj_tag}] {m['fact']}")
                 it.setData(Qt.ItemDataRole.UserRole, m["id"])
+                it.setData(Qt.ItemDataRole.UserRole + 1, m["fact"])
                 self.sub_mem_list.addItem(it)
+
+        if hasattr(self, "sub_trace_list"):
+            self.sub_trace_list.clear()
+            trace = getattr(self.brain.butler.subconscious, "last_retrieval_trace", [])
+            if not trace:
+                self.sub_trace_list.addItem("No memories injected on last turn.")
+            else:
+                for tr in trace:
+                    proj_tag = f" [{tr['project_name']}]" if tr.get("project_name") else ""
+                    self.sub_trace_list.addItem(
+                        f"[{tr.get('reason', 'match')}{proj_tag}] {str(tr.get('fact', ''))[:80]}"
+                    )
 
         if hasattr(self, "goals_list"):
             self.goals_list.clear()
@@ -1667,6 +1825,26 @@ class UltronWindow(QMainWindow):
             self.brain.butler.memory.forget_subconscious(int(mid))
             self._refresh_inspector()
 
+    def _on_delete_selected_memory(self) -> None:
+        item = self.sub_mem_list.currentItem() if hasattr(self, "sub_mem_list") else None
+        if item is not None:
+            self._on_sub_mem_double_clicked(item)
+
+    def _on_edit_selected_memory(self) -> None:
+        item = self.sub_mem_list.currentItem() if hasattr(self, "sub_mem_list") else None
+        if item is None:
+            return
+        mid = item.data(Qt.ItemDataRole.UserRole)
+        old_fact = str(item.data(Qt.ItemDataRole.UserRole + 1) or "")
+        if mid is None:
+            return
+        new_fact, ok = QInputDialog.getText(
+            self, "Edit Memory", "Update stored memory fact:", text=old_fact
+        )
+        if ok and new_fact.strip():
+            self.brain.butler.memory.update_subconscious_memory(int(mid), new_fact.strip())
+            self._refresh_inspector()
+
     def _on_teach_subconscious(self) -> None:
         txt = self.teach_input.text().strip()
         if not txt:
@@ -1695,17 +1873,17 @@ class UltronWindow(QMainWindow):
             )
         else:
             self.input_box.setPlaceholderText(
-                "Ask ULTRON anything, drop a file, or toggle ⚡ Auto-Goal for multi-step execution..."
+                "Message ULTRON…"
             )
 
     def _new_chat(self) -> None:
-        title, ok = QInputDialog.getText(self, "New ULTRON Session", "Session title:", text="Work Session")
-        if ok:
-            self.brain.new_session(title or "New Chat")
-            self.chat_view.clear_messages()
-            self._update_sources_panel([])
-            self._refresh_sidebar()
-            self._append_message("ULTRON", f"Started new session: **{title or 'New Chat'}**.", badge="SESSION")
+        self.brain.new_session("New chat")
+        self.chat_view.clear_messages()
+        self._update_sources_panel([])
+        self._stream_chunks.clear()
+        self._last_reply = ""
+        self._refresh_sidebar()
+        self.input_box.setFocus()
 
     def _on_session_clicked(self, item: QListWidgetItem) -> None:
         sid = str(item.data(Qt.ItemDataRole.UserRole) or "default")
@@ -1725,13 +1903,20 @@ class UltronWindow(QMainWindow):
         if not sid:
             return
         menu = QMenu(self)
+        is_pinned = bool(item.data(Qt.ItemDataRole.UserRole + 1))
+        act_pin = menu.addAction("Unpin conversation" if is_pinned else "Pin conversation")
+        menu.addSeparator()
         act_rename = menu.addAction("✎ Rename Conversation")
         act_export = menu.addAction("📄 Export (.md)")
         act_del = menu.addAction("🗑 Delete Conversation")
         act_del.setEnabled(sid != "default")
         chosen = menu.exec(self.sessions_list.mapToGlobal(pos))
-        if chosen == act_rename:
-            new_title, ok = QInputDialog.getText(self, "Rename Conversation", "New title:", text=item.text())
+        if chosen == act_pin:
+            if self.brain.butler.memory.set_session_pinned(sid, not is_pinned):
+                self._refresh_sidebar()
+        elif chosen == act_rename:
+            original_title = str(item.data(Qt.ItemDataRole.UserRole + 2) or item.text())
+            new_title, ok = QInputDialog.getText(self, "Rename Conversation", "New title:", text=original_title)
             if ok and new_title.strip() and self.brain.butler.memory.rename_session(sid, new_title.strip()):
                 self._refresh_sidebar()
                 if hasattr(self, "toast"):
@@ -1797,9 +1982,8 @@ class UltronWindow(QMainWindow):
         self.state_badge.setText(meta["badge"])
         accent = meta["accent"]
         self.state_badge.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; letter-spacing: 1.1px; padding: 3px 9px; "
-            f"border-radius: 10px; background-color: rgba(15, 23, 42, 0.72); "
-            f"border: 1px solid {accent}; color: {accent};"
+            f"font-size: 10px; font-weight: 650; letter-spacing: .5px; padding: 3px 7px; "
+            f"border-radius: 8px; background: transparent; border: none; color: {accent};"
         )
         if hasattr(self, "core_orb"):
             self.core_orb.set_state(core_state)
@@ -1819,7 +2003,7 @@ class UltronWindow(QMainWindow):
         if self.voice.is_speaking:
             self._set_status("Speaking response...", "#a78bfa", state="speaking")
         else:
-            self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
+            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
 
     def _set_audio_level(self, level: float) -> None:
         lvl = max(0.0, min(1.0, float(level)))
@@ -1916,19 +2100,22 @@ class UltronWindow(QMainWindow):
             existing = getattr(self, "_wake_worker", None)
             if existing is not None and existing.isRunning():
                 existing.wait(500)
-            self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
+            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
 
     def _open_settings(self) -> None:
         dlg = SettingsDialog(self.cfg, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             dlg.apply_to_config()
+            self.setStyleSheet(build_ultron_stylesheet(self.cfg.appearance.theme, self.cfg.appearance.accent))
+            self.chat_view.set_theme(self.cfg.appearance.theme, self.cfg.appearance.accent)
+            self._toggle_reduced_motion(self.cfg.appearance.reduced_motion)
+            self.sidebar.setMaximumWidth(244 if self.cfg.appearance.compact_sidebar else SIDEBAR_WIDTH)
             self.tts_btn.setChecked(self.cfg.voice.tts_enabled)
             self.tts_btn.setText("🔊 Voice" if self.cfg.voice.tts_enabled else "🔇 Voice")
             if hasattr(self, "quick_provider_combo"):
                 self.quick_provider_combo.blockSignals(True)
                 self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
                 self.quick_provider_combo.blockSignals(False)
-            self._append_message("ULTRON", "Settings saved.", badge="CONFIG")
             self._trigger_success_pulse("Settings updated")
             if hasattr(self, "toast"):
                 self.toast.show_toast("Configuration updated & encrypted", kind="success", duration_ms=2400)
@@ -2013,7 +2200,7 @@ class UltronWindow(QMainWindow):
             self.send_btn.hide()
             self.stop_btn.show()
         self.voice.stop_speaking()
-        self._stream_tts_active = bool(self.cfg.voice.tts_enabled and not auto_mode)
+        self._stream_tts_active = bool(self.cfg.voice.tts_enabled and self.cfg.voice.stream_speech and not auto_mode)
         if self._stream_tts_active:
             cog_hint = analyze_cognition(text, history=self.brain.history)
             mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
@@ -2109,10 +2296,10 @@ class UltronWindow(QMainWindow):
                 self.voice_bar.set_mode("off")
             self._set_audio_level(0.0)
             if self.core_orb.state == "speaking":
-                self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
+                self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
         else:
-            if hasattr(self, "voice_bar"):
-                self.voice_bar.pulse_level(0.75)
+            if hasattr(self, "voice_bar") and self.voice_bar.mode != "speaking":
+                self.voice_bar.set_mode("speaking", "Speaking response…")
 
     def _on_goal_progress(self, data: dict[str, Any]) -> None:
         goal_txt = html.escape(str(data.get("goal", ""))[:90])
@@ -2140,8 +2327,7 @@ class UltronWindow(QMainWindow):
             queued = self.voice.feed_stream(partial, final=False, emotion=emo, tone_mode=tone, pitch_bias_pct=pitch)
             if queued > 0:
                 if hasattr(self, "voice_bar"):
-                    self.voice_bar.set_mode("speaking", "Speaking neural response…")
-                    self.voice_bar.pulse_level(0.85)
+                    self.voice_bar.set_mode("speaking", "Speaking response…")
                 if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
                     self._voice_poll_timer.start()
         now = time.monotonic()
@@ -2149,14 +2335,15 @@ class UltronWindow(QMainWindow):
             return
         self._last_stream_render = now
         self.chat_view.update_stream(partial)
-        self._set_status("Streaming neural response...", "#38bdf8", state="responding")
+        self._set_status("Writing response…", "#38bdf8", state="responding")
 
     def _on_mic_clicked(self) -> None:
+        self._stream_tts_active = False
+        self.voice.stop_speaking()
         self.mic_btn.setEnabled(False)
         self._set_status("Listening on connected microphone...", "#22c55e", state="listening")
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("listening", "Listening on microphone…")
-            self.voice_bar.pulse_level(0.70)
         worker = TaskWorker(self.voice.listen_once)
         worker.finished_with_result.connect(self._on_voice_heard)
         worker.failed.connect(self._on_worker_error)
@@ -2169,7 +2356,7 @@ class UltronWindow(QMainWindow):
             self.voice_bar.set_mode("off")
         self._set_audio_level(0.0)
         if not res.ok:
-            self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
+            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
             self._append_message("ULTRON", f"Voice input: {res.error}", badge="VOICE", is_error=True)
             return
         self._submit_text(res.text)
@@ -2208,17 +2395,18 @@ class UltronWindow(QMainWindow):
             mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
             pitch = int(mode_cfg.get("pitch_pct", 0))
             if was_stream_tts and self.voice.streamed_chars > 0:
-                self.voice.feed_stream(
+                queued = self.voice.feed_stream(
                     "".join(self._stream_chunks) or res.reply,
                     final=True,
                     emotion=getattr(res, "speak_emotion", "neutral"),
                     tone_mode=getattr(res, "speak_tone", "neutral"),
                     pitch_bias_pct=pitch,
                 )
-                if self.voice.is_speaking:
-                    self._set_status("Speaking neural response...", "#a78bfa", state="speaking")
+                if queued and self.voice.is_speaking:
+                    self.voice_bar.set_mode("speaking", "Speaking response…")
                     if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
                         self._voice_poll_timer.start()
+                    self._set_status("Speaking response…", "#a78bfa", state="speaking")
             else:
                 self._speak_async(
                     res.speak_text,
@@ -2276,8 +2464,7 @@ class UltronWindow(QMainWindow):
         pitch = int(mode_cfg.get("pitch_pct", 0))
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("speaking", "Speaking response…")
-            self.voice_bar.pulse_level(0.78)
-        self._set_status("Speaking neural response...", "#a78bfa", state="speaking")
+        self._set_status("Speaking response…", "#a78bfa", state="speaking")
         worker = TaskWorker(
             lambda: self.voice.speak_sentences(
                 text,
@@ -2290,13 +2477,15 @@ class UltronWindow(QMainWindow):
             lambda: (
                 self.voice_bar.set_mode("off") if hasattr(self, "voice_bar") and not self.voice.is_speaking else None,
                 self._set_audio_level(0.0) if not self.voice.is_speaking else None,
-                self._set_status("Ctrl+Alt+U Ready • Conversational & Butler Systems Active", "#38bdf8", state="idle")
+            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
                 if not self.voice.is_speaking and self.core_orb.state == "speaking"
                 else None,
             )
         )
         self._track_worker(worker)
         worker.start()
+        if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
+            self._voice_poll_timer.start()
 
     def _track_worker(self, worker: TaskWorker) -> None:
         self._workers.append(worker)

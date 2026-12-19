@@ -353,6 +353,14 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     mask-image: radial-gradient(circle at 50% 35%, #000 18%, transparent 82%);
     -webkit-mask-image: radial-gradient(circle at 50% 35%, #000 18%, transparent 82%);
   }
+  #state-fx-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    mix-blend-mode: screen;
+    opacity: 0.86;
+  }
   body[data-state="thinking"] #ambient-grid,
   body[data-state="responding"] #ambient-grid,
   body[data-state="executing"] #ambient-grid {
@@ -478,12 +486,36 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   .hc-halo { transform-origin: 60px 60px; animation: haloPing 2.8s ease-out infinite; }
   body[data-state="thinking"] .hc-r1,
   body[data-state="responding"] .hc-r1 { animation-duration: 2.6s; stroke: #60a5fa; }
-  body[data-state="thinking"] .hc-r2 { animation-duration: 1.8s; stroke: #38bdf8; }
-  body[data-state="listening"] .hc-halo { animation-duration: 1.2s; stroke: #22d3ee; }
-  body[data-state="speaking"] .hc-eye { animation: talkPulse 0.42s ease-in-out infinite alternate; fill: #a78bfa; }
-  body[data-state="executing"] .hc-r1 { animation-duration: 1.9s; stroke: #f59e0b; }
+  body[data-state="thinking"] .hc-r2 { animation-duration: 1.55s; stroke: #38bdf8; stroke-dasharray: 5 7; }
+  body[data-state="thinking"] .hc-eye { animation-duration: 1.1s; fill: #60a5fa; }
+  body[data-state="listening"] .hc-r1 { animation-duration: 5.2s; stroke: #22d3ee; stroke-dasharray: 6 5 2 5; }
+  body[data-state="listening"] .hc-r2 { animation-duration: 3.4s; stroke: #10b981; }
+  body[data-state="listening"] .hc-halo { animation-duration: 1.1s; stroke: #22d3ee; }
+  body[data-state="responding"] .hc-r2 { animation-duration: 3.2s; stroke: #3b82f6; }
+  body[data-state="speaking"] .hc-r1 { animation-duration: 3.2s; stroke: #a78bfa; }
+  body[data-state="speaking"] .hc-r2 { animation-duration: 2.4s; stroke: #38bdf8; }
+  body[data-state="speaking"] .hc-eye { animation: none; transform: scale(var(--audio-scale, 1)); fill: #a78bfa; }
+  body[data-state="executing"] .hc-r1 { animation-duration: 1.9s; stroke: #f59e0b; stroke-dasharray: 3 4 14 6; }
+  body[data-state="executing"] .hc-r2 { animation-duration: 2.7s; stroke: #38bdf8; }
   body[data-state="success"] .hc-r1 { stroke: #10b981; }
-  body[data-state="error"] .hc-r1 { stroke: #ef4444; }
+  body[data-state="success"] .hc-r2 { stroke: #34d399; }
+  body[data-state="success"] .hc-eye { fill: #10b981; }
+  body[data-state="error"] .hc-r1 { stroke: #ef4444; animation-duration: 3.8s; }
+  body[data-state="error"] .hc-r2 { stroke: #f97316; animation-duration: 2.5s; }
+  body[data-state="error"] .hc-eye { fill: #ef4444; }
+  body[data-state="listening"] #lobby-core-stage::before { border-color: rgba(34, 211, 238, 0.38); animation-duration: 1.4s; }
+  body[data-state="thinking"] #lobby-core-stage::after { border-color: rgba(96, 165, 250, 0.36); animation-duration: 2.0s; }
+  body[data-state="executing"] #lobby-core-stage::before { border-color: rgba(245, 158, 11, 0.34); animation-duration: 1.6s; }
+  body[data-state="success"] #lobby-core-stage::after { border-color: rgba(16, 185, 129, 0.42); }
+  body[data-state="error"] #lobby-core-stage::before { border-color: rgba(239, 68, 68, 0.42); animation-duration: 1.5s; }
+  .lobby-caption { transition: color 0.32s ease, letter-spacing 0.32s ease; }
+  body[data-state="listening"] .lobby-caption { color: #67e8f9; }
+  body[data-state="thinking"] .lobby-caption,
+  body[data-state="responding"] .lobby-caption { color: #93c5fd; }
+  body[data-state="speaking"] .lobby-caption { color: #c4b5fd; }
+  body[data-state="executing"] .lobby-caption { color: #fcd34d; }
+  body[data-state="success"] .lobby-caption { color: #6ee7b7; }
+  body[data-state="error"] .lobby-caption { color: #fca5a5; }
   .hero-grid { text-align: left; }
 
   .hero-eyebrow {
@@ -572,6 +604,9 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     justify-content: flex-start;
     animation: msgSlideLeft 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+  body.animation-engine-ready .msg-row.user,
+  body.animation-engine-ready .msg-row.ultron,
+  body.animation-engine-ready #welcome-hero { animation: none; }
 
   .msg-bubble {
     position: relative;
@@ -605,6 +640,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
 
   .msg-bubble:hover {
     border-color: rgba(56, 189, 248, 0.32);
+    box-shadow: 0 10px 34px rgba(2, 8, 23, 0.28), 0 0 18px rgba(56, 189, 248, 0.045);
   }
 
   .msg-header {
@@ -878,6 +914,17 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     color: var(--text-dim);
     font-size: 12.5px;
   }
+  .typing-indicator::before {
+    content: "";
+    width: 11px;
+    height: 11px;
+    flex: none;
+    border-radius: 50%;
+    border: 1px solid rgba(56, 189, 248, 0.24);
+    border-top-color: #7dd3fc;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.22);
+    animation: statusOrbit 0.9s linear infinite;
+  }
   .typing-dots {
     display: inline-flex;
     gap: 4px;
@@ -902,6 +949,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     margin-left: 3px;
     vertical-align: -2px;
     animation: blinkCursor 0.85s infinite;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.72);
   }
 
   #jump-latest {
@@ -1013,83 +1061,122 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     0%, 50% { opacity: 1; }
     51%, 100% { opacity: 0.15; }
   }
+  @keyframes statusOrbit { to { transform: rotate(360deg); } }
 
   body.reduced-motion *, body.reduced-motion .msg-row {
     animation: none !important;
     transition: none !important;
   }
+  body.reduced-motion #state-fx-canvas { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     *, .msg-row {
       animation: none !important;
       transition: none !important;
     }
+    #state-fx-canvas { display: none !important; }
   }
+
+  /* ULTRON workspace refresh: calm surfaces, readable type, restrained motion. */
+  :root {
+    --page: #111116; --surface: #191920; --surface-raised: #20202a; --surface-soft: #25252f;
+    --line: #2a2933; --text-main: #f1eff6; --text-dim: #a6a2b0; --text-muted: #76727f;
+    --accent: #9b8afb; --accent-soft: rgba(155, 138, 251, .12); --audio-level: 0;
+  }
+  body[data-theme="light"] {
+    --page: #f7f7fa; --surface: #ffffff; --surface-raised: #f2f1f6; --surface-soft: #ebe9f1;
+    --line: #e5e3eb; --text-main: #25232c; --text-dim: #6f6b79; --text-muted: #8f8b99;
+    --accent-soft: rgba(115, 91, 220, .09);
+  }
+  body[data-accent="blue"] { --accent: #7da8f7; }
+  body[data-accent="green"] { --accent: #72b99a; }
+  html, body { background: var(--page) !important; color: var(--text-main); }
+  body { font-size: 14px; line-height: 1.68; }
+  #ambient-aura, #ambient-grid, #state-fx-canvas, #three-bg-canvas { display: none !important; }
+  #viewport { max-width: 860px; padding: 28px 26px 36px; gap: 17px; }
+  #welcome-hero {
+    width: min(100%, 660px); margin: auto; padding: 14px 8px 8px; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none; text-align: left;
+  }
+  #hero-core-stage, #neural-lobby { display: none !important; }
+  .hero-eyebrow { color: var(--text-muted); font-size: 10px; letter-spacing: 1.5px; margin-bottom: 12px !important; }
+  .hero-title {
+    max-width: 620px; color: var(--text-main); background: none; -webkit-text-fill-color: currentColor;
+    font-size: clamp(26px, 3.2vw, 34px); font-weight: 570; letter-spacing: -.7px; line-height: 1.2; margin-bottom: 10px;
+  }
+  .hero-sub { color: var(--text-dim); font-size: 14px; margin-bottom: 23px; }
+  .hero-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+  .hero-card {
+    min-height: 76px; padding: 12px 13px; border-radius: 11px; background: var(--surface);
+    border-color: var(--line); color: var(--text-main); transition: transform .16s ease, background .16s ease, border-color .16s ease;
+  }
+  .hero-card:hover { background: var(--surface-raised); border-color: var(--accent); transform: translateY(-1px); }
+  .hero-card-title { color: var(--text-main); font-size: 13px; font-weight: 620; margin-bottom: 3px; }
+  .hero-card-desc { color: var(--text-muted); font-size: 11.5px; }
+  .msg-row { justify-content: flex-start !important; }
+  .msg-row.user .msg-bubble { margin-left: auto; max-width: 78%; background: var(--surface-raised); border: 1px solid var(--line); border-radius: 14px; }
+  .msg-row.ultron .msg-bubble { max-width: 100%; padding: 9px 4px; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+  .msg-bubble:hover { box-shadow: none; border-color: var(--line); }
+  .msg-header { margin-bottom: 6px; font-size: 10.5px; }
+  .msg-identity { gap: 6px; color: var(--text-muted) !important; font-size: 10px; font-weight: 650; letter-spacing: .6px; }
+  .assistant-mark { display: inline-grid; width: 17px; height: 17px; place-items: center; border-radius: 5px; color: var(--accent); background: var(--accent-soft); font-size: 10px; font-weight: 700; }
+  .core-dot, .mini-core { display: none !important; }
+  .msg-row.user .msg-identity { color: var(--text-muted) !important; }
+  .msg-row.ultron .msg-identity { color: var(--text-muted) !important; }
+  .msg-meta-right { color: var(--text-muted); }
+  .msg-actions { opacity: .5 !important; }
+  .act-btn { background: transparent; color: var(--text-muted); border: 0; }
+  .act-btn:hover { color: var(--text-main); background: var(--surface-raised); border: 0; transform: none; }
+  .msg-body { color: var(--text-main); }
+  .msg-body h1, .msg-body h2, .msg-body h3, .msg-body h4 { color: var(--text-main) !important; }
+  .msg-body h2, .msg-body h3 { font-weight: 620; }
+  .msg-body a { color: var(--accent); border-bottom-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .msg-body blockquote { color: var(--text-dim); background: var(--surface-raised); border-left-color: var(--accent); }
+  .msg-body hr.md-hr { background: var(--line); }
+  .inline-code { color: var(--accent); background: var(--accent-soft); border: 0; }
+  .msg-badge { color: var(--accent); background: var(--accent-soft); border: 0; }
+  .typing-indicator { background: transparent; border: 0; padding: 4px 0; color: var(--text-dim); }
+  .typing-dots span { background: var(--accent); }
+  .stream-cursor { background: var(--accent); }
+  #jump-latest { color: var(--text-main); background: var(--surface); border-color: var(--line); box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
+  body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after { animation: none !important; transition-duration: .01ms !important; }
+  @media (max-width: 650px) { .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #viewport { padding: 22px 14px 30px; } }
 </style>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="gsap.min.js"></script>
-<script src="motion.js"></script>
-<script src="rive.js"></script>
-<script type="module">
-  try {
-    const mod = await import("./three.module.js");
-    window.THREE = mod;
-    window.dispatchEvent(new Event("ultron-three-ready"));
-  } catch (_) {}
-</script>
 <script src="ultron_anim.js"></script>
 </head>
-<body data-state="idle">
-  <canvas id="three-bg-canvas" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;"></canvas>
-  <div id="ambient-aura" aria-hidden="true"></div>
-  <div id="ambient-grid" aria-hidden="true"></div>
+<body data-state="idle" data-theme="dark">
   <div id="viewport">
     <div id="welcome-hero">
-      <div id="hero-core-stage">
-        <canvas id="rive-hero-canvas" width="216" height="216" style="display:none;width:108px;height:108px;" aria-hidden="true"></canvas>
-        <svg id="hero-core-svg" viewBox="0 0 120 120" aria-hidden="true">
-          <circle class="hc-halo" cx="60" cy="60" r="54" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="1.5"/>
-          <circle class="hc-r1" cx="60" cy="60" r="52" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="28 10 12 10" stroke-linecap="round"/>
-          <circle class="hc-r2" cx="60" cy="60" r="43" fill="none" stroke="rgba(239,68,68,0.75)" stroke-width="1.8" stroke-dasharray="8 9"/>
-          <polygon points="60,26 89,43 89,77 60,94 31,77 31,43" fill="rgba(10,16,32,0.85)" stroke="rgba(125,211,252,0.42)" stroke-width="1.3"/>
-          <circle class="hc-eye" cx="60" cy="60" r="14" fill="#ef4444" opacity="0.9"/>
-          <circle cx="60" cy="60" r="6" fill="#fecaca"/>
-        </svg>
-      </div>
-      <div class="hero-eyebrow" style="margin-bottom:6px">ULTRON • Neural Butler Core Online</div>
-      <h1 class="hero-title">Good to see you, Sir. Where shall we focus?</h1>
-      <p class="hero-sub">Conversational intelligence, autonomous multi-step execution, live web research, subconscious memory, and Windows 11 control.</p>
+      <div class="hero-eyebrow">ULTRON · YOUR ASSISTANT</div>
+      <h1 class="hero-title">Good morning. How can I make your day easier?</h1>
+      <p class="hero-sub">Ask anything, or start with one of these.</p>
       <div class="hero-grid">
-        <button class="hero-card" onclick="window.ultronQuick('check system health and summarize top processes')">
-          <div class="hero-card-title">⚡ System Health Audit</div>
-          <div class="hero-card-desc">Inspect CPU, RAM, storage & active processes cleanly.</div>
+        <button class="hero-card" onclick="window.ultronQuick('Help me write a clear, polished email')">
+          <div class="hero-card-title">Write</div>
+          <div class="hero-card-desc">Draft or refine a message</div>
         </button>
-        <button class="hero-card" onclick="window.ultronQuick('daily briefing')">
-          <div class="hero-card-title">☀️ Executive Briefing</div>
-          <div class="hero-card-desc">Review reminders, tasks, system status & email summary.</div>
+        <button class="hero-card" onclick="window.ultronQuick('Explain a topic I have been curious about in a clear way')">
+          <div class="hero-card-title">Learn</div>
+          <div class="hero-card-desc">Make a difficult idea clear</div>
         </button>
-        <button class="hero-card" onclick="window.ultronQuick('what do you know about me')">
-          <div class="hero-card-title">🧠 Subconscious Recall</div>
-          <div class="hero-card-desc">Query remembered facts, preferences & project context.</div>
+        <button class="hero-card" onclick="window.ultronQuick('Help me solve this step by step: ') ">
+          <div class="hero-card-title">Solve</div>
+          <div class="hero-card-desc">Work through a problem</div>
         </button>
-        <button class="hero-card" onclick="window.ultronQuick('Explain how Transformer attention works with a concise Python example')">
-          <div class="hero-card-title">💻 Code & Architecture</div>
-          <div class="hero-card-desc">Solve technical problems, debug code & explain concepts.</div>
+        <button class="hero-card" onclick="window.ultronQuick('Help me brainstorm fresh ideas for ') ">
+          <div class="hero-card-title">Brainstorm</div>
+          <div class="hero-card-desc">Explore a few new directions</div>
+        </button>
+        <button class="hero-card" onclick="window.ultronQuick('Analyze this and summarize the key points: ') ">
+          <div class="hero-card-title">Analyze</div>
+          <div class="hero-card-desc">Find the useful details</div>
+        </button>
+        <button class="hero-card" onclick="window.ultronQuick('Help me explore ') ">
+          <div class="hero-card-title">Explore</div>
+          <div class="hero-card-desc">Research something in depth</div>
         </button>
       </div>
-    </div>
-    <div id="neural-lobby" aria-hidden="true">
-      <div id="lobby-core-stage">
-        <svg id="lobby-core-svg" viewBox="0 0 120 120" aria-hidden="true">
-          <circle class="hc-halo" cx="60" cy="60" r="54" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="1.5"/>
-          <circle class="hc-r1" cx="60" cy="60" r="52" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="28 10 12 10" stroke-linecap="round"/>
-          <circle class="hc-r2" cx="60" cy="60" r="43" fill="none" stroke="rgba(239,68,68,0.75)" stroke-width="1.8" stroke-dasharray="8 9"/>
-          <polygon points="60,26 89,43 89,77 60,94 31,77 31,43" fill="rgba(10,16,32,0.85)" stroke="rgba(125,211,252,0.42)" stroke-width="1.3"/>
-          <circle class="hc-eye" cx="60" cy="60" r="14" fill="#ef4444" opacity="0.9"/>
-          <circle cx="60" cy="60" r="6" fill="#fecaca"/>
-        </svg>
-      </div>
-      <div class="lobby-kicker">ULTRON NEURAL CORE</div>
-      <div class="lobby-caption">Systems online · standing by</div>
     </div>
   </div>
   <button id="jump-latest" onclick="window.ultronJumpBottom()">↓ Latest</button>
@@ -1197,6 +1284,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     const hero = document.getElementById("welcome-hero");
     if (hero) hero.style.display = "block";
     document.body.classList.remove("show-neural-lobby", "has-user-message");
+    if (window.UltronAnim) window.UltronAnim.animateStartup();
   }
 
   function syncNeuralLobby() {
@@ -1216,12 +1304,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     viewport.classList.add("session-fade");
   };
 
-  function ultronAvatarHtml() {
-    return `<svg class="mini-core" viewBox="0 0 24 24" aria-hidden="true">
-      <circle class="mini-core-ring" cx="12" cy="12" r="9.5" fill="none" stroke="#38bdf8" stroke-width="1.7" stroke-dasharray="14 6 5 6" stroke-linecap="round"/>
-      <circle cx="12" cy="12" r="4.2" fill="#ef4444"/>
-    </svg>`;
-  }
+  function ultronAvatarHtml() { return `<span class="assistant-mark" aria-hidden="true">U</span>`; }
 
   window.ultronRemoveLastExchange = function() {
     const rows = Array.from(document.querySelectorAll(".msg-row"));
@@ -1264,7 +1347,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
          </div>`;
 
     const badgeHtml = payload.badge ? `<span class="msg-badge">${payload.badge}</span>` : "";
-    const senderLabel = payload.isUser ? "YOU" : "ULTRON";
+    const senderLabel = payload.isUser ? "You" : "ULTRON";
     const idMark = payload.isUser ? `<span class="core-dot"></span>` : ultronAvatarHtml();
 
     row.innerHTML = `
@@ -1302,7 +1385,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     row.innerHTML = `
       <div class="msg-bubble">
         <div class="msg-header">
-          <div class="msg-identity">${ultronAvatarHtml()}<span>ULTRON</span><span class="msg-badge">NEURAL STREAM</span></div>
+          <div class="msg-identity">${ultronAvatarHtml()}<span>ULTRON</span><span class="msg-badge">REPLY</span></div>
           <div class="msg-meta-right">
             <div class="msg-actions">
               <button class="act-btn regen-btn" title="Regenerate response" style="display:none" onclick="window.ultronRegenMsg()">↻</button>
@@ -1316,7 +1399,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
           <div id="active-stream-status" class="stream-status-line" style="display:none"></div>
           <div class="typing-indicator">
             <div class="typing-dots"><span></span><span></span><span></span></div>
-            <span>Synthesizing neural response…</span>
+            <span>Putting a reply together…</span>
           </div>
         </div>
       </div>
@@ -1386,9 +1469,27 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     if (window.UltronAnim) window.UltronAnim.setReducedMotion(!!enabled);
   };
 
+  window.ultronSetTheme = function(theme, accent) {
+    document.body.dataset.theme = theme === "light" ? "light" : "dark";
+    document.body.dataset.accent = ["violet", "blue", "green"].includes(accent) ? accent : "violet";
+  };
+
   window.ultronSetCoreState = function(state) {
-    document.body.setAttribute("data-state", state || "idle");
-    if (window.UltronAnim) window.UltronAnim.setState(state || "idle");
+    const requested = state || "idle";
+    const active = window.UltronAnim ? window.UltronAnim.setState(requested) : requested;
+    document.body.setAttribute("data-state", active);
+    const captions = {
+      idle: "Neural lattice synchronized · standing by",
+      listening: "Listening · acoustic field open",
+      thinking: "Thinking · tracing neural pathways",
+      responding: "Responding · synthesizing answer",
+      speaking: "Speaking · voice stream active",
+      executing: "Executing · system control engaged",
+      success: "Complete · operation confirmed",
+      error: "Attention · recovery signal active"
+    };
+    const label = document.querySelector(".lobby-caption");
+    if (label && !window.UltronAnim) label.textContent = captions[active] || captions.idle;
   };
 
   window.ultronSetWindowActive = function(active) {
@@ -1622,6 +1723,14 @@ class ChatCanvasWidget(QWebEngineView):
 
     def set_reduced_motion(self, enabled: bool) -> None:
         self._run_js(f"window.ultronSetReducedMotion && window.ultronSetReducedMotion({json.dumps(bool(enabled))});")
+
+    def set_theme(self, theme: str = "dark", accent: str = "violet") -> None:
+        normalized = "light" if (theme or "dark").lower() == "light" else "dark"
+        accent_name = accent if accent in {"violet", "blue", "green"} else "violet"
+        self.page().setBackgroundColor(QColor("#f7f7fa" if normalized == "light" else "#111116"))
+        self._run_js(
+            f"window.ultronSetTheme && window.ultronSetTheme({json.dumps(normalized)}, {json.dumps(accent_name)});"
+        )
 
     def set_core_state(self, state: str) -> None:
         clean = (state or "idle").strip().lower()

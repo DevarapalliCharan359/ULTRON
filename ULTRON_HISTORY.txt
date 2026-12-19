@@ -4653,6 +4653,7 @@ VERIFICATION:
 STATUS: COMPLETED.
 --------------------------------------------------
 
+
 PROMPT #072
 Title: Advanced Persistent 5-Layer Conversational Memory System
 Date: 17-12-2026
@@ -4668,8 +4669,6 @@ FILES MODIFIED:
 - ultron/core/brain.py
 - tests/test_ultron.py
 - ULTRON_HISTORY.txt
-
-STATUS: COMPLETED
 
 --------------------------------------------------
 
@@ -4703,3 +4702,90 @@ FILES MODIFIED / CREATED:
 - ULTRON_HISTORY.txt
 
 STATUS: COMPLETED
+
+--------------------------------------------------
+
+PROMPT #074
+Title: Cinematic State-Reactive Animation System
+Date: 17-12-2026
+Iteration: 1005
+
+ORIGINAL PROMPT:
+Upgrade ULTRON's PySide6/QtWebEngine interface with a complete, event-driven futuristic animation system. Preserve the Python backend and integrate sophisticated motion for the neural core, assistant states, audio activity, chat, loading, and startup.
+
+IMPLEMENTATION UPDATES:
+1. Expanded `ultron_anim.js` with a lightweight Canvas2D transition layer: state-tinted energy rings and neural motes for state changes, plus a circular waveform driven by the existing microphone and playback level events. The layer runs at 30 FPS, pauses when inactive, and clears under reduced-motion settings.
+2. Added distinct GSAP core choreography and caption/color treatment for IDLE, LISTENING, THINKING, RESPONDING, SPEAKING, EXECUTING, SUCCESS, and ERROR. State names are normalized before styling.
+3. Reworked startup into a staged core, greeting, and action-card reveal; gave chat arrivals a directional, softened entrance; enhanced typing and stream indicators. Restoring the welcome screen replays its entrance sequence.
+4. Connected audio levels to the SVG speaking core and effect canvas while retaining the existing PySide6, QWebChannel, Three.js, Rive adapter, and voice callback architecture.
+5. Added a QtWebEngine integration test for all eight web states, state transition effects, audio response, reduced motion, and invalid-state fallback.
+
+FILES MODIFIED:
+- ultron/ui/assets/web/ultron_anim.js
+- ultron/ui/chat_canvas.py
+- tests/test_animation_system.py
+- ULTRON_HISTORY.txt
+
+VERIFICATION:
+- `tests.test_animation_system`: 6/6 passed.
+- Existing 8-state PySide core integration test: passed (combined run: 7/7 tests).
+- JavaScript syntax check and Python compileall: passed.
+- Launched `main.py` and visually reviewed ULTRON's live window; the core, neural particle field, chat, and side panels rendered.
+- Full discovery: 98 tests; 91 passed, 5 failed, and 2 errored. Failures were in legacy network/file/routing checks, a config write outside the workspace, and the existing memory-test database path; no animation test failed.
+- QtWebEngine emitted GPU context-loss diagnostics during the headless integration run while the live UI was also open; the test run still completed successfully and the live app rendered correctly.
+
+GIT CHECKPOINT:
+- Created branch `codex/animation-system-checkpoint-2026-12-17` at the pre-change HEAD.
+
+STATUS: COMPLETED.
+
+--------------------------------------------------
+
+PROMPT #075
+Title: ULTRON Product Workspace & Natural Voice Continuity Redesign
+Date: 18-12-2026
+Iteration: 1006
+
+ORIGINAL PROMPT:
+Transform ULTRON into a premium productivity-focused desktop assistant with a fresh interface, state-aware motion, preserved integrations, and a distinctive natural neural voice. Diagnose and fix speech stuttering, provide robust interruption, evaluate speech providers, and validate the running application.
+
+IMPLEMENTATION UPDATES:
+1. Audited the existing PySide6 + QtWebEngine desktop shell, Python brain/voice backend, persisted configuration, SQLite session history, and UI event wiring. Updated ARCHITECTURE.md to match the current workspace and motion design.
+2. Shaped the UI around a compact conversation sidebar, roomy chat area, optional closed-by-default context panel, searchable/pinnable chat history, six welcome actions, minimal toolbar, dark/light palettes, accent preferences, compact-sidebar control, reduced motion, and categorized settings. The user backend and chat controls remain connected.
+3. Kept motion lightweight and event-driven through the existing bundled GSAP layer: eight assistant states, chat entry/startup transitions, audio-level input, window activity, and reduced-motion controls. Replaced the neural lobby styling with a restrained productivity empty state.
+4. Removed character caps from the completed-response speech path. Final text is normalized and buffered as a single ordered utterance; Edge-TTS audio chunks are written in arrival order, timed out on a stalled chunk, and fall back to Windows System.Speech. Generation tokens, serialized playback, named MCI alias stopping, process termination, and queue clearing protect interruption and replacement.
+5. Added an editable British English neural voice choice, configurable pitch and rate, and a voice preview that uses unsaved settings and cancels an earlier audition. Fresh configuration defaults to en-GB-RyanNeural; the former stock Andrew default migrates to Ryan at app startup, while custom saved voice IDs remain intact.
+6. Added VOICE_PROVIDER_EVALUATION.md comparing Edge-TTS, Windows speech, Azure, ElevenLabs, OpenAI, and Piper, including credential, cost, lifecycle, and licensing considerations. No paid API or key was introduced.
+7. Updated focused tests for long-response preservation, ordered Edge audio buffering and provider timeout, voice preview selection/cancellation, settings labels, responsive default context state, and test-local memory paths.
+8. Fixed YouTube channel resolution to unpack the current safe HTTP helper response correctly; updated its network mock so the channel test remains deterministic and offline.
+
+FILES MODIFIED / CREATED:
+- ultron/config.py
+- ultron/core/voice.py
+- ultron/ui/app.py
+- ultron/ui/theme.py
+- ultron/ui/widgets.py
+- ultron/ui/chat_canvas.py
+- ultron/ui/assets/web/ultron_anim.js
+- ultron/core/memory.py
+- ultron/skills/web_agent.py
+- tests/test_ultron.py
+- tests/test_animation_system.py
+- ARCHITECTURE.md
+- VOICE_PROVIDER_EVALUATION.md
+- ULTRON_HISTORY.txt
+
+VERIFICATION:
+- Focused UI, animation, voice, memory, and safety checks: 16/16 PASSED.
+- Previously failing context-panel, config-writing fixture, and persistent-memory tests: 3/3 PASSED after aligning the old expectations/fixtures with the new closed-by-default UI and temporary database.
+- YouTube channel resolver regression: 1/1 PASSED after correcting the safe-request helper call.
+- Full discovery: 103 tests; 99 passed, 4 failed, 0 errored. The four remaining failures require external DNS/network access to example.com.
+- Python compileall, JavaScript syntax check, and git diff --check: PASSED.
+- Live ULTRON workspace was visually inspected at desktop size. Headless QtWebEngine checks logged GLES context creation/fallback diagnostics, but the UI integration tests completed successfully.
+- The already-open application instance was left running; the latest code and stock-voice migration load on its next launch.
+- Audio device quality was not acoustically scored. The Preferences preview is available to audition the selected voice on the target Windows audio device.
+
+GIT CHECKPOINT:
+- Pre-change checkpoint: branch codex/ui-voice-redesign-checkpoint-2026-12-18 (created before implementation).
+
+STATUS: IMPLEMENTED; NETWORK AND LIVE AUDIO VALIDATION LIMITATIONS RECORDED.
