@@ -932,6 +932,13 @@ def answer_with_web_surf(
     if not cfg.enabled:
         return {"ok": False, "message": "Internet access is disabled in ULTRON Settings."}
 
+    from ultron.core.safety import assess_conversational_safety, synthesize_crisis_response
+
+    crisis = assess_conversational_safety(question, history=history)
+    if crisis.is_crisis:
+        safe_msg = synthesize_crisis_response(crisis, question, user_name=user_name)
+        return {"ok": True, "sources": [], "message": safe_msg, "speak_text": safe_msg}
+
     resolved_question = rewrite_followup_query(question, history=history, llm_router=llm_router)
     topic_query = _extract_topic_from_question(resolved_question)
     is_long_coding = len(resolved_question) > 160 and bool(

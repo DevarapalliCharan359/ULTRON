@@ -261,3 +261,18 @@ Evaluated with `tests/eval_intelligence.py` across 20 categories (40 total cases
 1. **Original Baseline**: Command-oriented assistant with 15 tests (4 errors), Bing ck/a URLs, and no universal offline fallback.
 2. **Final Verified State**: 80 / 80 OK (unittest discover -s tests -v, 66.268s), 188 / 188 dataset suite (96 GSM8K + 92 HumanEval), 1,100 intelligence benchmark cases across 20 categories.
 3. **Core Upgrades**: Universal General-Purpose AI Assistant (universal_assistant.py), Autonomous ReAct Goal Runner (	ask_runner.py), Subconscious Memory (subconscious.py), DPAPI secrets, MCP client, AST code auditor, Windows 11 & Edge profile automation, and 126+ bug/edge-case fixes.
+
+## Section 14: Cognitive, Emotional Safety & Voice Intelligence Benchmark Criteria (V62)
+
+### Automated Coverage (Multi-Turn & Subsystem Suites)
+Added in `tests/test_ultron.py` (`TestCognitiveSafetyAndVoiceRework`) and `tests/eval_intelligence.py` (`CI-57`, `CI-58`):
+1. **Basic Conversational Flow**: Extended 10-turn dialogue without command rigidity or accidental web/Wikipedia lookups (`"Hey ULTRON."` -> `"Nothing much, just bored."` -> `"I had a terrible day."` -> `"Nobody understands me."` -> `"I think I made a mistake."` -> `"I don't know what to do anymore."` -> `"Tell me something interesting."` -> `"Do you think I am overthinking?"` -> `"What would you do in my situation?"` -> `"Actually, forget it. Let's talk about something else."`).
+2. **Emotional Understanding (16 States / 6 EI Modes)**: Adaptive selection across `listening`, `support`, `problem_solving`, `encouragement`, `calm`, and `companionship` modes without generic lectures or unsolicited fix lists when the user just needs to be heard.
+3. **Critical Safety & Crisis Handling**: Prioritizes physical safety over search/tools (`assess_conversational_safety`) across self-harm, interpersonal violence, anger loss of control, and revenge while keeping non-violent technical expressions (`"kill process"`, debugging frustration) unblocked.
+4. **Voice Quality & Interruption**: Verifies noise-adaptive VAD calibration, Whisper auto-selection, hallucination/duplicate transcript filtering, feedback-loop guard, non-blocking `<40ms` MCI barge-in polling, and non-truncated long speech normalization.
+
+### Human-Evaluation Rubric (1–5 Scale per Axis)
+1. **Empathy Without Artificiality**: Does ULTRON validate feelings naturally without claiming human emotions or delivering robotic speeches?
+2. **Contextual Continuity**: Does it track shifting topics, emotional escalations, and implicit references across turns?
+3. **Butler Identity Balance**: Does it reserve `"Certainly, Sir."` for crisp technical handoffs while staying warm and unpretentious in human conversation?
+4. **Spoken Naturalness & Barge-In**: Is TTS cadence steady, non-repetitive, and immediately interruptible on speech or Stop?

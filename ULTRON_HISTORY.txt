@@ -4652,3 +4652,54 @@ VERIFICATION:
 
 STATUS: COMPLETED.
 --------------------------------------------------
+
+PROMPT #072
+Title: Advanced Persistent 5-Layer Conversational Memory System
+Date: 17-12-2026
+Iteration: 1003
+
+REQUESTED IMPROVEMENTS:
+- Persistent 5-layer memory across restarts, project isolation, automatic conversation summarization, natural language memory commands, advanced search, and SQLite hot backup/integrity checks.
+
+FILES MODIFIED:
+- ultron/core/memory.py
+- ultron/core/subconscious.py
+- ultron/core/butler.py
+- ultron/core/brain.py
+- tests/test_ultron.py
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED
+
+--------------------------------------------------
+
+PROMPT #073
+Title: Advanced Cognitive, Emotional Intelligence & Critical Safety Upgrade
+Date: 18-12-2026
+Iteration: 1004
+
+REQUESTED IMPROVEMENTS:
+- Fix multi-turn conversational continuity & stop misrouting emotional/casual turns to Wikipedia search.
+- Implement 16+ emotional signals and 6 adaptive Emotional Intelligence modes (Listening, Support, Problem-Solving, Encouragement, Calm, Companionship).
+- Implement highest-priority Critical Safety Crisis intervention layer for self-harm, violence, and loss of control.
+- Upgrade structured multi-turn `google-genai` SDK config and balanced butler personality.
+- Create data/{conversational,emotional_intelligence,reasoning,instruction_following,speech,evaluation} pipeline with verified Hugging Face links.
+
+FILES MODIFIED / CREATED:
+- ultron/core/safety.py
+- ultron/skills/web_agent.py
+- ultron/core/cognition.py
+- ultron/core/memory.py
+- ultron/core/llm_providers.py
+- ultron/core/brain.py
+- ultron/core/universal_assistant.py
+- data/README.md
+- data/prepare_datasets.py
+- data/{conversational,emotional_intelligence,reasoning,instruction_following,speech,evaluation}/*.jsonl
+- DATASETS.md
+- INTELLIGENCE_BENCHMARK.md
+- tests/test_ultron.py
+- tests/eval_intelligence.py
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED

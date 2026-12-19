@@ -49,18 +49,34 @@ class SubconsciousEngine:
         self._last_pulse_alert: str = ""
         self._last_pulse_ts: float = 0.0
         self._turn_counter = 0
+        self.last_retrieval_trace: list[dict[str, Any]] = []
 
     def recall_context(
-        self, query: str = "", limit: int = 6, *, include_preferences: bool = False
+        self,
+        query: str = "",
+        limit: int = 6,
+        *,
+        include_preferences: bool = False,
+        project_name: str = "",
+        cross_project: bool = False,
     ) -> str:
         """Build compact subconscious context block combining matching hits with optional standing preferences."""
         safe_limit = max(1, min(50, int(limit)))
-        hits = self.memory.recall_subconscious(query, limit=safe_limit)
+        hits = self.memory.recall_subconscious(
+            query,
+            limit=safe_limit,
+            project_name=project_name,
+            cross_project=cross_project,
+        )
         standing_prefs: list[dict[str, Any]] = []
         if include_preferences:
             try:
                 for item in self.memory.list_subconscious(limit=20):
                     if item.get("kind") == "preference":
+                        if project_name and not cross_project:
+                            mp = (item.get("project_name") or "").strip().lower()
+                            if mp and mp != project_name.strip().lower():
+                                continue
                         standing_prefs.append(item)
                         if len(standing_prefs) >= 2:
                             break
@@ -72,6 +88,19 @@ class SubconsciousEngine:
             if key not in combined_by_id:
                 combined_by_id[key] = m
         mems = list(combined_by_id.values())[:safe_limit]
+        self.last_retrieval_trace = [
+            {
+                "id": m.get("id"),
+                "kind": m.get("kind", "fact"),
+                "topic": m.get("topic", "general"),
+                "fact": m.get("fact", ""),
+                "project_name": m.get("project_name", ""),
+                "source_session_id": m.get("source_session_id", ""),
+                "updated_at": m.get("updated_at", ""),
+                "reason": "query_match" if m in hits else "standing_preference",
+            }
+            for m in mems
+        ]
         if not mems:
             return ""
         lines = [f"- [{m['kind']}] ({m['topic']}): {m['fact']}" for m in mems]
@@ -95,6 +124,8 @@ class SubconsciousEngine:
         action_name: str = "",
         ok: bool = True,
         defer_llm: bool = False,
+        session_id: str = "default",
+        project_name: str = "",
     ) -> list[dict[str, Any]]:
         """Extract implicit preferences, user facts, and workflow habits from a turn."""
         if not user_text or not isinstance(user_text, str):
@@ -133,7 +164,15 @@ class SubconsciousEngine:
             m = re.search(pat, text, re.IGNORECASE)
             if m:
                 fact = m.group(0).strip()
-                saved = self.memory.upsert_subconscious_memory(kind, topic, fact, confidence=0.88)
+                saved = self.memory.upsert_subconscious_memory(
+                    kind,
+                    topic,
+                    fact,
+                    confidence=0.88,
+                    project_name=project_name,
+                    source_session_id=session_id,
+                    importance=0.85,
+                )
                 learned.append(saved)
                 self.rag.add_text_document(
                     f"subconscious_{saved.get('id', 'mem')}", fact, collection="subconscious"
@@ -159,15 +198,21 @@ class SubconsciousEngine:
             if defer_llm:
                 threading.Thread(
                     target=self._distill_with_llm,
-                    args=(text, action_name),
+                    args=(text, action_name, session_id, project_name),
                     daemon=True,
                 ).start()
             else:
-                learned.extend(self._distill_with_llm(text, action_name))
+                learned.extend(self._distill_with_llm(text, action_name, session_id, project_name))
 
         return learned
 
-    def _distill_with_llm(self, text: str, action_name: str = "") -> list[dict[str, Any]]:
+    def _distill_with_llm(
+        self,
+        text: str,
+        action_name: str = "",
+        session_id: str = "default",
+        project_name: str = "",
+    ) -> list[dict[str, Any]]:
         """Run optional LLM semantic distillation (safe for background execution)."""
         if self.llm is None or not hasattr(self.llm, "has_fast_llm") or not self.llm.has_fast_llm():
             return []
@@ -191,12 +236,49 @@ class SubconsciousEngine:
                             str(item.get("topic", "general")),
                             str(item["fact"]),
                             confidence=0.8,
+                            project_name=project_name,
+                            source_session_id=session_id,
+                            importance=0.75,
                         )
                         distilled.append(rec)
                         self.memory.log_subconscious_event("MEMORY", f"Distilled: {item['fact']}")
         except Exception:
             pass
         return distilled
+
+    def maybe_summarize_session(self, session_id: str, project_name: str = "") -> str:
+        """Automatically summarize long conversations while preserving all original messages."""
+        meta = self.memory.get_session_meta(session_id)
+        if not meta:
+            return ""
+        msg_count = int(meta.get("message_count", 0))
+        prev_count = int(meta.get("summary_msg_count") or 0)
+        if msg_count < 8 or (msg_count - prev_count) < 6:
+            return str(meta.get("summary") or "")
+        recent = self.memory.recent_messages(limit=20, session_id=session_id)
+        if not recent:
+            return ""
+        user_snippets = [
+            m["content"].strip().replace("\n", " ")[:110]
+            for m in recent
+            if m.get("role") == "user" and m.get("content", "").strip()
+        ]
+        summary = "Discussed: " + " | ".join(user_snippets[-5:])
+        words = [
+            w.strip(".,!?:;()[]{}\"'").lower()
+            for s in user_snippets
+            for w in s.split()
+            if len(w.strip(".,!?:;()[]{}\"'")) >= 5
+        ]
+        topics = ", ".join(dict.fromkeys(words[:8]))
+        self.memory.update_session_summary(
+            session_id,
+            summary=summary,
+            topics=topics,
+            project_name=project_name,
+            msg_count=msg_count,
+        )
+        return summary
 
     def pulse(self) -> dict[str, Any]:
         """Run one situational awareness cycle and emit non-spam insights."""

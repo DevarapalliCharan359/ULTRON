@@ -337,9 +337,31 @@ class LLMRouter:
             # Try official google-genai SDK first if installed
             try:
                 from google import genai  # type: ignore
+                from google.genai import types  # type: ignore
 
                 client = genai.Client(api_key=api_key)
-                resp = client.models.generate_content(model=candidate_model, contents=combined)
+                sdk_contents: Any = combined
+                try:
+                    if rest_payload.get("contents"):
+                        sdk_contents = [
+                            types.Content(
+                                role=c["role"],
+                                parts=[types.Part.from_text(text=p["text"]) for p in c.get("parts", [])],
+                            )
+                            for c in rest_payload["contents"]
+                        ]
+                except Exception:
+                    sdk_contents = combined
+                gen_cfg = types.GenerateContentConfig(
+                    system_instruction=system_prompt or None,
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                )
+                resp = client.models.generate_content(
+                    model=candidate_model,
+                    contents=sdk_contents,
+                    config=gen_cfg,
+                )
                 txt = (resp.text or "").strip()
                 if txt:
                     return LLMResult(ok=True, provider="gemini", model=candidate_model, text=txt)

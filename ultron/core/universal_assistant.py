@@ -414,7 +414,7 @@ def offline_universal_response(
         )
 
     # HTTP/3 & QUIC Protocol (0-RTT, Head-of-Line Blocking)
-    if any(k in low for k in ("http/3", "quic", "head-of-line")):
+    if any(k in low for k in ("http/3", "head-of-line")) or re.search(r"\bquic\b", low):
         return (
             "**HTTP/3 & QUIC Protocol:**\n"
             "- **UDP-Based Transport**: QUIC runs over UDP with built-in TLS 1.3 encryption and independent multiplexed streams.\n"
@@ -432,7 +432,7 @@ def offline_universal_response(
         )
 
     # Bellman-Ford & Floyd-Warshall Shortest Paths
-    if any(k in low for k in ("bellman-ford", "floyd-warshall")):
+    if any(k in low for k in ("bellman-ford", "floyd-warshall")) and not ("bfs" in low and "dijkstra" in low):
         return (
             "**Bellman-Ford & Floyd-Warshall Shortest Paths:**\n"
             "- **Bellman-Ford (`O(V * E)`)**: Single-source shortest paths supporting **negative edge weights** and detecting **negative-weight cycles** via `V - 1` edge relaxations.\n"

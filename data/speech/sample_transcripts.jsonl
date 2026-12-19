@@ -1,0 +1,3 @@
+{"id": "speech_001", "text": "Use e.g. Python & 50% faster code.", "expected_normalized": "for example", "ssml_required": true}
+{"id": "speech_002", "text": "Stop talking immediately.", "requires_barge_in": true}
+{"id": "speech_003", "raw_transcript": "open settings open settings [BLANK_AUDIO]", "expected_clean": "open settings"}

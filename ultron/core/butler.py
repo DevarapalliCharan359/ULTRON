@@ -206,7 +206,10 @@ class AIButler:
             ""
             if cog.intent_category == "emotional_support"
             else self.subconscious.recall_context(
-                user_text, limit=5, include_preferences=include_prefs
+                user_text,
+                limit=5,
+                include_preferences=include_prefs,
+                project_name=coll,
             )
         )
 
