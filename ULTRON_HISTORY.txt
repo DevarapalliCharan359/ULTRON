@@ -4789,3 +4789,39 @@ GIT CHECKPOINT:
 - Pre-change checkpoint: branch codex/ui-voice-redesign-checkpoint-2026-12-18 (created before implementation).
 
 STATUS: IMPLEMENTED; NETWORK AND LIVE AUDIO VALIDATION LIMITATIONS RECORDED.
+
+--------------------------------------------------
+
+PROMPT #076
+Title: Human-Like Conversational Intelligence, Zero-Lag Response & Streaming Speech
+Date: 19-12-2026
+Iteration: 1007
+
+REQUESTED IMPROVEMENTS:
+- Measure and optimize end-to-end latency across intent routing, memory/RAG retrieval, LLM streaming, and TTS audio generation/playback.
+- Implement Fast/Normal/Deep response routing, incremental phrase/sentence TTS queue with parallel Edge-TTS prefetching, persistent speech host warmup, VAD barge-in interruption, Classic Gentleman phrasing, and graceful TTS failure recovery.
+
+IMPLEMENTATION UPDATES:
+1. Added `ultron/core/telemetry.py` (`TurnTelemetry`, `PerformanceTracker`, `StageTimer`) for non-blocking per-stage latency logging (`performance.jsonl`).
+2. Added `classify_response_tier` (`fast`, `normal`, `deep`) in `cognition.py`, parallel RAG+memory loading and `fast_mode` in `butler.py`, immediate `cancel_event` SSE abort in `llm_providers.py`, and fixed `"explain that"` follow-up routing in `universal_assistant.py`.
+3. Fixed `brain.py` fast-path routing: eliminated double LLM round-trip on Q&A/chat, added deterministic Classic Gentleman check-ins, word-form arithmetic + follow-up explanation, and local session recall without web hijack.
+4. Upgraded `voice.py` with incremental phrase/sentence streaming (`incremental=True`), fixed Edge-TTS prefetching in `auto` mode, kept idle warmed `_speech_host` alive across turns, and added `detect_speech_activity()` / `barge_in()`.
+5. Updated `ui/app.py`, `ui/theme.py`, `ui/widgets.py`, and `ultron_anim.js` with `processing` and `interrupted` states, startup `voice.warmup()`, 24ms stream rendering, and TTFT telemetry badges.
+
+FILES MODIFIED / CREATED:
+- ultron/core/telemetry.py (created)
+- ultron/core/brain.py
+- ultron/core/butler.py
+- ultron/core/cognition.py
+- ultron/core/llm_providers.py
+- ultron/core/universal_assistant.py
+- ultron/core/voice.py
+- ultron/ui/app.py
+- ultron/ui/theme.py
+- ultron/ui/widgets.py
+- ultron/ui/assets/web/ultron_anim.js
+- tests/test_ultron.py
+- ARCHITECTURE.md
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED

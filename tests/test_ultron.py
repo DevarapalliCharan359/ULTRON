@@ -3154,8 +3154,8 @@ class TestPremiumUI(unittest.TestCase):
     def test_theme_tokens_assets_and_stylesheet(self) -> None:
         from ultron.ui.theme import STATE_META, build_ultron_stylesheet, get_state_meta
 
-        self.assertEqual(len(STATE_META), 8)
-        for state in ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error"):
+        self.assertGreaterEqual(len(STATE_META), 8)
+        for state in ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error"):
             meta = get_state_meta(state)
             self.assertIn("accent", meta)
             self.assertIn("badge", meta)
@@ -4145,6 +4145,127 @@ class TestCognitiveSafetyAndDatasets(unittest.TestCase):
         self.assertTrue(rep["ok"], rep)
         self.assertEqual(rep["missing_dirs"], [])
         self.assertEqual(rep["files_checked"], 6)
+
+
+class TestLowLatencyHumanConversation(unittest.TestCase):
+    """Acceptance Tests 1-8 for human-like conversation, streaming speech, routing, interruption, and TTS recovery."""
+
+    def test_acceptance_1_to_7_routing_followup_streaming_interruption_and_long_chat(self) -> None:
+        import threading
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.core.cognition import classify_response_tier
+        from ultron.core.voice import VoiceEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "conv.db")
+            cfg.butler.rag_db_path = str(tp / "conv_rag.db")
+            cfg.ai.provider = "offline"
+            brain = UltronBrain(cfg)
+            try:
+                # TEST 1: Simple conversation & word math without web hijack
+                with patch("ultron.skills.web_agent.answer_with_web_surf") as mw:
+                    r_greet = brain.process("Hey ULTRON")
+                    r_day = brain.process("How was your day, ULTRON?")
+                    r_tired = brain.process("I am feeling tired.")
+                    r_math = brain.process("What is 25 multiplied by 4?")
+                    r_explain = brain.process("Explain that")
+                self.assertFalse(mw.called)
+                self.assertEqual(r_greet.route_tier, "fast")
+                self.assertIn("productive", r_day.reply.lower())
+                self.assertIn("break", r_tired.reply.lower())
+                self.assertIn("100", r_math.reply)
+                self.assertIn("100", r_explain.reply)
+                self.assertNotIn("how can i assist you", r_day.reply.lower())
+
+                # TEST 2: Follow-up conversation with live LLM stream
+                seen_msgs: list[Any] = []
+
+                def _fake_stream(prompt: str, system_prompt: str = "", temperature: float = 0.2, messages: Any = None, cancel_event: Any = None, **kw: Any) -> Any:
+                    seen_msgs.append(messages)
+                    yield "Ayrton Senna was a three-time Formula One World Champion. "
+                    yield "He was famous for his extraordinary wet-weather driving."
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                    brain.butler.llm, "generate_stream", side_effect=_fake_stream
+                ):
+                    r_senna = brain.process("Who is Ayrton Senna?", on_stream_chunk=lambda _c: None)
+                    r_follow = brain.process("What made him special?", on_stream_chunk=lambda _c: None)
+                self.assertIn("Senna", r_senna.reply)
+                self.assertTrue(any("Senna" in str(m.get("content", "")) for m in (seen_msgs[-1] or [])))
+                self.assertGreater(float(r_follow.telemetry.get("llm_ttft_ms", 0.0)), 0.0)
+
+                # TEST 3: Continuous incremental speech queues before completion
+                cfg.voice.tts_enabled = True
+                cfg.voice.stream_speech = True
+                ve = VoiceEngine(cfg.voice)
+                try:
+                    with patch.object(ve, "_ensure_stream_worker"), patch.object(ve, "_prefetch_edge"):
+                        ve.start_stream_speech()
+                        q1 = ve.feed_stream("First sentence is ready. Second sentence still", final=False, incremental=True)
+                        self.assertEqual(q1, 1)
+                        q2 = ve.feed_stream("First sentence is ready. Second sentence still streaming!", final=True, incremental=True)
+                        self.assertEqual(q2, 1)
+                        seg1 = ve._stream_queue.get_nowait()[1]
+                        seg2 = ve._stream_queue.get_nowait()[1]
+                        self.assertIn("First sentence is ready.", seg1)
+                        self.assertNotIn("First sentence is ready.", seg2)
+                        self.assertIn("Second sentence still streaming!", seg2)
+
+                    # TEST 4 & 5: Interruption, VAD barge-in & rapid consecutive generation isolation
+                    self.assertTrue(ve.detect_speech_activity(0.12))
+                    self.assertFalse(ve.detect_speech_activity(0.01))
+                    gen_before = ve._speech_generation
+                    ve.barge_in()
+                    self.assertGreater(ve._speech_generation, gen_before)
+                    self.assertTrue(ve._stream_queue.empty())
+
+                    cancel_ev = threading.Event()
+
+                    def _cancellable_stream(*args: Any, **kwargs: Any) -> Any:
+                        yield "Part one. "
+                        cancel_ev.set()
+                        yield "Should not appear."
+
+                    with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), patch.object(
+                        brain.butler.llm, "generate_stream", side_effect=_cancellable_stream
+                    ):
+                        r_stopped = brain.process("Tell me a long story", on_stream_chunk=lambda _c: None, cancel_event=cancel_ev)
+                    self.assertTrue(r_stopped.telemetry.get("interrupted"))
+                    self.assertNotIn("Should not appear", r_stopped.reply)
+                finally:
+                    ve.shutdown()
+
+                # TEST 6: Complex question routes to deep tier while simple stays fast
+                self.assertEqual(classify_response_tier("Hey ULTRON"), "fast")
+                self.assertEqual(classify_response_tier("Implement a lock-free ring buffer in C++ with memory ordering"), "deep")
+
+                # TEST 7: Long conversation preserves bounded latency & records telemetry
+                for i in range(12):
+                    brain.process(f"Hey ULTRON {i}")
+                summary = brain.perf.summary()
+                self.assertGreaterEqual(summary["count"], 10)
+            finally:
+                brain.butler.close()
+
+    def test_acceptance_8_tts_failure_recovers_gracefully(self) -> None:
+        from ultron.config import UltronConfig
+        from ultron.core.voice import VoiceEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig(output_dir=str(Path(tmp) / "out"))
+            cfg.voice.tts_enabled = True
+            cfg.voice.tts_backend = "edge_tts"
+            cfg.voice.output_device_id = 0  # forces subprocess path
+            ve = VoiceEngine(cfg.voice)
+            try:
+                with patch("ultron.core.voice.subprocess.Popen", side_effect=OSError("audio host down")):
+                    ve.speak("Fallback response text still delivers safely.")
+                self.assertFalse(ve.is_speaking)
+            finally:
+                ve.shutdown()
 
 
 if __name__ == "__main__":

@@ -1553,6 +1553,7 @@ class UltronWindow(QMainWindow):
         self.tray.show()
 
     def _start_ipc_and_hotkey(self) -> None:
+        self.voice.warmup()
         self._ipc_thread = IPCWakeThread(self.cfg.butler.ipc_port)
         self._ipc_thread.activate_requested.connect(self.activate_from_tray)
         self._ipc_thread.start()
@@ -2184,13 +2185,15 @@ class UltronWindow(QMainWindow):
         self._submit_text(text)
 
     def _submit_text(self, text: str) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
         self._query_started_at = time.monotonic()
         self._append_message("YOU", text)
         auto_mode = bool(hasattr(self, "goal_mode_btn") and self.goal_mode_btn.isChecked())
         self._set_status(
-            "Autonomous Goal Planning..." if auto_mode else "Thinking...",
+            "Autonomous Goal Planning..." if auto_mode else "Processing...",
             "#f59e0b" if auto_mode else "#38bdf8",
-            state="executing" if auto_mode else "thinking",
+            state="executing" if auto_mode else "processing",
         )
         self._stream_chunks.clear()
         self._last_stream_render = 0.0
@@ -2236,8 +2239,8 @@ class UltronWindow(QMainWindow):
         if self._cancel_event is not None:
             self._cancel_event.set()
         self._stream_tts_active = False
-        self.voice.stop_speaking()
-        self._set_status("Stopping generation...", "#f59e0b", state="idle")
+        self.voice.barge_in()
+        self._set_status("Interrupted", "#f59e0b", state="interrupted")
 
     def _regenerate_last_reply(self) -> None:
         if self._cancel_event is not None:
@@ -2324,22 +2327,35 @@ class UltronWindow(QMainWindow):
         partial = "".join(self._stream_chunks)
         if self._stream_tts_active and self.cfg.voice.tts_enabled:
             emo, tone, pitch = self._stream_tts_mood
-            queued = self.voice.feed_stream(partial, final=False, emotion=emo, tone_mode=tone, pitch_bias_pct=pitch)
+            queued = self.voice.feed_stream(
+                partial,
+                final=False,
+                emotion=emo,
+                tone_mode=tone,
+                pitch_bias_pct=pitch,
+                incremental=True,
+            )
             if queued > 0:
                 if hasattr(self, "voice_bar"):
                     self.voice_bar.set_mode("speaking", "Speaking response…")
                 if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
                     self._voice_poll_timer.start()
         now = time.monotonic()
-        if (now - self._last_stream_render) < 0.05 and "\n" not in chunk:
+        if (now - self._last_stream_render) < 0.024 and "\n" not in chunk:
             return
         self._last_stream_render = now
         self.chat_view.update_stream(partial)
-        self._set_status("Writing response…", "#38bdf8", state="responding")
+        self._set_status("Responding…", "#38bdf8", state="responding")
 
     def _on_mic_clicked(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
         self._stream_tts_active = False
-        self.voice.stop_speaking()
+        if self.voice.is_speaking:
+            self.voice.barge_in()
+            self._set_status("Interrupted · Listening...", "#22c55e", state="interrupted")
+        else:
+            self.voice.stop_speaking()
         self.mic_btn.setEnabled(False)
         self._set_status("Listening on connected microphone...", "#22c55e", state="listening")
         if hasattr(self, "voice_bar"):
@@ -2368,7 +2384,11 @@ class UltronWindow(QMainWindow):
             self.stop_btn.hide()
             self.send_btn.show()
         elapsed = max(0.01, time.monotonic() - self._query_started_at) if self._query_started_at else 0.0
-        speed_badge = f"{elapsed:.2f}s" if elapsed > 0 else ""
+        ttft_ms = float((getattr(res, "telemetry", None) or {}).get("llm_ttft_ms") or 0.0)
+        if elapsed > 0 and ttft_ms > 0:
+            speed_badge = f"{elapsed:.2f}s · TTFT {ttft_ms / 1000.0:.2f}s"
+        else:
+            speed_badge = f"{elapsed:.2f}s" if elapsed > 0 else ""
         self._last_reply = res.reply
         if self._stream_started:
             self._stream_started = False
@@ -2401,6 +2421,7 @@ class UltronWindow(QMainWindow):
                     emotion=getattr(res, "speak_emotion", "neutral"),
                     tone_mode=getattr(res, "speak_tone", "neutral"),
                     pitch_bias_pct=pitch,
+                    incremental=True,
                 )
                 if queued and self.voice.is_speaking:
                     self.voice_bar.set_mode("speaking", "Speaking response…")

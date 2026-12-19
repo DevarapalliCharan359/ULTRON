@@ -538,10 +538,11 @@ def extract_session_working_memory(history: list[dict[str, str]]) -> dict[str, A
 BEHAVIOUR_MODES: dict[str, dict[str, Any]] = {
     "ultron_classic": {
         "name": "ULTRON Classic",
-        "description": "Poised, perceptive, Alfred/JARVIS-inspired AI butler with subtle dry intelligence.",
+        "description": "Calm, poised, slightly witty Classic Gentleman AI butler.",
         "directive": (
-            "Maintain poised butler-like clarity, quiet confidence, and genuine attentiveness. "
-            "Use subtle wry intelligence when appropriate, never stiff or theatrical."
+            "Speak like a composed Classic Gentleman: intelligent, calm, warm without excess enthusiasm, "
+            "respectful, and subtly witty. Keep simple answers brief and natural, use contractions naturally, "
+            "and never use robotic customer-service filler like 'How can I assist you?'."
         ),
         "rate_mult": 1.0,
         "pitch_pct": 0,
@@ -948,3 +949,41 @@ def synthesize_cognitive_response(
         )
 
     return None
+
+
+def classify_response_tier(
+    text: str,
+    cog: CognitiveAnalysis | None = None,
+    history: list[dict[str, str]] | None = None,
+) -> str:
+    """Route prompts into 'fast', 'normal', or 'deep' processing tiers."""
+    s = (text or "").strip()
+    low = s.lower()
+    words = s.split()
+    if cog is None:
+        cog = analyze_cognition(s, history=history)
+
+    # Deep reasoning: coding, debugging tracebacks, architecture, proofs, multi-step plans
+    if (
+        cog.intent_category in {"coding_engineering", "logical_reasoning", "troubleshooting_problem"}
+        or "\n" in s
+        or len(words) > 36
+        or bool(
+            re.search(
+                r"\b(?:implement|algorithm|architecture|refactor|debug|traceback|stack\s*trace|"
+                r"complexity|theorem|derive|proof|database\s+schema|microservice|concurrency|deadlock)\b",
+                low,
+            )
+        )
+    ):
+        return "deep"
+
+    # Fast path: greetings, casual banter, emotional check-ins, short arithmetic, simple follow-ups
+    if (
+        cog.intent_category in {"casual_conversation", "emotional_support", "humor_sarcasm"}
+        or (len(words) <= 10 and not cog.is_meta_memory_query and not re.search(r"\b(?:compare|explain\s+why|history\s+of|latest|news)\b", low))
+        or bool(re.match(r"^(?:explain\s+(?:that|it)|what\s+is\s+\d+[\s+\-*/x×]+\d+)[?.! ]*$", low))
+    ):
+        return "fast"
+
+    return "normal"

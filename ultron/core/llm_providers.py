@@ -711,6 +711,7 @@ class LLMRouter:
         temperature: float = 0.2,
         max_tokens: int = 1200,
         messages: list[dict[str, str]] | None = None,
+        cancel_event: Any = None,
     ) -> Iterator[str]:
         """Yield streamed text chunks from Claude, Gemini, OpenAI, or Ollama with full multi-turn support."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
@@ -750,6 +751,8 @@ class LLMRouter:
                                 continue
                             if r.ok:
                                 for raw in r.iter_lines(decode_unicode=True):
+                                    if cancel_event is not None and cancel_event.is_set():
+                                        return
                                     if raw and raw.startswith("data: "):
                                         try:
                                             ev = json.loads(raw[6:])
@@ -795,6 +798,8 @@ class LLMRouter:
                                     continue
                                 if r.ok:
                                     for raw in r.iter_lines(decode_unicode=True):
+                                        if cancel_event is not None and cancel_event.is_set():
+                                            return
                                         if raw and raw.startswith("data: "):
                                             try:
                                                 ev = json.loads(raw[6:])
@@ -835,6 +840,8 @@ class LLMRouter:
                                     continue
                                 if r.ok:
                                     for raw in r.iter_lines(decode_unicode=True):
+                                        if cancel_event is not None and cancel_event.is_set():
+                                            return
                                         if raw and raw.startswith("data: ") and raw != "data: [DONE]":
                                             try:
                                                 ev = json.loads(raw[6:])
@@ -879,6 +886,8 @@ class LLMRouter:
                         ) as r:
                             if r.ok:
                                 for raw in r.iter_lines(decode_unicode=True):
+                                    if cancel_event is not None and cancel_event.is_set():
+                                        return
                                     if raw:
                                         try:
                                             obj = json.loads(raw)
