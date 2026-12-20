@@ -7768,3 +7768,417 @@ MERGE STATUS  Not merged.
 NEXT  Commit and push this final log-only update. Existing application
 changes remain staged or unstaged locally and are excluded from the PR.
 ------------------------------------------------------------
+[PROMPT #082]
+DATE  2026-12-20 11:21:07 +05:30
+SOURCE  Current user request, attached Pasted text.txt
+STATUS  IN PROGRESS
+OBJECTIVE  Transform the desktop interface and its interactive motion.
+RELATED COMPONENTS  PySide6 shell, Qt WebEngine chat, voice level events, settings.
+NOTES  Full available prompt follows.
+
+EXACT AVAILABLE USER TEXT
+# ULTRON: COMPLETE VISUAL TRANSFORMATION AND INTERACTIVE ANIMATION SYSTEM
+
+You are the senior frontend engineer, UI/UX designer, and motion-design specialist responsible for upgrading my existing ULTRON desktop AI assistant.
+
+Your mission is to transform ULTRON into an exceptionally beautiful, interactive, animated, premium-quality AI application.
+
+The result should feel like a combination of:
+
+- A premium desktop application.
+- A sophisticated AI companion.
+- A modern messaging application.
+- An advanced productivity interface.
+
+I want a visually stunning interface with meaningful animations and highly polished interactions.
+
+IMPORTANT:
+
+Do not create a separate prototype.
+
+Modify the actual existing ULTRON application.
+
+Preserve all existing backend functionality.
+
+# 1. COMPLETE UI/UX AUDIT
+
+Before modifying anything:
+
+- Inspect the existing frontend architecture.
+- Identify the UI framework.
+- Inspect existing components.
+- Understand the current application layout.
+- Inspect the chat interface.
+- Identify microphone and speaker controls.
+- Understand application state management.
+- Identify existing animation libraries.
+
+Create an implementation plan.
+
+Do not unnecessarily replace the entire frontend.
+
+# 2. PREMIUM VISUAL DESIGN
+
+Create a visually sophisticated interface.
+
+Design characteristics:
+
+- Clean and elegant.
+- Modern and minimal.
+- Premium appearance.
+- Smooth transitions.
+- Beautiful typography.
+- Balanced spacing.
+- Subtle depth.
+- Consistent visual hierarchy.
+
+Avoid excessive futuristic decorations.
+
+Do not turn the interface into a cluttered sci-fi dashboard.
+
+Use a cohesive design system for:
+
+- Colors.
+- Typography.
+- Spacing.
+- Borders.
+- Shadows.
+- Icons.
+- Animations.
+- Component states.
+
+# 3. SIGNATURE ULTRON AI AVATAR
+
+Create a visually impressive animated ULTRON identity.
+
+This should become the signature visual element of the application.
+
+Implement the following states:
+
+IDLE:
+- Subtle breathing.
+- Gentle floating motion.
+- Ambient animation.
+
+LISTENING:
+- Animated response to microphone input.
+- Expanding and contracting visual elements.
+- Subtle audio-reactive effects.
+
+THINKING:
+- Elegant animated processing state.
+- Smooth transitions.
+- Subtle pulsing effects.
+
+SPEAKING:
+- Dynamic audio waveform.
+- Motion synchronized with actual voice playback.
+- Natural visual movement.
+
+INTERRUPTED:
+- Immediately transition out of speaking.
+- Return to listening or idle.
+
+All states must connect to actual application events.
+
+Do not use random animations to pretend ULTRON is listening or speaking.
+
+# 4. BEAUTIFUL ANIMATED CHAT INTERFACE
+
+Transform the chat interface.
+
+Implement:
+
+- Smooth message entrance animations.
+- Elegant fade and slide transitions.
+- Progressive text streaming.
+- Animated typing indicators.
+- Smooth automatic scrolling.
+- Beautiful user and assistant message styling.
+- Subtle message hover interactions.
+- Animated code blocks.
+- Smooth expansion of long responses.
+- Attractive timestamps where appropriate.
+
+The conversation should feel alive.
+
+Avoid distracting animations.
+
+# 5. INTERACTIVE SIDEBAR
+
+Create a polished, interactive sidebar.
+
+Include:
+
+- Conversation history.
+- New conversation button.
+- Search conversations.
+- Settings access.
+- Personality selection.
+- Clear visual organization.
+
+Implement:
+
+- Smooth expand/collapse animation.
+- Animated hover states.
+- Active conversation indicators.
+- Elegant icon transitions.
+- Smooth navigation.
+
+Ensure the sidebar works properly when resizing the window.
+
+# 6. ADVANCED CHAT INPUT
+
+Create an exceptional chat input area.
+
+Features:
+
+- Smooth expanding text input.
+- Animated focus effects.
+- Microphone button.
+- Send button.
+- Voice interaction controls.
+- Keyboard interaction feedback.
+- Elegant attachment controls if supported.
+
+The input area should feel responsive and premium.
+
+Implement appropriate keyboard shortcuts without breaking existing shortcuts.
+
+# 7. AUDIO-REACTIVE VISUALIZATION
+
+Build a beautiful voice visualization system.
+
+Requirements:
+
+- Real microphone amplitude detection.
+- Real audio playback amplitude detection.
+- Dynamic waveform rendering.
+- Smooth transitions.
+- Low resource consumption.
+- Responsive sizing.
+
+The visualization must reflect actual audio activity.
+
+Avoid expensive rendering loops.
+
+# 8. MICROINTERACTIONS
+
+Add high-quality microinteractions throughout the application.
+
+Examples:
+
+Buttons:
+- Smooth hover.
+- Press feedback.
+- Subtle scale transitions.
+
+Icons:
+- Smooth activation animations.
+- Rotation or morphing where appropriate.
+
+Panels:
+- Smooth entrance and exit.
+- Elegant opacity transitions.
+
+Settings:
+- Animated tabs.
+- Smooth dropdowns.
+- Elegant modal transitions.
+
+Tooltips:
+- Subtle fade-in.
+- Natural positioning.
+
+All interactions must feel consistent.
+
+# 9. SETTINGS AND PERSONALITY INTERFACE
+
+Improve the settings experience.
+
+Create attractive settings sections for:
+
+- General.
+- Appearance.
+- Voice.
+- Personality.
+- AI configuration.
+- Memory.
+- Performance.
+
+If these settings already exist, preserve their functionality.
+
+Create an attractive personality selector for:
+
+- Classic Gentleman.
+- Friendly Companion.
+- Professional Assistant.
+- Playful Companion.
+
+Give each personality a distinct visual identity while preserving the existing personality behavior.
+
+# 10. APPLICATION-WIDE ANIMATIONS
+
+Implement polished transitions for:
+
+- Application startup.
+- Sidebar opening.
+- Sidebar closing.
+- Conversation switching.
+- Settings navigation.
+- Modal opening.
+- Modal closing.
+- Personality switching.
+- Chat message arrival.
+- Voice state changes.
+
+Avoid full-screen transitions that delay user interaction.
+
+# 11. OPTIONAL PREMIUM VISUAL EFFECTS
+
+Where appropriate, introduce:
+
+- Subtle animated gradients.
+- Soft background illumination.
+- Elegant glass-like surfaces.
+- Layered shadows.
+- Ambient background movement.
+- Subtle particle effects.
+
+Use restraint.
+
+Visual effects must not reduce readability or performance.
+
+# 12. PERFORMANCE AND OPTIMIZATION
+
+This is extremely important.
+
+ULTRON already has response-time optimization work underway.
+
+Your UI changes must not make it slower.
+
+Requirements:
+
+- Prefer CSS animations and transitions.
+- Use GPU-friendly transforms and opacity.
+- Avoid unnecessary React re-renders.
+- Optimize animation loops.
+- Avoid excessive DOM manipulation.
+- Avoid unnecessary canvas rendering.
+- Stop animations when components are inactive.
+- Clean up event listeners.
+- Prevent memory leaks.
+- Respect reduced-motion preferences.
+
+Maintain smooth performance on ordinary hardware.
+
+The application must remain responsive while LLM streaming and TTS playback are active.
+
+# 13. RESPONSIVE DESKTOP EXPERIENCE
+
+Ensure the interface works correctly with:
+
+- Different desktop resolutions.
+- Different scaling settings.
+- Resizable application windows.
+- Smaller window sizes.
+- Maximized and restored windows.
+
+Avoid overlapping elements, clipped panels, and broken layouts.
+
+# 14. PRESERVE EXISTING FUNCTIONALITY
+
+Do not break:
+
+- AI communication.
+- Streaming responses.
+- Voice recognition.
+- Text-to-speech.
+- Audio playback.
+- Conversation history.
+- Memory.
+- Personality modes.
+- Settings.
+- Existing navigation.
+- Keyboard shortcuts.
+
+Connect animations to actual application states.
+
+For example:
+
+When ULTRON starts listening, activate the listening animation.
+
+When ULTRON starts generating a response, activate the thinking state.
+
+When TTS begins, transition into speaking.
+
+When audio stops, transition back to idle.
+
+# 15. FINAL QUALITY TESTING
+
+Test:
+
+- Every animation.
+- Every interactive button.
+- Chat functionality.
+- Streaming text.
+- Microphone controls.
+- Audio visualization.
+- Sidebar navigation.
+- Settings navigation.
+- Personality switching.
+- Window resizing.
+- Long conversations.
+- Application startup.
+- Performance during simultaneous AI generation and speech playback.
+
+Fix all major visual inconsistencies and console errors.
+
+# 16. FINAL DELIVERABLE
+
+Implement the complete interface upgrade.
+
+Provide:
+
+1. List of modified files.
+2. New components created.
+3. Animation system implemented.
+4. UI improvements completed.
+5. Performance considerations.
+6. Testing results.
+7. Remaining issues.
+
+Update project documentation.
+
+Do not simply create mockups or describe the proposed interface.
+
+Implement the actual working application.
+
+FINAL OBJECTIVE:
+
+ULTRON must look and feel like a premium, next-generation AI desktop companion.
+
+It should be visually stunning, fluid, interactive, responsive, and elegant.
+
+Every interaction should feel intentional.
+
+Every animation should have a purpose.
+
+The final application should look professionally designed rather than like a collection of AI-generated UI components.
+
+Start by inspecting the existing project and then implement the complete upgrade.
+------------------------------------------------------------
+[CHANGE #085]
+RELATED PROMPT  #082
+DATE  2026-12-20 11:21:07 +05:30
+TASK  Audit the workspace and plan the visual upgrade.
+AUDIT  Verified the designated worktree and feature/voice-ui. Fetched
+origin/main at fa5861e1f40680efce6fc9ecddeec70d7f455c77. HEAD and main
+matched. The worktree and index were clean.
+PLAN  Retain the PySide6 shell and Qt WebEngine chat. Add a visible vector
+identity and state driven motion using the existing state and PCM events.
+Refine responsive navigation, composer, chat, and personality settings.
+Validate the requested interactions and document actual results.
+LOCAL SAVE  Prompt and audit recorded. Implementation pending.
+COMMIT / UPLOAD / PR  Pending. Branch feature/voice-ui. Not merged.
+------------------------------------------------------------
