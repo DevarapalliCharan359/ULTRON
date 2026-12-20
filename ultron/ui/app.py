@@ -51,9 +51,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ultron.config import UltronConfig, load_config, save_config
+from ultron.config import UltronConfig, load_config, save_config, validate_startup_ai_config
 from ultron.core.brain import BrainResponse, UltronBrain
 from ultron.core.cognition import BEHAVIOUR_MODES, analyze_cognition, resolve_behaviour_mode
+from ultron.core.provider_verify import (
+    STATUS_CONNECTED,
+    STATUS_CONNECTING,
+    STATUS_DISCONNECTED,
+    STATUS_ERROR,
+    ProviderDiagnosticServer,
+)
 from ultron.core.safety import PendingAction
 from ultron.core.voice import ListenResult, VoiceEngine
 from ultron.skills import app_verifier, audio_devices, edge_browser
@@ -356,11 +363,15 @@ class SettingsDialog(QDialog):
         ai_form = QFormLayout(ai_tab)
         ai_form.setSpacing(8)
         self.provider_combo = QComboBox()
-        self.provider_combo.addItems(["auto", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
+        self.provider_combo.addItems(["auto", "groq", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
         self.provider_combo.setCurrentText(cfg.ai.provider)
         self.behaviour_combo = QComboBox()
         self.behaviour_combo.addItems(list(BEHAVIOUR_MODES.keys()))
         self.behaviour_combo.setCurrentText(getattr(cfg.ai, "behaviour_mode", "ultron_classic") or "ultron_classic")
+        self.groq_key = QLineEdit(cfg.ai.groq_api_key)
+        self.groq_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.groq_key.setPlaceholderText("Paste Groq API key (gsk_...) or set GROQ_API_KEY in .env")
+        self.groq_model = QLineEdit(cfg.ai.groq_model)
         self.claude_key = QLineEdit(cfg.ai.anthropic_api_key)
         self.claude_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.claude_model = QLineEdit(cfg.ai.claude_model)
@@ -380,6 +391,8 @@ class SettingsDialog(QDialog):
 
         ai_form.addRow("Active AI Provider:", self.provider_combo)
         ai_form.addRow("Behaviour Mode:", self.behaviour_combo)
+        ai_form.addRow("Groq API Key:", self.groq_key)
+        ai_form.addRow("Groq Model:", self.groq_model)
         ai_form.addRow("Claude API Key:", self.claude_key)
         ai_form.addRow("Claude Model:", self.claude_model)
         ai_form.addRow("Gemini API Key:", self.gemini_key)
@@ -684,6 +697,8 @@ class SettingsDialog(QDialog):
         self.cfg.user_name = self.user_name.text().strip() or "Sir"
         self.cfg.ai.provider = self.provider_combo.currentText()
         self.cfg.ai.behaviour_mode = self.behaviour_combo.currentText() or "ultron_classic"
+        self.cfg.ai.groq_api_key = self.groq_key.text().strip()
+        self.cfg.ai.groq_model = self.groq_model.text().strip() or "openai/gpt-oss-120b"
         self.cfg.ai.anthropic_api_key = self.claude_key.text().strip()
         self.cfg.ai.claude_model = self.claude_model.text().strip() or "claude-sonnet-4-5"
         self.cfg.ai.gemini_api_key = self.gemini_key.text().strip()
@@ -757,6 +772,9 @@ class UltronWindow(QMainWindow):
         self._last_stream_render: float = 0.0
         self._hotkey_registered = False
         self._query_started_at: float = 0.0
+        self._ui_first_text_displayed_ms: float = 0.0
+        self._ui_speech_gen_start_ms: float = 0.0
+        self._diag_server: ProviderDiagnosticServer | None = None
         self._compact_mode = False
         self._sidebar_open = True
         self._inspector_open = False
@@ -805,6 +823,12 @@ class UltronWindow(QMainWindow):
         self._start_ipc_and_hotkey()
         self._start_proactive_monitor()
         self.voice.warmup()
+        self._refresh_provider_indicator()
+        ai_status = getattr(self.brain, "startup_ai_status", None) or {}
+        if not ai_status.get("ok", True) and ai_status.get("message"):
+            self._set_status(str(ai_status["message"]), "#f59e0b", state="idle")
+            if hasattr(self, "toast"):
+                self.toast.show_toast(str(ai_status["message"]), kind="info", duration_ms=6500)
 
     def butler_initial_greeting(self) -> None:
         """Retained for compatibility; the chat canvas now provides the empty-state welcome."""
@@ -861,7 +885,7 @@ class UltronWindow(QMainWindow):
         prov_lbl = QLabel("MODEL")
         prov_lbl.setObjectName("SectionLabel")
         self.quick_provider_combo = QComboBox()
-        self.quick_provider_combo.addItems(["auto", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
+        self.quick_provider_combo.addItems(["auto", "groq", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
         self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
         self.quick_provider_combo.currentTextChanged.connect(self._on_quick_provider_changed)
 
@@ -1189,6 +1213,16 @@ class UltronWindow(QMainWindow):
         title_col.addLayout(title_top)
         title_col.addWidget(self.status_label)
 
+        # Compact Provider Verification Indicator (non-intrusive, credential-free)
+        self.provider_badge = QLabel("● DISCONNECTED")
+        self.provider_badge.setObjectName("ProviderStatusPill")
+        self.provider_badge.setToolTip("Active AI provider and connection status")
+        self.provider_badge.setStyleSheet(
+            "font-size: 11px; font-weight: 600; color: #94a3b8; "
+            "background: rgba(148, 163, 184, 0.10); border: 1px solid rgba(148, 163, 184, 0.25); "
+            "border-radius: 10px; padding: 3px 9px;"
+        )
+
         # Compact Telemetry Pill
         tele_frame = QFrame()
         tele_frame.setObjectName("TelemetryPill")
@@ -1274,6 +1308,7 @@ class UltronWindow(QMainWindow):
         nav_l.addWidget(self.sidebar_btn)
         nav_l.addLayout(title_col)
         nav_l.addStretch(1)
+        nav_l.addWidget(self.provider_badge)
         nav_l.addWidget(self.tele_frame)
         nav_l.addWidget(self.brief_btn)
         nav_l.addWidget(self.screen_btn)
@@ -1553,9 +1588,17 @@ class UltronWindow(QMainWindow):
         self.tray.show()
 
     def _start_ipc_and_hotkey(self) -> None:
+        self.voice.warmup()
         self._ipc_thread = IPCWakeThread(self.cfg.butler.ipc_port)
         self._ipc_thread.activate_requested.connect(self.activate_from_tray)
         self._ipc_thread.start()
+        self._diag_server = ProviderDiagnosticServer(
+            self.brain.get_provider_diagnostics,
+            self.brain.get_provider_request_logs,
+            port=int(self.cfg.butler.ipc_port) + 1,
+        )
+        self._diag_server.start()
+        self._refresh_provider_indicator()
 
         if os.name == "nt":
             try:
@@ -1585,6 +1628,45 @@ class UltronWindow(QMainWindow):
         self._schedule_timer.setInterval(15 * 1000)
         self._schedule_timer.timeout.connect(self._tick_automations)
         self._schedule_timer.start()
+
+    def _refresh_provider_indicator(
+        self,
+        *,
+        status_override: str = "",
+        provider_override: str = "",
+        model_override: str = "",
+    ) -> None:
+        if not hasattr(self, "provider_badge"):
+            return
+        d = self.brain.get_provider_diagnostics()
+        status = (status_override or str(d.get("status") or STATUS_DISCONNECTED)).upper()
+        prov = provider_override or str(d.get("active_provider") or d.get("configured_provider") or "none")
+        model = model_override or str(d.get("configured_model") or "")
+        color_map = {
+            STATUS_CONNECTED: ("#34d399", "rgba(52, 211, 153, 0.12)", "rgba(52, 211, 153, 0.35)"),
+            STATUS_CONNECTING: ("#fbbf24", "rgba(251, 191, 36, 0.12)", "rgba(251, 191, 36, 0.35)"),
+            STATUS_ERROR: ("#f87171", "rgba(248, 113, 113, 0.12)", "rgba(248, 113, 113, 0.38)"),
+            STATUS_DISCONNECTED: ("#94a3b8", "rgba(148, 163, 184, 0.10)", "rgba(148, 163, 184, 0.25)"),
+        }
+        fg, bg, border = color_map.get(status, color_map[STATUS_DISCONNECTED])
+        label = f"● {prov} · {model} · {status}" if model else f"● {prov} · {status}"
+        self.provider_badge.setText(label)
+        self.provider_badge.setStyleSheet(
+            f"font-size: 11px; font-weight: 600; color: {fg}; "
+            f"background: {bg}; border: 1px solid {border}; "
+            "border-radius: 10px; padding: 3px 9px;"
+        )
+        diag_url = self._diag_server.url if self._diag_server and self._diag_server.url else "offline"
+        tip = (
+            f"Configured: {d.get('configured_provider')} | Active: {prov}\n"
+            f"Model: {model or 'none'} | Status: {status}\n"
+            f"Requests: {d.get('total_requests', 0)} ({d.get('successful_requests', 0)} ok, {d.get('failed_requests', 0)} err)\n"
+            f"Last latency: TTFT {d.get('last_first_token_ms', 0)} ms | Total {d.get('last_total_ms', 0)} ms\n"
+            f"Diagnostics: {diag_url}"
+        )
+        if d.get("last_error"):
+            tip += f"\nLast error ({d.get('last_error_kind', 'error')}): {d.get('last_error')}"
+        self.provider_badge.setToolTip(tip)
 
     def _refresh_telemetry(self) -> None:
         try:
@@ -1809,6 +1891,9 @@ class UltronWindow(QMainWindow):
     def _on_quick_provider_changed(self, provider: str) -> None:
         self.cfg.ai.provider = provider
         save_config(self.cfg)
+        self.brain.startup_ai_status = validate_startup_ai_config(self.cfg)
+        self.brain.butler.llm.connection_status = STATUS_DISCONNECTED
+        self._refresh_provider_indicator()
         self._set_status(f"AI Backend set to {provider.upper()}", "#38bdf8", state="idle")
 
     def _on_quick_add_task(self) -> None:
@@ -2116,6 +2201,9 @@ class UltronWindow(QMainWindow):
                 self.quick_provider_combo.blockSignals(True)
                 self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
                 self.quick_provider_combo.blockSignals(False)
+            self.brain.startup_ai_status = validate_startup_ai_config(self.cfg)
+            self.brain.butler.llm.connection_status = STATUS_DISCONNECTED
+            self._refresh_provider_indicator()
             self._trigger_success_pulse("Settings updated")
             if hasattr(self, "toast"):
                 self.toast.show_toast("Configuration updated & encrypted", kind="success", duration_ms=2400)
@@ -2184,18 +2272,24 @@ class UltronWindow(QMainWindow):
         self._submit_text(text)
 
     def _submit_text(self, text: str) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
         self._query_started_at = time.monotonic()
+        self._ui_first_text_displayed_ms = 0.0
+        self._ui_speech_gen_start_ms = 0.0
         self._append_message("YOU", text)
         auto_mode = bool(hasattr(self, "goal_mode_btn") and self.goal_mode_btn.isChecked())
         self._set_status(
-            "Autonomous Goal Planning..." if auto_mode else "Thinking...",
+            "Autonomous Goal Planning..." if auto_mode else "Processing...",
             "#f59e0b" if auto_mode else "#38bdf8",
-            state="executing" if auto_mode else "thinking",
+            state="executing" if auto_mode else "processing",
         )
         self._stream_chunks.clear()
         self._last_stream_render = 0.0
         self._stream_started = True
         self._cancel_event = threading.Event()
+        if self.brain.butler.llm.has_fast_llm():
+            self._refresh_provider_indicator(status_override=STATUS_CONNECTING)
         if hasattr(self, "stop_btn") and hasattr(self, "send_btn"):
             self.send_btn.hide()
             self.stop_btn.show()
@@ -2236,8 +2330,8 @@ class UltronWindow(QMainWindow):
         if self._cancel_event is not None:
             self._cancel_event.set()
         self._stream_tts_active = False
-        self.voice.stop_speaking()
-        self._set_status("Stopping generation...", "#f59e0b", state="idle")
+        self.voice.barge_in()
+        self._set_status("Interrupted", "#f59e0b", state="interrupted")
 
     def _regenerate_last_reply(self) -> None:
         if self._cancel_event is not None:
@@ -2324,22 +2418,39 @@ class UltronWindow(QMainWindow):
         partial = "".join(self._stream_chunks)
         if self._stream_tts_active and self.cfg.voice.tts_enabled:
             emo, tone, pitch = self._stream_tts_mood
-            queued = self.voice.feed_stream(partial, final=False, emotion=emo, tone_mode=tone, pitch_bias_pct=pitch)
+            queued = self.voice.feed_stream(
+                partial,
+                final=False,
+                emotion=emo,
+                tone_mode=tone,
+                pitch_bias_pct=pitch,
+                incremental=True,
+            )
             if queued > 0:
+                if self._ui_speech_gen_start_ms == 0.0 and self._query_started_at:
+                    self._ui_speech_gen_start_ms = round((time.monotonic() - self._query_started_at) * 1000.0, 2)
                 if hasattr(self, "voice_bar"):
                     self.voice_bar.set_mode("speaking", "Speaking response…")
                 if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
                     self._voice_poll_timer.start()
         now = time.monotonic()
-        if (now - self._last_stream_render) < 0.05 and "\n" not in chunk:
+        if (now - self._last_stream_render) < 0.024 and "\n" not in chunk:
             return
         self._last_stream_render = now
         self.chat_view.update_stream(partial)
-        self._set_status("Writing response…", "#38bdf8", state="responding")
+        if self._ui_first_text_displayed_ms == 0.0 and self._query_started_at:
+            self._ui_first_text_displayed_ms = round((now - self._query_started_at) * 1000.0, 2)
+        self._set_status("Responding…", "#38bdf8", state="responding")
 
     def _on_mic_clicked(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
         self._stream_tts_active = False
-        self.voice.stop_speaking()
+        if self.voice.is_speaking:
+            self.voice.barge_in()
+            self._set_status("Interrupted · Listening...", "#22c55e", state="interrupted")
+        else:
+            self.voice.stop_speaking()
         self.mic_btn.setEnabled(False)
         self._set_status("Listening on connected microphone...", "#22c55e", state="listening")
         if hasattr(self, "voice_bar"):
@@ -2368,7 +2479,33 @@ class UltronWindow(QMainWindow):
             self.stop_btn.hide()
             self.send_btn.show()
         elapsed = max(0.01, time.monotonic() - self._query_started_at) if self._query_started_at else 0.0
-        speed_badge = f"{elapsed:.2f}s" if elapsed > 0 else ""
+        if isinstance(getattr(res, "telemetry", None), dict):
+            if self._ui_first_text_displayed_ms > 0.0:
+                res.telemetry["first_text_displayed_ms"] = self._ui_first_text_displayed_ms
+            if self._ui_speech_gen_start_ms > 0.0:
+                res.telemetry["speech_gen_start_ms"] = self._ui_speech_gen_start_ms
+            tts_m = getattr(self.voice, "last_tts_metrics", None) or {}
+            first_aud = float(tts_m.get("tts_first_audio_ms") or 0.0)
+            if first_aud > 0.0:
+                res.telemetry["tts_first_audio_ms"] = first_aud
+                res.telemetry["first_audio_received_ms"] = round(self._ui_speech_gen_start_ms + first_aud, 2)
+                res.telemetry["first_audio_played_ms"] = round(self._ui_speech_gen_start_ms + first_aud, 2)
+        ttft_ms = float((getattr(res, "telemetry", None) or {}).get("llm_ttft_ms") or 0.0)
+        res_prov = str(getattr(res, "provider", "") or "")
+        res_model = str(getattr(res, "model", "") or "")
+        prov_tag = f"{res_prov}/{res_model}" if (res_prov in {"groq", "claude", "gemini", "openai", "ollama", "transformers"} and res_model) else ""
+        if elapsed > 0 and ttft_ms > 0:
+            speed_badge = f"{prov_tag + ' · ' if prov_tag else ''}{elapsed:.2f}s · TTFT {ttft_ms / 1000.0:.2f}s"
+        else:
+            speed_badge = f"{prov_tag + ' · ' if prov_tag else ''}{elapsed:.2f}s" if elapsed > 0 else prov_tag
+        if res_prov in {"groq", "claude", "gemini", "openai", "ollama", "transformers"}:
+            self._refresh_provider_indicator(
+                status_override=str(getattr(res, "connection_status", "") or ""),
+                provider_override=res_prov,
+                model_override=res_model,
+            )
+        else:
+            self._refresh_provider_indicator()
         self._last_reply = res.reply
         if self._stream_started:
             self._stream_started = False
@@ -2401,6 +2538,7 @@ class UltronWindow(QMainWindow):
                     emotion=getattr(res, "speak_emotion", "neutral"),
                     tone_mode=getattr(res, "speak_tone", "neutral"),
                     pitch_bias_pct=pitch,
+                    incremental=True,
                 )
                 if queued and self.voice.is_speaking:
                     self.voice_bar.set_mode("speaking", "Speaking response…")
@@ -2457,6 +2595,7 @@ class UltronWindow(QMainWindow):
         self.goal_progress_card.hide()
         self.mic_btn.setEnabled(True)
         self._set_status("Error • Check output", "#ef4444", state="error")
+        self._refresh_provider_indicator(status_override=STATUS_ERROR)
         self._append_message("ULTRON", f"Error: {err}", badge="ERROR", is_error=True)
 
     def _speak_async(self, text: str, emotion: str = "neutral", tone_mode: str = "neutral") -> None:
@@ -2513,6 +2652,8 @@ class UltronWindow(QMainWindow):
             self._voice_poll_timer.stop()
         self._ipc_thread.stop()
         self._ipc_thread.wait(1000)
+        if self._diag_server is not None:
+            self._diag_server.stop()
         if os.name == "nt" and self._hotkey_registered:
             try:
                 ctypes.windll.user32.UnregisterHotKey(int(self.winId()), 1)

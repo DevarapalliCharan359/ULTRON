@@ -97,9 +97,11 @@ class NeuralCoreWidget(QWidget):
         if normalized not in {
             "idle",
             "listening",
+            "processing",
             "thinking",
             "responding",
             "speaking",
+            "interrupted",
             "executing",
             "success",
             "error",

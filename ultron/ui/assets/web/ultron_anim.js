@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const states = new Set(["idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error"]);
+  const states = new Set(["idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error"]);
   let reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let active = true;
 

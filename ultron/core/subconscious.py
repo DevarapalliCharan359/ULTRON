@@ -226,6 +226,7 @@ class SubconsciousEngine:
                 system_prompt="You are ULTRON's subconscious memory distiller. Return ONLY valid JSON.",
                 temperature=0.0,
                 max_tokens=160,
+                background=True,
             )
             if res.ok:
                 parsed = extract_json_object(res.text)

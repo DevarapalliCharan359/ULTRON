@@ -163,8 +163,10 @@ class AIButler:
         user_text: str,
         session_id: str = "default",
         extra_history: list[dict[str, str]] | None = None,
+        fast_mode: bool = False,
     ) -> tuple[str, list[dict[str, str]], float, str]:
         """Build emotionally aware system prompt, compacted multi-turn messages, and adaptive temperature."""
+        from concurrent.futures import ThreadPoolExecutor
         from ultron.core.cognition import (
             analyze_cognition,
             build_adaptive_system_prompt,
@@ -177,41 +179,58 @@ class AIButler:
             style_instruction,
         )
 
-        all_recent = self.memory.recent_messages(limit=24, session_id=session_id)
+        msg_limit = 12 if fast_mode else 24
+        keep_recent = 6 if fast_mode else 8
+        all_recent = self.memory.recent_messages(limit=msg_limit, session_id=session_id)
         if extra_history and len(all_recent) <= 1:
-            all_recent = [*extra_history[-16:], *all_recent]
+            all_recent = [*extra_history[-(keep_recent * 2):], *all_recent]
 
         cog = analyze_cognition(user_text, history=all_recent[:-1] if all_recent else [])
-        compacted_summary, recent = compact_conversation_messages(all_recent, keep_recent=8)
+        compacted_summary, recent = compact_conversation_messages(all_recent, keep_recent=keep_recent)
         sess_mem = extract_session_working_memory(all_recent[:-1] if all_recent else [])
 
-        proj = self.get_active_project()
+        proj = None if fast_mode else self.get_active_project()
         coll = proj["name"] if proj else ""
         rag_ctx = ""
-        if self.config.ai.use_rag_by_default and not cog.suppress_project_rag:
-            rag_ctx = self.rag.format_context(
-                user_text, top_k=self.config.ai.rag_top_k, collection=coll
-            )
-            if not rag_ctx and coll:
-                rag_ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k)
-
-        tasks = [] if cog.intent_category in {"emotional_support", "humor_sarcasm"} else self.memory.list_tasks(status="pending")[:5]
-        notes = [] if cog.intent_category in {"emotional_support", "humor_sarcasm"} else self.memory.search_notes(user_text, limit=3)
+        sub_ctx = ""
+        want_rag = (not fast_mode) and self.config.ai.use_rag_by_default and not cog.suppress_project_rag
+        want_sub = (not fast_mode or cog.is_meta_memory_query) and (cog.intent_category != "emotional_support")
         include_prefs = cog.intent_category not in {
             "casual_conversation",
             "emotional_support",
             "humor_sarcasm",
         }
-        sub_ctx = (
-            ""
-            if cog.intent_category == "emotional_support"
-            else self.subconscious.recall_context(
+
+        def _fetch_rag() -> str:
+            ctx = self.rag.format_context(
+                user_text, top_k=self.config.ai.rag_top_k, collection=coll
+            )
+            if not ctx and coll:
+                ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k)
+            return ctx
+
+        def _fetch_sub() -> str:
+            return self.subconscious.recall_context(
                 user_text,
                 limit=5,
                 include_preferences=include_prefs,
                 project_name=coll,
             )
-        )
+
+        if want_rag and want_sub:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_rag = pool.submit(_fetch_rag)
+                f_sub = pool.submit(_fetch_sub)
+                rag_ctx = f_rag.result()
+                sub_ctx = f_sub.result()
+        elif want_rag:
+            rag_ctx = _fetch_rag()
+        elif want_sub:
+            sub_ctx = _fetch_sub()
+
+        skip_tasks_notes = fast_mode or cog.intent_category in {"emotional_support", "humor_sarcasm"}
+        tasks = [] if skip_tasks_notes else self.memory.list_tasks(status="pending")[:5]
+        notes = [] if skip_tasks_notes else self.memory.search_notes(user_text, limit=3)
 
         style = detect_response_style(user_text)
         context_parts: list[str] = []
@@ -255,26 +274,45 @@ class AIButler:
         provider_override: str = "",
         session_id: str = "default",
         extra_history: list[dict[str, str]] | None = None,
+        fast_mode: bool = False,
+        max_tokens: int = 1400,
+        route_tier: str = "normal",
     ) -> dict[str, Any]:
         """Answer general work/project questions using persistent memory + RAG + multi-turn LLM."""
         sys_prompt, msgs, temp, rag_ctx = self.prepare_chat_payload(
-            user_text, session_id=session_id, extra_history=extra_history
+            user_text,
+            session_id=session_id,
+            extra_history=extra_history,
+            fast_mode=fast_mode,
         )
         res = self.llm.generate_messages(
             msgs,
             system_prompt=sys_prompt,
             provider_override=provider_override,
             temperature=temp,
-            max_tokens=1400,
+            max_tokens=max_tokens,
+            route_tier=route_tier,
         )
         if res.ok:
             return {
                 "ok": True,
                 "provider": res.provider,
                 "model": res.model,
+                "requested_model": getattr(res, "requested_model", ""),
+                "fallback_from": getattr(res, "fallback_from", ""),
+                "status_code": int(getattr(res, "status_code", 200) or 200),
+                "error_kind": "",
                 "message": res.text,
             }
-        return {"ok": False, "error": res.error, "rag_context": rag_ctx}
+        return {
+            "ok": False,
+            "provider": getattr(res, "provider", ""),
+            "model": getattr(res, "model", ""),
+            "status_code": int(getattr(res, "status_code", 0) or 0),
+            "error_kind": str(getattr(res, "error_kind", "") or ""),
+            "error": res.error,
+            "rag_context": rag_ctx,
+        }
 
     def close(self) -> None:
         """Release butler database caches and resources cleanly."""

@@ -5,9 +5,11 @@ from __future__ import annotations
 STATE_META: dict[str, dict[str, str]] = {
     "idle": {"label": "Ready", "accent": "#8b7cf6", "glow": "#8b7cf6", "badge": "READY"},
     "listening": {"label": "Listening", "accent": "#6c9ef8", "glow": "#6c9ef8", "badge": "LISTENING"},
+    "processing": {"label": "Processing", "accent": "#38bdf8", "glow": "#38bdf8", "badge": "PROCESSING"},
     "thinking": {"label": "Thinking", "accent": "#8b7cf6", "glow": "#8b7cf6", "badge": "THINKING"},
     "responding": {"label": "Responding", "accent": "#8b7cf6", "glow": "#8b7cf6", "badge": "RESPONDING"},
     "speaking": {"label": "Speaking", "accent": "#6c9ef8", "glow": "#6c9ef8", "badge": "SPEAKING"},
+    "interrupted": {"label": "Interrupted", "accent": "#f59e0b", "glow": "#f59e0b", "badge": "INTERRUPTED"},
     "executing": {"label": "Working", "accent": "#d2a45a", "glow": "#d2a45a", "badge": "WORKING"},
     "success": {"label": "Complete", "accent": "#56a982", "glow": "#56a982", "badge": "COMPLETE"},
     "error": {"label": "Needs attention", "accent": "#d97777", "glow": "#d97777", "badge": "ERROR"},

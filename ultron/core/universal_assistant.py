@@ -102,8 +102,11 @@ def detect_ambiguous_request(
             "or affected file/app so I can diagnose it accurately."
         )
     if re.match(r"^(?:optimize|refactor|improve|explain|analyze|analyse)\s+(?:the\s+|my\s+)?(?:script|code|file|program|it|that)$", low):
-        if has_prior_context and not (history is not None and not has_tech_context):
-            return None
+        if has_prior_context:
+            if low in {"explain that", "explain it"}:
+                return None
+            if has_tech_context:
+                return None
         return (
             "Which script, file path, or code snippet would you like me to analyze? "
             "Paste the code or provide the file path and tell me what goal matters most (speed, readability, or bug fixes)."
