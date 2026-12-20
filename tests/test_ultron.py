@@ -4268,5 +4268,67 @@ class TestLowLatencyHumanConversation(unittest.TestCase):
                 ve.shutdown()
 
 
+class TestNextGenIntelligenceAndPerformance(unittest.TestCase):
+    """Tests for tiered model routing, anti-robotic polish, bottleneck reports, and network resilience."""
+
+    def test_tiered_model_selection_audit_and_anti_robotic_polish(self) -> None:
+        from ultron.config import AIConfig
+        from ultron.core.cognition import analyze_cognition, polish_response_text
+        from ultron.core.llm_providers import LLMRouter
+        from ultron.core.telemetry import PerformanceTracker, TurnTelemetry
+
+        cfg = AIConfig(gemini_api_key="k1", openai_api_key="k2", anthropic_api_key="k3")
+        router = LLMRouter(cfg)
+        self.assertEqual(router.select_model_for_tier("gemini", "fast")[0], "gemini-3.5-flash-lite")
+        self.assertEqual(router.select_model_for_tier("gemini", "deep")[0], "gemini-3.5-flash")
+        self.assertEqual(router.select_model_for_tier("openai", "fast")[0], "gpt-4o-mini")
+        self.assertEqual(router.select_model_for_tier("openai", "deep")[0], "gpt-4o")
+        self.assertEqual(router.select_model_for_tier("claude", "fast")[0], "claude-3-5-haiku-latest")
+        audit = {row["provider"]: row for row in router.audit_models()}
+        self.assertTrue(audit["gemini"]["streaming"])
+        self.assertIn("1M", audit["gemini"]["context_window"])
+
+        cog = analyze_cognition("hello")
+        polished = polish_response_text(
+            "Certainly! I would be happy to help. Twenty-five times four is 100. How can I assist you?",
+            cog,
+        )
+        self.assertNotIn("certainly", polished.lower())
+        self.assertNotIn("how can i assist you", polished.lower())
+        self.assertIn("100", polished)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tracker = PerformanceTracker(Path(tmp) / "perf.jsonl")
+            tracker.record(TurnTelemetry(route_tier="deep", memory_ms=250.0, llm_ttft_ms=1100.0, tts_first_audio_ms=950.0, tts_failed=True, total_ms=1500.0))
+            rep = tracker.report()
+            self.assertEqual(rep["count"], 1)
+            self.assertGreaterEqual(len(rep["bottlenecks"]), 3)
+
+    def test_network_interruption_recovers_cleanly_in_brain_and_stream(self) -> None:
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "net.db")
+            cfg.butler.rag_db_path = str(tp / "net_rag.db")
+            cfg.ai.provider = "openai"
+            cfg.ai.openai_api_key = "dummy-key"
+            cfg.web.enabled = False
+            brain = UltronBrain(cfg)
+            try:
+                with patch("ultron.core.llm_providers.requests.post", side_effect=OSError("network dropped")):
+                    res = brain.process("Explain TCP congestion control", on_stream_chunk=lambda _c: None)
+                self.assertIn("network dropped", res.reply.lower())
+
+                r_audit = brain.process("model audit")
+                self.assertIn("Model Architecture", r_audit.reply)
+                r_perf = brain.process("performance report")
+                self.assertIn("ULTRON Performance Report", r_perf.reply)
+            finally:
+                brain.butler.close()
+
+
 if __name__ == "__main__":
     unittest.main()

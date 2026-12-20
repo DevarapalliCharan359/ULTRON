@@ -318,6 +318,7 @@ class UltronBrain:
                 extra_history=self.history[:-1],
                 fast_mode=(route_tier == "fast"),
                 max_tokens=1600 if route_tier == "deep" else 900,
+                route_tier=route_tier,
             )
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
@@ -432,6 +433,7 @@ class UltronBrain:
                 extra_history=self.history[:-1],
                 fast_mode=(route_tier == "fast"),
                 max_tokens=320 if route_tier == "fast" else (1600 if route_tier == "deep" else 900),
+                route_tier=route_tier,
             )
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
@@ -685,7 +687,33 @@ class UltronBrain:
                 reply = "We haven't covered anything earlier in this session yet."
             return BrainResponse(reply=reply, speak_text=reply)
 
-        # 4. Natural Classic Gentleman offline responses for everyday check-ins
+        # 4. Natural Classic Gentleman offline responses & diagnostics
+        if re.match(r"^(?:performance\s+report|latency\s+report|bottleneck\s+report)$", low):
+            rep = self.perf.report()
+            lines = [
+                f"**ULTRON Performance Report** ({rep['count']} turn(s) recorded)",
+                f"- Avg Total: `{rep['avg_total_ms']} ms` | Avg LLM TTFT: `{rep['avg_llm_ttft_ms']} ms` | Avg TTS First Audio: `{rep['avg_tts_first_audio_ms']} ms`",
+            ]
+            for tname, stats in (rep.get("by_tier") or {}).items():
+                lines.append(f"- Tier `{tname}`: {stats['count']} turn(s), avg `{stats['avg_total_ms']} ms`")
+            if rep.get("bottlenecks"):
+                lines.append("**Detected Bottlenecks:** " + "; ".join(rep["bottlenecks"]))
+            else:
+                lines.append("No pipeline bottlenecks detected.")
+            out = "\n".join(lines)
+            return BrainResponse(reply=out, speak_text="Performance report ready on screen.")
+
+        if re.match(r"^(?:model\s+audit|audit\s+models)$", low):
+            rows = self.butler.llm.audit_models()
+            lines = ["**ULTRON Model Architecture & Tier Routing Audit:**"]
+            for r in rows:
+                status = "ready" if r["ready"] else "not configured"
+                lines.append(
+                    f"- `{r['provider']}` ({status}, {r['context_window']}): Fast `{r['fast']}` | Smart `{r['smart']}` | Deep `{r['deep']}`"
+                )
+            out = "\n".join(lines)
+            return BrainResponse(reply=out, speak_text="Model routing audit displayed on screen.")
+
         if not has_fast_llm:
             if re.match(r"^(?:how\s+was\s+your\s+day(?:[,\s]+ultron)?|how(?:'s|\s+is)\s+your\s+day(?:\s+going)?(?:[,\s]+ultron)?)$", low):
                 reply = "Quite productive, actually. What about yours?"
@@ -728,6 +756,7 @@ class UltronBrain:
             max_tokens=max_tokens,
             messages=msgs,
             cancel_event=cancel_event,
+            route_tier=route_tier,
         ):
             if cancel_event is not None and cancel_event.is_set():
                 stopped = True

@@ -4825,3 +4825,33 @@ FILES MODIFIED / CREATED:
 - ULTRON_HISTORY.txt
 
 STATUS: COMPLETED
+
+--------------------------------------------------
+
+PROMPT #077
+Title: Next-Generation AI Intelligence, Tiered Model Routing & Connection Optimization
+Date: 20-12-2026
+Iteration: 1008
+
+REQUESTED IMPROVEMENTS:
+- Upgrade model architecture with FAST / SMART / DEEP tier routing across providers, persistent HTTP keep-alive pooling, Classic Gentleman anti-robotic response polishing, self-monitoring bottleneck reports, and 12-scenario resilience testing.
+
+IMPLEMENTATION UPDATES:
+1. Added persistent `requests.Session()` pooling (`LLMRouter._post`), `select_model_for_tier()` (`fast` / `normal` / `deep`), and `audit_models()` in `ultron/core/llm_providers.py` with automatic 404 fallback to base configured models.
+2. Wired `route_tier` into `AIButler.chat_with_context()` and `UltronBrain._try_stream_chat()`, plus `performance report` and `model audit` brain routes.
+3. Strengthened `build_adaptive_system_prompt()` and `polish_response_text()` in `cognition.py` to strip stock chatbot openings and trailing filler (`"Certainly!"`, `"I would be happy to help"`, `"How can I assist you?"`).
+4. Added `PerformanceTracker.report()` automatic bottleneck diagnosis in `telemetry.py` and real `tts_first_audio_ms` measurement in `voice.py`.
+5. Added `TestNextGenIntelligenceAndPerformance` in `tests/test_ultron.py` verifying model routing, anti-robotic polish, bottleneck diagnosis, and offline network interruption recovery.
+
+FILES MODIFIED:
+- ultron/core/llm_providers.py
+- ultron/core/cognition.py
+- ultron/core/butler.py
+- ultron/core/brain.py
+- ultron/core/telemetry.py
+- ultron/core/voice.py
+- tests/test_ultron.py
+- ARCHITECTURE.md
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED

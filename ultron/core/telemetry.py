@@ -144,6 +144,27 @@ class PerformanceTracker:
             "by_tier": by_tier,
         }
 
+    def report(self) -> dict[str, Any]:
+        """Generate a diagnostic performance report with automatic bottleneck detection."""
+        s = self.summary()
+        with self._lock:
+            items = list(self._records)
+        bottlenecks: list[str] = []
+        if items:
+            mem_vals = [float(r.get("memory_ms") or 0.0) for r in items if float(r.get("memory_ms") or 0.0) > 0]
+            ttft_vals = [float(r.get("llm_ttft_ms") or 0.0) for r in items if float(r.get("llm_ttft_ms") or 0.0) > 0]
+            tts_vals = [float(r.get("tts_first_audio_ms") or 0.0) for r in items if float(r.get("tts_first_audio_ms") or 0.0) > 0]
+            if mem_vals and (sum(mem_vals) / len(mem_vals)) > 120.0:
+                bottlenecks.append(f"Memory/RAG retrieval averaging {sum(mem_vals) / len(mem_vals):.1f}ms (>120ms target)")
+            if ttft_vals and (sum(ttft_vals) / len(ttft_vals)) > 900.0:
+                bottlenecks.append(f"LLM first-token latency averaging {sum(ttft_vals) / len(ttft_vals):.1f}ms (>900ms target)")
+            if tts_vals and (sum(tts_vals) / len(tts_vals)) > 800.0:
+                bottlenecks.append(f"TTS first-audio averaging {sum(tts_vals) / len(tts_vals):.1f}ms (>800ms target)")
+            tts_fails = sum(1 for r in items if r.get("tts_failed"))
+            if tts_fails:
+                bottlenecks.append(f"{tts_fails} turn(s) experienced TTS fallback/failure")
+        return {**s, "bottlenecks": bottlenecks}
+
 
 class StageTimer:
     """Lightweight context/helper for measuring elapsed stage milliseconds."""

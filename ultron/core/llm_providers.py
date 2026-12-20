@@ -29,6 +29,7 @@ class LLMResult:
 
 
 _RETRY_STATUS = {408, 429, 500, 502, 503, 529}
+_ORIG_REQUESTS_POST = requests.post
 
 
 def _retry_delay_seconds(resp: Any, attempt: int) -> float:
@@ -50,6 +51,90 @@ class LLMRouter:
         self.transformers = TransformersEngine(config)
         self._ollama_cache_ts: float = 0.0
         self._ollama_cache_up: bool = False
+        self._http_session = requests.Session()
+
+    def _post(self, url: str, **kwargs: Any) -> Any:
+        """Use persistent HTTP keep-alive Session unless requests.post is patched by tests."""
+        if requests.post is _ORIG_REQUESTS_POST:
+            return self._http_session.post(url, **kwargs)
+        return requests.post(url, **kwargs)
+
+    def select_model_for_tier(self, provider: str, route_tier: str = "normal") -> list[str]:
+        """Return ordered [primary_model, fallback_model] list matching fast/normal/deep tier."""
+        prov = (provider or "").lower().strip()
+        tier = (route_tier or "normal").lower().strip()
+        if prov == "gemini":
+            base = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
+            if tier == "fast":
+                cands = ["gemini-3.5-flash-lite", base]
+            elif tier == "deep":
+                cands = ["gemini-3.5-flash", base, "gemini-3.5-flash-lite"]
+            else:
+                cands = [base, "gemini-3.5-flash-lite"]
+        elif prov == "claude":
+            base = (self.config.claude_model or "claude-sonnet-4-5").strip()
+            if tier == "fast":
+                cands = ["claude-3-5-haiku-latest", base]
+            else:
+                cands = [base]
+        elif prov == "openai":
+            base = (self.config.openai_model or "gpt-4o-mini").strip()
+            if tier == "fast":
+                cands = ["gpt-4o-mini", base]
+            elif tier == "deep":
+                cands = ["gpt-4o", base]
+            else:
+                cands = [base]
+        elif prov == "ollama":
+            cands = [(self.config.ollama_model or "qwen2.5-coder:7b").strip()]
+        else:
+            cands = []
+        seen: list[str] = []
+        for m in cands:
+            if m and m not in seen:
+                seen.append(m)
+        return seen
+
+    def audit_models(self) -> list[dict[str, Any]]:
+        """Summarize model routing, streaming support, and readiness per provider."""
+        return [
+            {
+                "provider": "gemini",
+                "ready": bool(self.config.gemini_api_key.strip()),
+                "fast": self.select_model_for_tier("gemini", "fast")[0],
+                "smart": self.select_model_for_tier("gemini", "normal")[0],
+                "deep": self.select_model_for_tier("gemini", "deep")[0],
+                "streaming": True,
+                "context_window": "1M tokens",
+            },
+            {
+                "provider": "claude",
+                "ready": bool(self.config.anthropic_api_key.strip()),
+                "fast": self.select_model_for_tier("claude", "fast")[0],
+                "smart": self.select_model_for_tier("claude", "normal")[0],
+                "deep": self.select_model_for_tier("claude", "deep")[0],
+                "streaming": True,
+                "context_window": "200K tokens",
+            },
+            {
+                "provider": "openai",
+                "ready": bool(self.config.openai_api_key.strip()),
+                "fast": self.select_model_for_tier("openai", "fast")[0],
+                "smart": self.select_model_for_tier("openai", "normal")[0],
+                "deep": self.select_model_for_tier("openai", "deep")[0],
+                "streaming": True,
+                "context_window": "128K tokens",
+            },
+            {
+                "provider": "ollama",
+                "ready": self._is_ollama_up(),
+                "fast": self.config.ollama_model,
+                "smart": self.config.ollama_model,
+                "deep": self.config.ollama_model,
+                "streaming": True,
+                "context_window": "Local model limit",
+            },
+        ]
 
     def available_providers(self) -> list[dict[str, Any]]:
         """Report readiness of every configured or local LLM backend."""
@@ -112,6 +197,7 @@ class LLMRouter:
         provider_override: str = "",
         temperature: float = 0.2,
         max_tokens: int = 1200,
+        route_tier: str = "normal",
     ) -> LLMResult:
         """Generate text from structured multi-turn chat messages."""
         clean_msgs = [
@@ -129,6 +215,7 @@ class LLMRouter:
             temperature=temperature,
             max_tokens=max_tokens,
             messages=clean_msgs,
+            route_tier=route_tier,
         )
 
     def generate(
@@ -139,6 +226,7 @@ class LLMRouter:
         temperature: float = 0.2,
         max_tokens: int = 1200,
         messages: list[dict[str, str]] | None = None,
+        route_tier: str = "normal",
     ) -> LLMResult:
         """Generate text from the requested or auto-cascaded LLM provider."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
@@ -712,6 +800,7 @@ class LLMRouter:
         max_tokens: int = 1200,
         messages: list[dict[str, str]] | None = None,
         cancel_event: Any = None,
+        route_tier: str = "normal",
     ) -> Iterator[str]:
         """Yield streamed text chunks from Claude, Gemini, OpenAI, or Ollama with full multi-turn support."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
@@ -724,66 +813,69 @@ class LLMRouter:
 
         for prov in order:
             if prov == "claude" and self.config.anthropic_api_key.strip():
-                for attempt in range(2):
-                    yielded = False
-                    try:
-                        with requests.post(
-                            "https://api.anthropic.com/v1/messages",
-                            headers={
-                                "x-api-key": self.config.anthropic_api_key.strip(),
-                                "anthropic-version": "2023-06-01",
-                                "content-type": "application/json",
-                            },
-                            json={
-                                "model": self.config.claude_model,
-                                "max_tokens": max_tokens,
-                                "temperature": temperature,
-                                "stream": True,
-                                "system": system_prompt,
-                                "messages": clean_msgs,
-                            },
-                            stream=True,
-                            timeout=30,
-                        ) as r:
-                            status = int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)
-                            if status in _RETRY_STATUS and attempt == 0:
-                                time.sleep(_retry_delay_seconds(r, attempt))
-                                continue
-                            if r.ok:
-                                for raw in r.iter_lines(decode_unicode=True):
-                                    if cancel_event is not None and cancel_event.is_set():
+                claude_models = self.select_model_for_tier("claude", route_tier)
+                for m_idx, c_model in enumerate(claude_models):
+                    for attempt in range(2):
+                        yielded = False
+                        try:
+                            with self._post(
+                                "https://api.anthropic.com/v1/messages",
+                                headers={
+                                    "x-api-key": self.config.anthropic_api_key.strip(),
+                                    "anthropic-version": "2023-06-01",
+                                    "content-type": "application/json",
+                                },
+                                json={
+                                    "model": c_model,
+                                    "max_tokens": max_tokens,
+                                    "temperature": temperature,
+                                    "stream": True,
+                                    "system": system_prompt,
+                                    "messages": clean_msgs,
+                                },
+                                stream=True,
+                                timeout=30,
+                            ) as r:
+                                status = int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)
+                                if status == 404 and m_idx + 1 < len(claude_models):
+                                    break
+                                if status in _RETRY_STATUS and attempt == 0:
+                                    time.sleep(_retry_delay_seconds(r, attempt))
+                                    continue
+                                if r.ok:
+                                    for raw in r.iter_lines(decode_unicode=True):
+                                        if cancel_event is not None and cancel_event.is_set():
+                                            return
+                                        if raw and raw.startswith("data: "):
+                                            try:
+                                                ev = json.loads(raw[6:])
+                                                if ev.get("type") == "content_block_delta":
+                                                    txt = str((ev.get("delta") or {}).get("text") or "")
+                                                    if txt:
+                                                        yielded = True
+                                                        yield txt
+                                            except ValueError:
+                                                continue
+                                    if yielded:
                                         return
-                                    if raw and raw.startswith("data: "):
-                                        try:
-                                            ev = json.loads(raw[6:])
-                                            if ev.get("type") == "content_block_delta":
-                                                txt = str((ev.get("delta") or {}).get("text") or "")
-                                                if txt:
-                                                    yielded = True
-                                                    yield txt
-                                        except ValueError:
-                                            continue
-                                if yielded:
-                                    return
-                            break
-                    except Exception:
-                        if yielded or attempt >= 1:
-                            break
-                        time.sleep(0.5)
+                                break
+                        except Exception:
+                            if yielded or attempt >= 1:
+                                break
+                            time.sleep(0.5)
 
             if prov == "gemini" and self.config.gemini_api_key.strip():
-                g_model = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
                 g_key = self.config.gemini_api_key.strip()
                 gem_payload = self._build_gemini_rest_payload(
                     prompt, system_prompt, temperature, max_tokens, messages=clean_msgs
                 )
-                models_to_try = [g_model] if g_model == "gemini-3.5-flash-lite" else [g_model, "gemini-3.5-flash-lite"]
+                models_to_try = self.select_model_for_tier("gemini", route_tier)
                 for idx, candidate_model in enumerate(models_to_try):
                     for attempt in range(2):
                         yielded = False
                         try:
                             url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:streamGenerateContent?alt=sse"
-                            with requests.post(
+                            with self._post(
                                 url,
                                 headers={"x-goog-api-key": g_key, "Content-Type": "application/json"},
                                 json=gem_payload,
@@ -823,47 +915,51 @@ class LLMRouter:
             if prov == "openai" and self.config.openai_api_key.strip():
                 base = self._validate_http_base(self.config.openai_base_url)
                 if base:
-                    for attempt in range(2):
-                        yielded = False
-                        try:
-                            msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + clean_msgs
-                            with requests.post(
-                                f"{base}/chat/completions",
-                                headers={"Authorization": f"Bearer {self.config.openai_api_key.strip()}", "Content-Type": "application/json"},
-                                json={"model": self.config.openai_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
-                                stream=True,
-                                timeout=30,
-                            ) as r:
-                                status = int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)
-                                if status in _RETRY_STATUS and attempt == 0:
-                                    time.sleep(_retry_delay_seconds(r, attempt))
-                                    continue
-                                if r.ok:
-                                    for raw in r.iter_lines(decode_unicode=True):
-                                        if cancel_event is not None and cancel_event.is_set():
-                                            return
-                                        if raw and raw.startswith("data: ") and raw != "data: [DONE]":
-                                            try:
-                                                ev = json.loads(raw[6:])
-                                                if not isinstance(ev, dict):
+                    openai_models = self.select_model_for_tier("openai", route_tier)
+                    for o_idx, o_model in enumerate(openai_models):
+                        for attempt in range(2):
+                            yielded = False
+                            try:
+                                msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + clean_msgs
+                                with self._post(
+                                    f"{base}/chat/completions",
+                                    headers={"Authorization": f"Bearer {self.config.openai_api_key.strip()}", "Content-Type": "application/json"},
+                                    json={"model": o_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
+                                    stream=True,
+                                    timeout=30,
+                                ) as r:
+                                    status = int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)
+                                    if status == 404 and o_idx + 1 < len(openai_models):
+                                        break
+                                    if status in _RETRY_STATUS and attempt == 0:
+                                        time.sleep(_retry_delay_seconds(r, attempt))
+                                        continue
+                                    if r.ok:
+                                        for raw in r.iter_lines(decode_unicode=True):
+                                            if cancel_event is not None and cancel_event.is_set():
+                                                return
+                                            if raw and raw.startswith("data: ") and raw != "data: [DONE]":
+                                                try:
+                                                    ev = json.loads(raw[6:])
+                                                    if not isinstance(ev, dict):
+                                                        continue
+                                                    choices = ev.get("choices") or []
+                                                    if choices and isinstance(choices[0], dict):
+                                                        delta = choices[0].get("delta")
+                                                        if isinstance(delta, dict):
+                                                            txt = str(delta.get("content") or "")
+                                                            if txt:
+                                                                yielded = True
+                                                                yield txt
+                                                except (ValueError, KeyError, IndexError):
                                                     continue
-                                                choices = ev.get("choices") or []
-                                                if choices and isinstance(choices[0], dict):
-                                                    delta = choices[0].get("delta")
-                                                    if isinstance(delta, dict):
-                                                        txt = str(delta.get("content") or "")
-                                                        if txt:
-                                                            yielded = True
-                                                            yield txt
-                                            except (ValueError, KeyError, IndexError):
-                                                continue
-                                    if yielded:
-                                        return
-                                break
-                        except Exception:
-                            if yielded or attempt >= 1:
-                                break
-                            time.sleep(0.5)
+                                        if yielded:
+                                            return
+                                    break
+                            except Exception:
+                                if yielded or attempt >= 1:
+                                    break
+                                time.sleep(0.5)
 
             if prov == "ollama" and self._is_ollama_up():
                 o_base = self._validate_http_base(self.config.ollama_url)
@@ -873,7 +969,7 @@ class LLMRouter:
                         body_prompt = "\n".join(
                             f"{m['role'].title()}: {m['content']}" for m in clean_msgs
                         ) if messages else prompt
-                        with requests.post(
+                        with self._post(
                             f"{o_base}/api/generate",
                             json={
                                 "model": self.config.ollama_model,

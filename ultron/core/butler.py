@@ -276,6 +276,7 @@ class AIButler:
         extra_history: list[dict[str, str]] | None = None,
         fast_mode: bool = False,
         max_tokens: int = 1400,
+        route_tier: str = "normal",
     ) -> dict[str, Any]:
         """Answer general work/project questions using persistent memory + RAG + multi-turn LLM."""
         sys_prompt, msgs, temp, rag_ctx = self.prepare_chat_payload(
@@ -290,6 +291,7 @@ class AIButler:
             provider_override=provider_override,
             temperature=temp,
             max_tokens=max_tokens,
+            route_tier=route_tier,
         )
         if res.ok:
             return {

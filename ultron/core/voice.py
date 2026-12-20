@@ -295,6 +295,7 @@ class VoiceEngine:
         self._prefetch_lock = threading.Lock()
         self._prefetch_cache: dict[str, Path] = {}
         self._last_spoke_end_ts: float = 0.0
+        self._last_first_audio_ts: float = 0.0
         self.last_tts_metrics: dict[str, Any] = {}
 
     def set_audio_level_callback(self, callback: Callable[[float], None] | None) -> None:
@@ -556,6 +557,7 @@ class VoiceEngine:
                 if winmm.mciSendStringW(f"play {alias}", None, 0, None) != 0:
                     winmm.mciSendStringW(f"close {alias}", None, 0, None)
                     return False
+                self._last_first_audio_ts = time.perf_counter()
                 buf = ctypes.create_unicode_buffer(64)
                 while True:
                     if self._stop_requested.is_set() or generation != self._speech_generation:
@@ -660,8 +662,11 @@ class VoiceEngine:
                 if self._try_edge_tts(
                     spoken, rate=pros["rate"], pitch_pct=pros["pitch_pct"], generation=generation
                 ):
+                    first_audio_ts = getattr(self, "_last_first_audio_ts", t_tts_start)
+                    first_ms = max(0.0, round((first_audio_ts - t_tts_start) * 1000.0, 2))
                     self.last_tts_metrics = {
                         "backend": "edge_tts",
+                        "tts_first_audio_ms": first_ms,
                         "tts_total_ms": round((time.perf_counter() - t_tts_start) * 1000.0, 2),
                         "tts_failed": False,
                     }
