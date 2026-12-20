@@ -66,6 +66,17 @@ if _is_windows():
             ("reserved", ctypes.c_size_t),
         ]
 
+    class _MMTimeValue(ctypes.Union):
+        _fields_ = [
+            ("ms", wintypes.DWORD),
+            ("sample", wintypes.DWORD),
+            ("cb", wintypes.DWORD),
+            ("padding", ctypes.c_byte * 8),
+        ]
+
+    class MMTIME(ctypes.Structure):
+        _fields_ = [("wType", wintypes.UINT), ("u", _MMTimeValue)]
+
 
 def list_audio_devices() -> dict[str, Any]:
     """Enumerate connected Windows microphones (inputs) and playback devices (outputs)."""
@@ -300,8 +311,26 @@ def play_wav_to_device(
     except (wave.Error, OSError, EOFError) as exc:
         return {"ok": False, "message": f"Invalid or unreadable WAV file '{p.name}': {exc}"}
 
+    return play_pcm_to_device(
+        frames, channels, sampwidth, framerate, device_id,
+        on_audio_level=on_audio_level, cancel_event=cancel_event,
+    )
+
+
+def play_pcm_to_device(
+    frames: bytes,
+    channels: int,
+    sampwidth: int,
+    framerate: int,
+    device_id: int = -1,
+    on_audio_level: Callable[[float], None] | None = None,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
+    """Play PCM through Windows and report levels from the samples being played."""
+    if not _is_windows():
+        return {"ok": False, "message": "WinMM playback is only supported on Windows."}
     if channels <= 0 or sampwidth <= 0 or framerate <= 0:
-        return {"ok": False, "message": f"Invalid WAV stream metadata in '{p.name}'."}
+        return {"ok": False, "message": "Invalid PCM stream metadata."}
     if not frames:
         return {"ok": True, "message": "Empty audio."}
 
@@ -324,19 +353,38 @@ def play_wav_to_device(
 
     buf = ctypes.create_string_buffer(frames, len(frames))
     hdr = WAVEHDR(lpData=ctypes.cast(buf, ctypes.c_void_p), dwBufferLength=len(frames))
+    prepared = False
     try:
-        winmm.waveOutPrepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
-        winmm.waveOutWrite(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
+        res = winmm.waveOutPrepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
+        if res != 0:
+            return {"ok": False, "message": f"Failed to prepare audio (WinMM error {res})."}
+        prepared = True
+        res = winmm.waveOutWrite(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
+        if res != 0:
+            return {"ok": False, "message": f"Failed to play audio (WinMM error {res})."}
         est_duration = len(frames) / max(framerate * block_align, 1)
         deadline = time.monotonic() + est_duration + 3.0
         started_at = time.monotonic()
         sample_window = max(1, int(framerate * 0.05))
         last_window = -1
+        position = MMTIME()
         while (hdr.dwFlags & 0x01) == 0 and time.monotonic() < deadline:
             if cancel_event is not None and cancel_event.is_set():
                 break
             if on_audio_level is not None and sampwidth == 2:
                 current_frame = max(0, int((time.monotonic() - started_at) * framerate))
+                try:
+                    # Ask the output device where playback actually is.
+                    position.wType = 2  # TIME_SAMPLES
+                    if winmm.waveOutGetPosition(h_wave_out, ctypes.byref(position), ctypes.sizeof(position)) == 0:
+                        if position.wType == 2:
+                            current_frame = position.u.sample
+                        elif position.wType == 4:  # TIME_BYTES
+                            current_frame = position.u.cb // block_align
+                        elif position.wType == 1:  # TIME_MS
+                            current_frame = position.u.ms * framerate // 1000
+                except (AttributeError, OSError):
+                    pass
                 window_idx = current_frame // sample_window
                 if window_idx != last_window:
                     first = window_idx * sample_window
@@ -348,9 +396,10 @@ def play_wav_to_device(
                         pass
                     last_window = window_idx
             time.sleep(0.03)
-        winmm.waveOutUnprepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
     finally:
         winmm.waveOutReset(h_wave_out)
+        if prepared:
+            winmm.waveOutUnprepareHeader(h_wave_out, ctypes.byref(hdr), ctypes.sizeof(hdr))
         winmm.waveOutClose(h_wave_out)
         if on_audio_level is not None:
             try:

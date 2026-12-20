@@ -1141,38 +1141,94 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after { animation: none !important; transition-duration: .01ms !important; }
   @media (max-width: 650px) { .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #viewport { padding: 22px 14px 30px; } }
 </style>
+<link rel="stylesheet" href="ultron_motion.css"/>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="gsap.min.js"></script>
 <script src="ultron_anim.js"></script>
 </head>
 <body data-state="idle" data-theme="dark">
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-write" viewBox="0 0 24 24"><path d="m4 20 4.5-1 11-11-3.5-3.5-11 11zM13.8 6.7l3.5 3.5"/></symbol>
+    <symbol id="icon-learn" viewBox="0 0 24 24"><path d="M3.5 5.5c3-1.3 5.8-1.1 8.5 1v12c-2.7-2.1-5.5-2.3-8.5-1zM20.5 5.5c-3-1.3-5.8-1.1-8.5 1v12c2.7-2.1 5.5-2.3 8.5-1z"/></symbol>
+    <symbol id="icon-solve" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+    <symbol id="icon-brainstorm" viewBox="0 0 24 24"><path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="icon-analyze" viewBox="0 0 24 24"><path d="M4 19h16M6 15v-4m5 4V5m5 10V8m4 7v-3"/></symbol>
+    <symbol id="icon-explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+  </svg>
   <div id="viewport">
     <div id="welcome-hero">
-      <div class="hero-eyebrow">ULTRON · YOUR ASSISTANT</div>
-      <h1 class="hero-title">Good morning. How can I make your day easier?</h1>
-      <p class="hero-sub">Ask anything, or start with one of these.</p>
+      <div class="hero-intro">
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="eyebrow-dot"></span> ULTRON WORKSPACE</div>
+          <h1 class="hero-title">How can I help you today?</h1>
+          <p class="hero-sub">A space to think, create, and get things done.</p>
+        </div>
+        <div class="identity-art" role="img" aria-label="ULTRON neural identity">
+          <svg viewBox="0 0 180 180" aria-hidden="true">
+            <defs>
+              <radialGradient id="identity-halo">
+                <stop offset="0%" stop-color="#a69aff" stop-opacity=".42"/>
+                <stop offset="70%" stop-color="#a69aff" stop-opacity=".10"/>
+                <stop offset="100%" stop-color="#a69aff" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="identity-core-fill" cx="32%" cy="24%" r="85%">
+                <stop offset="0%" stop-color="#f5f0ff"/>
+                <stop offset="26%" stop-color="#a69aff"/>
+                <stop offset="70%" stop-color="#493b78"/>
+                <stop offset="100%" stop-color="#211d36"/>
+              </radialGradient>
+            </defs>
+            <circle cx="90" cy="90" r="88" fill="url(#identity-halo)"/>
+            <g class="identity-outer">
+              <circle cx="90" cy="90" r="72" class="identity-track"/>
+              <circle cx="90" cy="90" r="72" class="identity-segments"/>
+              <circle cx="90" cy="18" r="2.8" class="identity-point"/>
+              <circle cx="152" cy="126" r="2" class="identity-point"/>
+            </g>
+            <g class="identity-middle">
+              <ellipse cx="90" cy="90" rx="60" ry="26" class="identity-track"/>
+              <circle cx="150" cy="90" r="2.7" class="identity-point"/>
+            </g>
+            <g transform="rotate(34 90 90)">
+              <ellipse cx="90" cy="90" rx="57" ry="25" class="identity-track secondary"/>
+            </g>
+            <g class="identity-center">
+              <path d="M76 56 104 56 124 76 124 104 104 124 76 124 56 104 56 76Z" fill="url(#identity-core-fill)" class="identity-facet"/>
+              <path d="M63 77 90 103 117 77M63 77 117 77M90 103 90 119" class="identity-lines"/>
+              <circle cx="90" cy="87" r="4" class="identity-light"/>
+            </g>
+          </svg>
+          <span class="identity-caption" aria-live="polite">Ready</span>
+        </div>
+      </div>
       <div class="hero-grid">
         <button class="hero-card" onclick="window.ultronQuick('Help me write a clear, polished email')">
+          <svg class="hero-card-icon" aria-hidden="true"><use href="#icon-write"/></svg>
           <div class="hero-card-title">Write</div>
           <div class="hero-card-desc">Draft or refine a message</div>
         </button>
         <button class="hero-card" onclick="window.ultronQuick('Explain a topic I have been curious about in a clear way')">
+          <svg class="hero-card-icon" aria-hidden="true"><use href="#icon-learn"/></svg>
           <div class="hero-card-title">Learn</div>
           <div class="hero-card-desc">Make a difficult idea clear</div>
         </button>
         <button class="hero-card" onclick="window.ultronQuick('Help me solve this step by step: ') ">
+          <svg class="hero-card-icon" aria-hidden="true"><use href="#icon-solve"/></svg>
           <div class="hero-card-title">Solve</div>
           <div class="hero-card-desc">Work through a problem</div>
         </button>
         <button class="hero-card" onclick="window.ultronQuick('Help me brainstorm fresh ideas for ') ">
+          <svg class="hero-card-icon" aria-hidden="true"><use href="#icon-brainstorm"/></svg>
           <div class="hero-card-title">Brainstorm</div>
           <div class="hero-card-desc">Explore a few new directions</div>
         </button>
         <button class="hero-card" onclick="window.ultronQuick('Analyze this and summarize the key points: ') ">
+          <svg class="hero-card-icon" aria-hidden="true"><use href="#icon-analyze"/></svg>
           <div class="hero-card-title">Analyze</div>
           <div class="hero-card-desc">Find the useful details</div>
         </button>
         <button class="hero-card" onclick="window.ultronQuick('Help me explore ') ">
+          <svg class="hero-card-icon" aria-hidden="true"><use href="#icon-explore"/></svg>
           <div class="hero-card-title">Explore</div>
           <div class="hero-card-desc">Research something in depth</div>
         </button>
@@ -1193,6 +1249,8 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   const jumpBtn = document.getElementById("jump-latest");
   const rawStore = new Map();
   let msgSeq = 0;
+  let scrollFrame = 0;
+  let smoothScroll = false;
 
   function isNearBottom() {
     const sc = document.scrollingElement || document.documentElement;
@@ -1207,11 +1265,14 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     }
   }, { passive: true });
 
-  window.ultronScrollBottom = function(force) {
+  window.ultronScrollBottom = function(force, smooth) {
     if (force || isNearBottom()) {
-      requestAnimationFrame(function() {
+      smoothScroll = !!smooth && !document.body.classList.contains("reduced-motion");
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(function() {
+        scrollFrame = 0;
         const sc = document.scrollingElement || document.documentElement;
-        sc.scrollTop = sc.scrollHeight;
+        sc.scrollTo({ top: sc.scrollHeight, behavior: smoothScroll ? "smooth" : "auto" });
         jumpBtn.classList.remove("visible");
       });
     }
@@ -1219,7 +1280,8 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
 
   window.ultronJumpBottom = function() {
     const sc = document.scrollingElement || document.documentElement;
-    sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
+    const reduced = document.body.classList.contains("reduced-motion");
+    sc.scrollTo({ top: sc.scrollHeight, behavior: reduced ? "auto" : "smooth" });
     jumpBtn.classList.remove("visible");
   };
 
@@ -1366,7 +1428,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     syncNeuralLobby();
     updateRegenButtons();
     if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, !!payload.isUser);
-    window.ultronScrollBottom(shouldScroll);
+    window.ultronScrollBottom(shouldScroll, true);
   };
 
   window.ultronStartStream = function(payload) {
@@ -1408,7 +1470,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     syncNeuralLobby();
     updateRegenButtons();
     if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, false);
-    window.ultronScrollBottom(shouldScroll);
+    window.ultronScrollBottom(shouldScroll, true);
   };
 
   window.ultronUpdateStreamStatus = function(label) {
@@ -1428,7 +1490,11 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     if (!body || !row) return;
     const shouldScroll = isNearBottom();
     rawStore.set(row.dataset.msgId, payload.raw || "");
+    const previousCodeCount = body.querySelectorAll(".code-card").length;
     body.innerHTML = (payload.html || "") + '<span class="stream-cursor"></span>';
+    Array.from(body.querySelectorAll(".code-card")).slice(previousCodeCount).forEach(function(card) {
+      card.classList.add("code-arrival");
+    });
     window.ultronScrollBottom(shouldScroll);
   };
 

@@ -46,3 +46,33 @@ flowchart TD
 - **Voice Continuity Update**: Completed responses are now buffered into a single synthesis request rather than dispatched sentence-by-sentence. A cancel generation invalidates stale work, stops the specific MCI playback alias, terminates the current speech process, and clears queued requests. This favors reliable uninterrupted playback over low-latency partial speech; live device/provider quality still needs listening validation on the target Windows installation.
 - **Product UI and Motion Update**: The default workspace uses a restrained productivity layout and keeps the optional context panel closed. Chat themes, settings labels, history pinning, and motion states are tied to persistent configuration and actual assistant state events. `ultron_anim.js` uses GSAP transitions rather than the former 3D lobby assets.
 - **Dataset Pipeline (`data/`)**: Structured `data/{conversational,emotional_intelligence,reasoning,instruction_following,speech,evaluation}` layout with `data/prepare_datasets.py` validation and strict separation of evaluation, RAG retrieval, and optional fine-tuning.
+
+## Desktop interface and motion
+
+The desktop shell remains PySide6. The chat surface runs in Qt WebEngine and
+communicates with the shell through QWebChannel. `ultron/ui/motion.py` draws
+the native identity, outline controls, and short button highlights.
+`ultron/ui/assets/web/ultron_motion.css` and `ultron_anim.js` provide the
+matching vector welcome scene, state colors, message motion, and reduced motion
+behavior. The chat still renders streamed text as it arrives.
+
+The shell sends real assistant states and normalized microphone or playback
+levels to the native core, voice meter, and chat surface. The voice meter stays
+at its baseline until samples are available. Speech providers that do not expose
+PCM levels still show the speaking status. The visual layer pauses when the
+window is inactive and follows the reduced motion preference.
+
+Windows speech can render into a temporary WAV for playback through WinMM.
+Neural MP3 speech is decoded with `miniaudio` for the same playback path.
+The meter reads short PCM windows at the output device's reported position.
+If decoding or the output path is unavailable, neural speech can fall back to
+the existing MCI player without a waveform. Temporary speech files are removed
+after playback. Stopping speech clears the visual level and prevents a late
+response from restarting speech for that turn.
+
+The sidebar includes history search, a new chat action, a personality selector,
+and Settings. Personality labels map to the existing behavior modes. Preferences
+include General, Appearance, AI Models, Memory, Performance, Personality, and
+Voice sections. Memory controls configure the existing project context retrieval.
+The composer adapts its labels and hints as the window and side panels change
+size. Enter sends and Shift+Enter adds a line.
