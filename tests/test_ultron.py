@@ -3162,10 +3162,10 @@ class TestPremiumUI(unittest.TestCase):
         self.assertEqual(get_state_meta("unknown_state")["badge"], "READY")
         qss = build_ultron_stylesheet("dark", "violet")
         self.assertIn("QFrame#InputDock", qss)
-        self.assertIn("#111116", qss)
-        self.assertIn("#9b8afb", qss)
+        self.assertIn("#1b1e2c", qss)
+        self.assertIn("#a69aff", qss)
         light_qss = build_ultron_stylesheet("light", "green")
-        self.assertIn("#f7f7fa", light_qss)
+        self.assertIn("#f0eef8", light_qss)
         self.assertIn("#72b99a", light_qss)
 
         assets_dir = Path(__file__).resolve().parent.parent / "ultron" / "ui" / "assets"

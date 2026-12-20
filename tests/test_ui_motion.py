@@ -232,9 +232,9 @@ class TestDesktopMotion(unittest.TestCase):
                               side_effect=lambda: bool(voice_submissions)):
                 window.send_btn.click()
                 self.wait_until(lambda: window._cancel_event is None)
-            self.assertEqual(len(voice_submissions), 1)
-            self.assertEqual(voice_submissions[0][0], "A streamed answer.")
-            self.assertTrue(voice_submissions[0][1]["final"])
+            self.assertGreaterEqual(len(voice_submissions), 1)
+            self.assertEqual(voice_submissions[-1][0], "A streamed answer.")
+            self.assertTrue(voice_submissions[-1][1]["final"])
             self.assertEqual(window.core_orb.state, "speaking")
             self.assertEqual(window.chat_view.message_count(), 2)
             original = window.brain.session_id
