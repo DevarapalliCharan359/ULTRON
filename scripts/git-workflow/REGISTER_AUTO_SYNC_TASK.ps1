@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    Registers or updates the persistent 12-hour Windows Task Scheduler job for ULTRON Git/GitHub synchronization.
+    Registers or updates the persistent 3-hour Windows Task Scheduler job for ULTRON Git/GitHub synchronization.
 #>
 param(
-    [string]$TaskName = "ULTRON-AutoGitSync-12h",
-    [int]$IntervalHours = 12,
+    [string]$TaskName = "ULTRON-AutoGitSync",
+    [int]$IntervalHours = 3,
     [int]$SettleSeconds = 120
 )
 
@@ -33,7 +33,7 @@ Register-ScheduledTask `
     -Action $action `
     -Trigger $triggerInterval `
     -Settings $settings `
-    -Description "ULTRON automated 12-hour Git validation, commit, and GitHub synchronization across Main, Antigravity, and Codex workspaces." `
+    -Description "ULTRON automated $IntervalHours-hour Git validation, commit, and GitHub synchronization across Main, Antigravity, and Codex workspaces." `
     -Force | Out-Null
 
 $info = Get-ScheduledTaskInfo -TaskName $TaskName
