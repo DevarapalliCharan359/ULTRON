@@ -446,7 +446,7 @@ class UltronBrain:
                 session_id=self.session_id,
                 extra_history=self.history[:-1],
                 fast_mode=(route_tier == "fast"),
-                max_tokens=320 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 900),
+                max_tokens=450 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 1100),
                 route_tier=route_tier,
             )
             if chat_res.get("ok"):
@@ -505,7 +505,7 @@ class UltronBrain:
             prov_name = (self.config.ai.provider or "auto").strip()
             err_reply = (
                 f"**Configured AI Provider Error (`{prov_name}`):** `{llm_err}`\n"
-                "Verify your API key/model identifier in **Settings → AI & RAG** or switch providers."
+                "Verify your API key/model identifier in **Preferences → AI Models** (or `.env`) or switch providers."
             )
             return self._finalize(
                 BrainResponse(reply=err_reply, speak_text=f"AI provider error: {llm_err}"),
@@ -531,7 +531,7 @@ class UltronBrain:
                     "**Setup steps:**\n"
                     "- Open `.env` in the ULTRON project root folder.\n"
                     "- Replace `PASTE_YOUR_NEW_GROQ_KEY_HERE` with your real Groq API key (`GROQ_API_KEY=...`).\n"
-                    "- Keep `AI_PROVIDER=groq` and `AI_MODEL=llama-3.3-70b-versatile`, then restart ULTRON.\n"
+                    "- Keep `AI_PROVIDER=groq` and `AI_MODEL=openai/gpt-oss-120b`, then restart ULTRON.\n"
                     "- To switch to OpenAI later, set `AI_PROVIDER=openai`, `OPENAI_API_KEY=...`, and `OPENAI_MODEL=gpt-4o-mini`."
                 )
                 return self._finalize(
@@ -782,7 +782,7 @@ class UltronBrain:
             fast_mode=(route_tier == "fast"),
         )
         memory_ms = round((time.perf_counter() - t_mem_start) * 1000.0, 2)
-        max_tokens = 320 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 900)
+        max_tokens = 450 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 1100)
         chunks: list[str] = []
         stopped = False
         t_llm_start = time.perf_counter()

@@ -4417,7 +4417,7 @@ class TestGroqProviderAndRealtimePipeline(unittest.TestCase):
         ex_txt = example.read_text(encoding="utf-8")
         self.assertIn("GROQ_API_KEY=PASTE_YOUR_NEW_GROQ_KEY_HERE", ex_txt)
         self.assertIn("AI_PROVIDER=groq", ex_txt)
-        self.assertIn("AI_MODEL=llama-3.3-70b-versatile", ex_txt)
+        self.assertIn("AI_MODEL=openai/gpt-oss-120b", ex_txt)
 
         # Confirm .env is ignored by git
         chk = subprocess.run(
@@ -4449,7 +4449,7 @@ class TestGroqProviderAndRealtimePipeline(unittest.TestCase):
         cfg = UltronConfig()
         cfg.ai.provider = "groq"
         cfg.ai.groq_api_key = "PASTE_YOUR_NEW_GROQ_KEY_HERE"
-        cfg.ai.groq_model = "llama-3.3-70b-versatile"
+        cfg.ai.groq_model = "openai/gpt-oss-120b"
         st = validate_startup_ai_config(cfg)
         self.assertFalse(st["ok"])
         self.assertEqual(st["provider"], "groq")
@@ -4473,14 +4473,23 @@ class TestGroqProviderAndRealtimePipeline(unittest.TestCase):
             {
                 "ok": True,
                 "status_code": 200,
-                "json": lambda self: {"data": [{"id": "llama-3.3-70b-versatile"}, {"id": "llama-3.1-8b-instant"}]},
+                "json": lambda self: {
+                    "data": [
+                        {"id": "openai/gpt-oss-120b"},
+                        {"id": "qwen/qwen3.8-27b"},
+                        {"id": "meta-llama/llama-prompt-guard-2-86m"},
+                        {"id": "whisper-large-v3"},
+                    ]
+                },
             },
         )()
         with patch("ultron.core.llm_providers.requests.get", return_value=r_models):
             chk = router.verify_groq_model()
         self.assertFalse(chk["ok"])
-        self.assertIn("llama-3.3-70b-versatile", chk["message"])
-        self.assertIn("llama-3.3-70b-versatile", chk["suggested_models"])
+        self.assertIn("openai/gpt-oss-120b", chk["message"])
+        self.assertIn("openai/gpt-oss-120b", chk["suggested_models"])
+        self.assertNotIn("meta-llama/llama-prompt-guard-2-86m", chk["suggested_models"])
+        self.assertNotIn("whisper-large-v3", chk["suggested_models"])
 
         r_401 = type("R", (), {"ok": False, "status_code": 401, "json": lambda self: {}})()
         with patch("ultron.core.llm_providers.requests.get", return_value=r_401):
@@ -4520,7 +4529,7 @@ class TestGroqProviderAndRealtimePipeline(unittest.TestCase):
             cfg.ai.provider = "groq"
             cfg.ai.groq_api_key = "gsk_test_dummy_key"
             cfg.ai.openai_api_key = "sk_must_not_be_used"
-            cfg.ai.groq_model = "llama-3.3-70b-versatile"
+            cfg.ai.groq_model = "openai/gpt-oss-120b"
             brain = UltronBrain(cfg)
             try:
                 seen_urls: list[str] = []
@@ -4558,7 +4567,7 @@ class TestGroqProviderAndRealtimePipeline(unittest.TestCase):
                     "total_ms",
                 ):
                     self.assertIn(key, res1.telemetry)
-                self.assertEqual(res1.telemetry["model_used"], "llama-3.3-70b-versatile")
+                self.assertEqual(res1.telemetry["model_used"], "openai/gpt-oss-120b")
 
                 # Cancel mid-stream
                 ev = threading.Event()

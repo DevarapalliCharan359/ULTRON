@@ -71,7 +71,7 @@ class LLMRouter:
     def verify_groq_model(self, model: str = "") -> dict[str, Any]:
         """Verify the configured Groq model exists via /models without silently switching."""
         key = (getattr(self.config, "groq_api_key", "") or "").strip()
-        target = (model or getattr(self.config, "groq_model", "llama-3.3-70b-versatile") or "").strip()
+        target = (model or getattr(self.config, "groq_model", "openai/gpt-oss-120b") or "").strip()
         if not key or is_placeholder_secret(key):
             return {
                 "ok": False,
@@ -100,7 +100,9 @@ class LLMRouter:
             )
             if target in ids:
                 return {"ok": True, "model": target, "available_models": ids, "suggested_models": [], "message": f"Groq model '{target}' is available."}
-            suggested = [m for m in ids if any(k in m.lower() for k in ("llama", "mixtral", "gemma", "qwen"))][:5] or ids[:5]
+            non_chat = ("prompt-guard", "safeguard", "whisper", "orpheus", "guard", "-tts")
+            chat_ids = [m for m in ids if not any(tok in m.lower() for tok in non_chat)]
+            suggested = [m for m in chat_ids if any(k in m.lower() for k in ("gpt-oss", "qwen", "llama", "mixtral", "gemma"))][:5] or chat_ids[:5] or ids[:5]
             sug_txt = ", ".join(suggested) if suggested else "none returned"
             return {
                 "ok": False,
@@ -122,7 +124,7 @@ class LLMRouter:
         allow_fb = bool(getattr(self.config, "allow_model_fallback", True))
 
         if prov == "groq":
-            base = (getattr(self.config, "groq_model", "") or reg.get("smart", "llama-3.3-70b-versatile")).strip()
+            base = (getattr(self.config, "groq_model", "") or reg.get("smart", "openai/gpt-oss-120b")).strip()
             chosen = (overrides.get(tier_key) or base).strip()
             # Never silently switch Groq models when user explicitly configured AI_MODEL
             cands = [chosen]
@@ -161,7 +163,7 @@ class LLMRouter:
                 "coding": self.select_model_for_tier("groq", "coding")[0],
                 "deep": self.select_model_for_tier("groq", "deep")[0],
                 "streaming": True,
-                "context_window": "131K tokens (llama-3.3-70b-versatile)",
+                "context_window": "131K tokens (openai/gpt-oss-120b)",
             },
             {
                 "provider": "gemini",
@@ -213,7 +215,7 @@ class LLMRouter:
             {
                 "name": "groq",
                 "ready": bool((getattr(self.config, "groq_api_key", "") or "").strip() and not is_placeholder_secret(getattr(self.config, "groq_api_key", ""))),
-                "model": getattr(self.config, "groq_model", "llama-3.3-70b-versatile"),
+                "model": getattr(self.config, "groq_model", "openai/gpt-oss-120b"),
             },
             {
                 "name": "claude",
@@ -354,7 +356,7 @@ class LLMRouter:
     ) -> LLMResult:
         if provider == "groq":
             g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
-            g_model = (getattr(self.config, "groq_model", "llama-3.3-70b-versatile") or "llama-3.3-70b-versatile").strip()
+            g_model = (getattr(self.config, "groq_model", "openai/gpt-oss-120b") or "openai/gpt-oss-120b").strip()
             if not g_key or is_placeholder_secret(g_key):
                 return LLMResult(
                     ok=False,
@@ -1021,6 +1023,10 @@ class LLMRouter:
                                         time.sleep(_retry_delay_seconds(r, attempt))
                                         continue
                                     if r.ok:
+                                        try:
+                                            r.encoding = "utf-8"
+                                        except Exception:
+                                            pass
                                         for raw in r.iter_lines(decode_unicode=True):
                                             if cancel_event is not None and cancel_event.is_set():
                                                 return
@@ -1170,6 +1176,10 @@ class LLMRouter:
                                         time.sleep(_retry_delay_seconds(r, attempt))
                                         continue
                                     if r.ok:
+                                        try:
+                                            r.encoding = "utf-8"
+                                        except Exception:
+                                            pass
                                         for raw in r.iter_lines(decode_unicode=True):
                                             if cancel_event is not None and cancel_event.is_set():
                                                 return

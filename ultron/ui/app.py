@@ -691,7 +691,7 @@ class SettingsDialog(QDialog):
         self.cfg.ai.provider = self.provider_combo.currentText()
         self.cfg.ai.behaviour_mode = self.behaviour_combo.currentText() or "ultron_classic"
         self.cfg.ai.groq_api_key = self.groq_key.text().strip()
-        self.cfg.ai.groq_model = self.groq_model.text().strip() or "llama-3.3-70b-versatile"
+        self.cfg.ai.groq_model = self.groq_model.text().strip() or "openai/gpt-oss-120b"
         self.cfg.ai.anthropic_api_key = self.claude_key.text().strip()
         self.cfg.ai.claude_model = self.claude_model.text().strip() or "claude-sonnet-4-5"
         self.cfg.ai.gemini_api_key = self.gemini_key.text().strip()

@@ -4945,3 +4945,30 @@ FILES MODIFIED:
 - ULTRON_HISTORY.txt
 
 STATUS: COMPLETED
+
+--------------------------------------------------
+
+PROMPT #081
+Title: Switch Default Groq Model to Live openai/gpt-oss-120b & Fix UTF-8 SSE + Suggestions
+Date: 20-12-2026
+Iteration: 1012
+
+REQUESTED IMPROVEMENTS:
+- Fix live Groq error showing `llama-3.3-70b-versatile` is unavailable on the user's Groq account (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` available).
+
+IMPLEMENTATION UPDATES:
+1. Updated default Groq model from `llama-3.3-70b-versatile` to live-verified `openai/gpt-oss-120b` (`615ms` non-stream, `676ms` TTFT SSE stream) across `ultron/config.py`, `ultron/core/llm_providers.py`, `ultron/core/brain.py`, `ultron/ui/app.py`, `.env.example`, local `.env` (gitignored), and `~/.ultron/config.json`.
+2. Filtered non-chat models (`prompt-guard`, `safeguard`, `guard`, `whisper`, `orpheus`, `-tts`) out of `verify_groq_model()` suggestions.
+3. Forced UTF-8 decoding (`r.encoding = "utf-8"`) inside OpenAI-compatible/Groq SSE streaming so em-dashes and smart quotes never render as mojibake, bumped `fast`/`normal` `max_tokens` to `450`/`1100` for reasoning-model headroom, and updated stale `Settings → AI & RAG` error text to `Preferences → AI Models (or .env)`.
+
+FILES MODIFIED:
+- .env (local only, gitignored)
+- .env.example
+- ultron/config.py
+- ultron/core/llm_providers.py
+- ultron/core/brain.py
+- ultron/ui/app.py
+- tests/test_ultron.py
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED

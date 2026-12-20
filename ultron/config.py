@@ -110,10 +110,10 @@ class VoiceConfig:
 
 DEFAULT_MODEL_TIERS: dict[str, dict[str, str]] = {
     "groq": {
-        "fast": "llama-3.3-70b-versatile",
-        "smart": "llama-3.3-70b-versatile",
-        "coding": "llama-3.3-70b-versatile",
-        "deep": "llama-3.3-70b-versatile",
+        "fast": "openai/gpt-oss-120b",
+        "smart": "openai/gpt-oss-120b",
+        "coding": "openai/gpt-oss-120b",
+        "deep": "openai/gpt-oss-120b",
     },
     "gemini": {
         "fast": "gemini-3.5-flash-lite",
@@ -149,7 +149,7 @@ class AIConfig:
     provider: str = "auto"  # auto | groq | claude | gemini | openai | ollama | transformers | offline
     groq_api_key: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     anthropic_api_key: str = ""
