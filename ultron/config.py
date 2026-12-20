@@ -50,9 +50,37 @@ class VoiceConfig:
     output_device_name: str = ""
 
 
+DEFAULT_MODEL_TIERS: dict[str, dict[str, str]] = {
+    "gemini": {
+        "fast": "gemini-3.5-flash-lite",
+        "smart": "gemini-3.5-flash-lite",
+        "coding": "gemini-3.5-flash",
+        "deep": "gemini-3.5-flash",
+    },
+    "claude": {
+        "fast": "claude-3-5-haiku-latest",
+        "smart": "claude-sonnet-4-5",
+        "coding": "claude-sonnet-4-5",
+        "deep": "claude-sonnet-4-5",
+    },
+    "openai": {
+        "fast": "gpt-4o-mini",
+        "smart": "gpt-4o-mini",
+        "coding": "gpt-4o",
+        "deep": "gpt-4o",
+    },
+    "ollama": {
+        "fast": "qwen2.5-coder:7b",
+        "smart": "qwen2.5-coder:7b",
+        "coding": "qwen2.5-coder:7b",
+        "deep": "qwen2.5-coder:7b",
+    },
+}
+
+
 @dataclass
 class AIConfig:
-    """LLM, Transformers, and RAG backend configuration."""
+    """Centralized LLM, Transformers, and RAG backend configuration."""
 
     provider: str = "auto"  # auto | claude | gemini | openai | ollama | transformers | offline
     gemini_api_key: str = ""
@@ -66,6 +94,9 @@ class AIConfig:
     ollama_model: str = "qwen2.5-coder:7b"
     transformers_model: str = "Qwen/Qwen2.5-0.5B-Instruct"
     transformers_embed_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    model_profiles: dict[str, dict[str, str]] = field(default_factory=dict)
+    allow_model_fallback: bool = True
+    disclose_model_fallback: bool = True
     use_rag_by_default: bool = True
     rag_top_k: int = 4
     behaviour_mode: str = "ultron_classic"  # ultron_classic | friendly_companion | executive_concise | witty_strategist | calm_mentor

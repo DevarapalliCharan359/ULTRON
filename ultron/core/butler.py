@@ -298,6 +298,8 @@ class AIButler:
                 "ok": True,
                 "provider": res.provider,
                 "model": res.model,
+                "requested_model": getattr(res, "requested_model", ""),
+                "fallback_from": getattr(res, "fallback_from", ""),
                 "message": res.text,
             }
         return {"ok": False, "error": res.error, "rag_context": rag_ctx}

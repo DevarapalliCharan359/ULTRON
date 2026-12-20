@@ -13,7 +13,7 @@ from typing import Any, Iterator
 
 import requests
 
-from ultron.config import AIConfig
+from ultron.config import AIConfig, DEFAULT_MODEL_TIERS
 from ultron.core.transformers_engine import TransformersEngine, is_transformers_available
 
 
@@ -26,6 +26,8 @@ class LLMResult:
     model: str
     text: str = ""
     error: str = ""
+    requested_model: str = ""
+    fallback_from: str = ""
 
 
 _RETRY_STATUS = {408, 429, 500, 502, 503, 529}
@@ -60,33 +62,30 @@ class LLMRouter:
         return requests.post(url, **kwargs)
 
     def select_model_for_tier(self, provider: str, route_tier: str = "normal") -> list[str]:
-        """Return ordered [primary_model, fallback_model] list matching fast/normal/deep tier."""
+        """Return ordered [primary_model, fallback_model] list honoring centralized config overrides."""
         prov = (provider or "").lower().strip()
-        tier = (route_tier or "normal").lower().strip()
+        raw_tier = (route_tier or "normal").lower().strip()
+        tier_key = "smart" if raw_tier == "normal" else raw_tier
+        overrides = (getattr(self.config, "model_profiles", None) or {}).get(prov, {})
+        reg = DEFAULT_MODEL_TIERS.get(prov, {})
+        allow_fb = bool(getattr(self.config, "allow_model_fallback", True))
+
         if prov == "gemini":
-            base = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
-            if tier == "fast":
-                cands = ["gemini-3.5-flash-lite", base]
-            elif tier == "deep":
-                cands = ["gemini-3.5-flash", base, "gemini-3.5-flash-lite"]
-            else:
-                cands = [base, "gemini-3.5-flash-lite"]
+            base = (self.config.gemini_model or reg.get("smart", "gemini-3.5-flash-lite")).strip()
+            chosen = (overrides.get(tier_key) or (base if tier_key == "smart" else reg.get(tier_key, base))).strip()
+            cands = [chosen, base, "gemini-3.5-flash-lite"] if allow_fb else [chosen]
         elif prov == "claude":
-            base = (self.config.claude_model or "claude-sonnet-4-5").strip()
-            if tier == "fast":
-                cands = ["claude-3-5-haiku-latest", base]
-            else:
-                cands = [base]
+            base = (self.config.claude_model or reg.get("smart", "claude-sonnet-4-5")).strip()
+            chosen = (overrides.get(tier_key) or (base if tier_key == "smart" else reg.get(tier_key, base))).strip()
+            cands = [chosen, base] if allow_fb else [chosen]
         elif prov == "openai":
-            base = (self.config.openai_model or "gpt-4o-mini").strip()
-            if tier == "fast":
-                cands = ["gpt-4o-mini", base]
-            elif tier == "deep":
-                cands = ["gpt-4o", base]
-            else:
-                cands = [base]
+            base = (self.config.openai_model or reg.get("smart", "gpt-4o-mini")).strip()
+            chosen = (overrides.get(tier_key) or (base if tier_key == "smart" else reg.get(tier_key, base))).strip()
+            cands = [chosen, base] if allow_fb else [chosen]
         elif prov == "ollama":
-            cands = [(self.config.ollama_model or "qwen2.5-coder:7b").strip()]
+            base = (self.config.ollama_model or reg.get("smart", "qwen2.5-coder:7b")).strip()
+            chosen = (overrides.get(tier_key) or base).strip()
+            cands = [chosen]
         else:
             cands = []
         seen: list[str] = []
@@ -103,6 +102,7 @@ class LLMRouter:
                 "ready": bool(self.config.gemini_api_key.strip()),
                 "fast": self.select_model_for_tier("gemini", "fast")[0],
                 "smart": self.select_model_for_tier("gemini", "normal")[0],
+                "coding": self.select_model_for_tier("gemini", "coding")[0],
                 "deep": self.select_model_for_tier("gemini", "deep")[0],
                 "streaming": True,
                 "context_window": "1M tokens",
@@ -112,6 +112,7 @@ class LLMRouter:
                 "ready": bool(self.config.anthropic_api_key.strip()),
                 "fast": self.select_model_for_tier("claude", "fast")[0],
                 "smart": self.select_model_for_tier("claude", "normal")[0],
+                "coding": self.select_model_for_tier("claude", "coding")[0],
                 "deep": self.select_model_for_tier("claude", "deep")[0],
                 "streaming": True,
                 "context_window": "200K tokens",
@@ -121,6 +122,7 @@ class LLMRouter:
                 "ready": bool(self.config.openai_api_key.strip()),
                 "fast": self.select_model_for_tier("openai", "fast")[0],
                 "smart": self.select_model_for_tier("openai", "normal")[0],
+                "coding": self.select_model_for_tier("openai", "coding")[0],
                 "deep": self.select_model_for_tier("openai", "deep")[0],
                 "streaming": True,
                 "context_window": "128K tokens",
@@ -128,9 +130,10 @@ class LLMRouter:
             {
                 "provider": "ollama",
                 "ready": self._is_ollama_up(),
-                "fast": self.config.ollama_model,
-                "smart": self.config.ollama_model,
-                "deep": self.config.ollama_model,
+                "fast": self.select_model_for_tier("ollama", "fast")[0],
+                "smart": self.select_model_for_tier("ollama", "normal")[0],
+                "coding": self.select_model_for_tier("ollama", "coding")[0],
+                "deep": self.select_model_for_tier("ollama", "deep")[0],
                 "streaming": True,
                 "context_window": "Local model limit",
             },
@@ -249,6 +252,7 @@ class LLMRouter:
                 max_tokens=max_tokens,
                 allow_unconfigured_skip=(selected == "auto"),
                 messages=messages,
+                route_tier=route_tier,
             )
             if res.ok:
                 return res
@@ -271,21 +275,22 @@ class LLMRouter:
         max_tokens: int,
         allow_unconfigured_skip: bool,
         messages: list[dict[str, str]] | None = None,
+        route_tier: str = "normal",
     ) -> LLMResult:
         if provider == "claude":
             if not self.config.anthropic_api_key.strip():
                 return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error="" if allow_unconfigured_skip else "Anthropic API key not configured.")
-            return self._call_claude(prompt, system_prompt, temperature, max_tokens, messages=messages)
+            return self._call_claude(prompt, system_prompt, temperature, max_tokens, messages=messages, route_tier=route_tier)
 
         if provider == "gemini":
             if not self.config.gemini_api_key.strip():
                 return LLMResult(ok=False, provider="gemini", model=self.config.gemini_model, error="" if allow_unconfigured_skip else "Gemini API key not configured.")
-            return self._call_gemini(prompt, system_prompt, temperature, max_tokens, messages=messages)
+            return self._call_gemini(prompt, system_prompt, temperature, max_tokens, messages=messages, route_tier=route_tier)
 
         if provider == "openai":
             if not self.config.openai_api_key.strip():
                 return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error="" if allow_unconfigured_skip else "OpenAI API key not configured.")
-            return self._call_openai(prompt, system_prompt, temperature, max_tokens, messages=messages)
+            return self._call_openai(prompt, system_prompt, temperature, max_tokens, messages=messages, route_tier=route_tier)
 
         if provider == "ollama":
             return self._call_ollama(prompt, system_prompt, temperature, messages=messages)
@@ -326,6 +331,7 @@ class LLMRouter:
         temperature: float,
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
+        route_tier: str = "normal",
     ) -> LLMResult:
         url = "https://api.anthropic.com/v1/messages"
         headers = {
@@ -337,37 +343,45 @@ class LLMRouter:
             {"role": "assistant" if m.get("role") == "assistant" else "user", "content": m.get("content", "")}
             for m in (messages or [{"role": "user", "content": prompt}])
         ]
-        payload: dict[str, Any] = {
-            "model": self.config.claude_model,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "messages": msg_list,
-        }
-        if system_prompt:
-            payload["system"] = system_prompt
-        try:
-            resp = requests.post(url, headers=headers, json=payload, timeout=30)
-            if not resp.ok:
+        models_to_try = self.select_model_for_tier("claude", route_tier)
+        req_model = models_to_try[0] if models_to_try else self.config.claude_model
+        last_err = ""
+        for idx, c_model in enumerate(models_to_try):
+            has_fallback = idx + 1 < len(models_to_try)
+            payload: dict[str, Any] = {
+                "model": c_model,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "messages": msg_list,
+            }
+            if system_prompt:
+                payload["system"] = system_prompt
+            try:
+                resp = self._post(url, headers=headers, json=payload, timeout=30)
+                if not resp.ok:
+                    last_err = f"HTTP {resp.status_code}: {resp.text[:300]}"
+                    if has_fallback and resp.status_code == 404:
+                        continue
+                    return LLMResult(ok=False, provider="claude", model=c_model, requested_model=req_model, error=last_err)
+                data = resp.json()
+                blocks = data.get("content", [])
+                text = "\n".join(
+                    b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
+                ).strip()
+                fb_from = req_model if c_model != req_model else ""
                 return LLMResult(
-                    ok=False,
+                    ok=bool(text),
                     provider="claude",
-                    model=self.config.claude_model,
-                    error=f"HTTP {resp.status_code}: {resp.text[:300]}",
+                    model=c_model,
+                    requested_model=req_model,
+                    fallback_from=fb_from,
+                    text=text,
+                    error="" if text else "Empty response content from Claude.",
                 )
-            data = resp.json()
-            blocks = data.get("content", [])
-            text = "\n".join(
-                b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
-            ).strip()
-            return LLMResult(
-                ok=bool(text),
-                provider="claude",
-                model=self.config.claude_model,
-                text=text,
-                error="" if text else "Empty response content from Claude.",
-            )
-        except Exception as exc:
-            return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error=str(exc))
+            except Exception as exc:
+                last_err = str(exc)
+                return LLMResult(ok=False, provider="claude", model=c_model, requested_model=req_model, error=last_err)
+        return LLMResult(ok=False, provider="claude", model=req_model, requested_model=req_model, error=last_err)
 
     @staticmethod
     def _build_gemini_rest_payload(
@@ -402,9 +416,13 @@ class LLMRouter:
         temperature: float,
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
+        route_tier: str = "normal",
     ) -> LLMResult:
         api_key = self.config.gemini_api_key.strip()
-        model = (self.config.gemini_model or "gemini-3.5-flash-lite").strip()
+        models_to_try = self.select_model_for_tier("gemini", route_tier)
+        if not models_to_try:
+            models_to_try = [(self.config.gemini_model or "gemini-3.5-flash-lite").strip()]
+        req_model = models_to_try[0]
         if messages:
             conv = "\n".join(f"{m.get('role', 'user').title()}: {m.get('content', '')}" for m in messages)
             combined = f"{system_prompt}\n\n{conv}".strip() if system_prompt else conv
@@ -414,13 +432,10 @@ class LLMRouter:
             prompt, system_prompt, temperature, max_tokens, messages=messages
         )
 
-        models_to_try = [model]
-        if model != "gemini-3.5-flash-lite":
-            models_to_try.append("gemini-3.5-flash-lite")
-
         last_err = ""
         for idx, candidate_model in enumerate(models_to_try):
             has_fallback = idx + 1 < len(models_to_try)
+            fb_from = req_model if candidate_model != req_model else ""
 
             # Try official google-genai SDK first if installed
             try:
@@ -452,19 +467,19 @@ class LLMRouter:
                 )
                 txt = (resp.text or "").strip()
                 if txt:
-                    return LLMResult(ok=True, provider="gemini", model=candidate_model, text=txt)
+                    return LLMResult(ok=True, provider="gemini", model=candidate_model, requested_model=req_model, fallback_from=fb_from, text=txt)
             except ImportError:
                 pass
             except Exception as exc:
                 last_err = str(exc)
                 if has_fallback and ("404" in last_err or "NOT_FOUND" in last_err):
                     continue
-                return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
+                return LLMResult(ok=False, provider="gemini", model=candidate_model, requested_model=req_model, error=last_err)
 
             # Direct HTTPS REST fallback (passes key via header rather than URL query string)
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
             try:
-                resp = requests.post(
+                resp = self._post(
                     url,
                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                     json=rest_payload,
@@ -474,7 +489,7 @@ class LLMRouter:
                     last_err = f"HTTP {resp.status_code}: {resp.text[:300]}"
                     if has_fallback and resp.status_code == 404:
                         continue
-                    return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
+                    return LLMResult(ok=False, provider="gemini", model=candidate_model, requested_model=req_model, error=last_err)
                 data = resp.json()
                 candidates = data.get("candidates", [])
                 if candidates:
@@ -484,15 +499,17 @@ class LLMRouter:
                         ok=bool(txt),
                         provider="gemini",
                         model=candidate_model,
+                        requested_model=req_model,
+                        fallback_from=fb_from,
                         text=txt,
                         error="" if txt else "Empty response text from Gemini.",
                     )
                 last_err = "No candidates returned."
             except Exception as exc:
                 last_err = str(exc)
-                return LLMResult(ok=False, provider="gemini", model=candidate_model, error=last_err)
+                return LLMResult(ok=False, provider="gemini", model=candidate_model, requested_model=req_model, error=last_err)
 
-        return LLMResult(ok=False, provider="gemini", model=model, error=last_err or "Gemini request failed.")
+        return LLMResult(ok=False, provider="gemini", model=req_model, requested_model=req_model, error=last_err or "Gemini request failed.")
 
     @staticmethod
     def _validate_http_base(url: str) -> str | None:
@@ -509,6 +526,7 @@ class LLMRouter:
         temperature: float,
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
+        route_tier: str = "normal",
     ) -> LLMResult:
         base = self._validate_http_base(self.config.openai_base_url)
         if not base:
@@ -516,36 +534,49 @@ class LLMRouter:
         url = f"{base}/chat/completions"
         msg_list = [{"role": "system", "content": system_prompt}] if system_prompt else []
         msg_list.extend(messages or [{"role": "user", "content": prompt}])
-        try:
-            resp = requests.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {self.config.openai_api_key.strip()}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": self.config.openai_model,
-                    "messages": msg_list,
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                },
-                timeout=30,
-            )
-            if not resp.ok:
-                return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error=f"HTTP {resp.status_code}: {resp.text[:300]}")
-            data = resp.json()
-            choices = data.get("choices") or []
-            msg_obj = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
-            txt = str(msg_obj.get("content") or "").strip()
-            return LLMResult(
-                ok=bool(txt),
-                provider="openai",
-                model=self.config.openai_model,
-                text=txt,
-                error="" if txt else "Empty response content from OpenAI.",
-            )
-        except Exception as exc:
-            return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error=str(exc))
+        models_to_try = self.select_model_for_tier("openai", route_tier)
+        req_model = models_to_try[0] if models_to_try else self.config.openai_model
+        last_err = ""
+        for idx, o_model in enumerate(models_to_try):
+            has_fallback = idx + 1 < len(models_to_try)
+            try:
+                resp = self._post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {self.config.openai_api_key.strip()}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": o_model,
+                        "messages": msg_list,
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                    },
+                    timeout=30,
+                )
+                if not resp.ok:
+                    last_err = f"HTTP {resp.status_code}: {resp.text[:300]}"
+                    if has_fallback and resp.status_code == 404:
+                        continue
+                    return LLMResult(ok=False, provider="openai", model=o_model, requested_model=req_model, error=last_err)
+                data = resp.json()
+                choices = data.get("choices") or []
+                msg_obj = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
+                txt = str(msg_obj.get("content") or "").strip()
+                fb_from = req_model if o_model != req_model else ""
+                return LLMResult(
+                    ok=bool(txt),
+                    provider="openai",
+                    model=o_model,
+                    requested_model=req_model,
+                    fallback_from=fb_from,
+                    text=txt,
+                    error="" if txt else "Empty response content from OpenAI.",
+                )
+            except Exception as exc:
+                last_err = str(exc)
+                return LLMResult(ok=False, provider="openai", model=o_model, requested_model=req_model, error=last_err)
+        return LLMResult(ok=False, provider="openai", model=req_model, requested_model=req_model, error=last_err)
 
     def _call_ollama(
         self,

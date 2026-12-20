@@ -4238,9 +4238,9 @@ class TestLowLatencyHumanConversation(unittest.TestCase):
                 finally:
                     ve.shutdown()
 
-                # TEST 6: Complex question routes to deep tier while simple stays fast
+                # TEST 6: Complex coding question routes to coding/deep tier while simple stays fast
                 self.assertEqual(classify_response_tier("Hey ULTRON"), "fast")
-                self.assertEqual(classify_response_tier("Implement a lock-free ring buffer in C++ with memory ordering"), "deep")
+                self.assertEqual(classify_response_tier("Implement a lock-free ring buffer in C++ with memory ordering"), "coding")
 
                 # TEST 7: Long conversation preserves bounded latency & records telemetry
                 for i in range(12):
@@ -4328,6 +4328,79 @@ class TestNextGenIntelligenceAndPerformance(unittest.TestCase):
                 self.assertIn("ULTRON Performance Report", r_perf.reply)
             finally:
                 brain.butler.close()
+
+
+class TestHighIntelligenceArchitecture(unittest.TestCase):
+    """Tests for centralized model config, transparent fallback, quality control, comparison resolution, and 14-category eval."""
+
+    def test_centralized_model_profiles_and_transparent_fallback(self) -> None:
+        from ultron.config import AIConfig, DEFAULT_MODEL_TIERS
+        from ultron.core.llm_providers import LLMRouter
+
+        self.assertIn("coding", DEFAULT_MODEL_TIERS["gemini"])
+        cfg = AIConfig(
+            openai_api_key="dummy-key",
+            openai_model="gpt-4o-mini",
+            model_profiles={"gemini": {"deep": "custom-gemini-pro"}},
+            allow_model_fallback=True,
+        )
+        router = LLMRouter(cfg)
+        self.assertEqual(router.select_model_for_tier("gemini", "deep")[0], "custom-gemini-pro")
+        self.assertEqual(router.select_model_for_tier("openai", "coding")[0], "gpt-4o")
+
+        # Verify non-streaming fallback transparently records fallback_from
+        r404 = type("Resp404", (), {"ok": False, "status_code": 404, "text": "NOT_FOUND"})()
+        r200 = type(
+            "Resp200",
+            (),
+            {
+                "ok": True,
+                "status_code": 200,
+                "json": staticmethod(lambda: {"choices": [{"message": {"content": "Fallback ok"}}]}),
+            },
+        )()
+        with patch("ultron.core.llm_providers.requests.post", side_effect=[r404, r200]):
+            res = router.generate("Write quicksort in Python", route_tier="coding")
+        self.assertTrue(res.ok)
+        self.assertEqual(res.requested_model, "gpt-4o")
+        self.assertEqual(res.model, "gpt-4o-mini")
+        self.assertEqual(res.fallback_from, "gpt-4o")
+
+    def test_quality_control_comparison_resolution_and_14_category_eval(self) -> None:
+        from tests.eval_nextgen_intelligence import run_nextgen_eval
+        from ultron.core.cognition import analyze_cognition, classify_response_tier
+        from ultron.core.quality import run_quality_control
+
+        qc = run_quality_control(
+            "<think>secret scratchpad</think>\nParagraph one is repeated here.\n\nParagraph one is repeated here.\n\nI searched the web for that.",
+            user_text="What is the latest news today?",
+            action_name="llm_chat",
+            web_used=False,
+            model_used="gpt-4o-mini",
+            fallback_from="gpt-4o",
+        )
+        self.assertNotIn("secret scratchpad", qc.sanitized_text)
+        self.assertEqual(qc.sanitized_text.count("Paragraph one is repeated here."), 1)
+        self.assertIn("stripped_private_reasoning", qc.flags)
+        self.assertIn("removed_repetition", qc.flags)
+        self.assertIn("unverified_tool_claim", qc.flags)
+        self.assertIn("unverified_current_info", qc.flags)
+        self.assertIn("model_fallback", qc.flags)
+        self.assertIn("gpt-4o", qc.sanitized_text)
+
+        cog = analyze_cognition(
+            "Which one is better?",
+            history=[{"role": "user", "content": "Compare PostgreSQL vs MongoDB for billing data."}],
+        )
+        self.assertIn("PostgreSQL", cog.resolved_subject)
+        self.assertIn("MongoDB", cog.resolved_subject)
+        self.assertEqual(classify_response_tier("Debug this traceback in Python"), "coding")
+        self.assertEqual(classify_response_tier("Analyze microservice architecture tradeoffs"), "deep")
+
+        rep = run_nextgen_eval()
+        self.assertEqual(rep["total_categories"], 14)
+        self.assertEqual(rep["total_passed"], 14, [x for x in rep["results"] if not x["passed"]])
+        self.assertEqual(rep["hallucination_rate_pct"], 0.0)
 
 
 if __name__ == "__main__":

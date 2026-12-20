@@ -32,6 +32,7 @@ from ultron.core.cognition import (
     polish_response_text,
     synthesize_cognitive_response,
 )
+from ultron.core.quality import run_quality_control
 from ultron.core.telemetry import PerformanceTracker, TurnTelemetry
 from ultron.core.voice import compose_spoken_response
 from ultron.skills import (
@@ -99,6 +100,8 @@ class BrainResponse:
     artifacts: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     route_tier: str = "normal"
+    quality_score: float = 1.0
+    quality_flags: list[str] = field(default_factory=list)
     telemetry: dict[str, Any] = field(default_factory=dict)
 
 
@@ -317,13 +320,23 @@ class UltronBrain:
                 session_id=self.session_id,
                 extra_history=self.history[:-1],
                 fast_mode=(route_tier == "fast"),
-                max_tokens=1600 if route_tier == "deep" else 900,
+                max_tokens=1600 if route_tier in {"deep", "coding"} else 900,
                 route_tier=route_tier,
             )
             if chat_res.get("ok"):
                 reply = str(chat_res["message"])
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
-                return self._finalize(BrainResponse(reply=reply, speak_text=speak), user_text=text, action_name="rag_chat", cog=cog)
+                return self._finalize(
+                    BrainResponse(reply=reply, speak_text=speak),
+                    user_text=text,
+                    action_name="rag_chat",
+                    cog=cog,
+                    route_tier=route_tier,
+                    model_used=str(chat_res.get("model") or ""),
+                    fallback_from=str(chat_res.get("fallback_from") or ""),
+                    intent_ms=_intent_elapsed(),
+                    t_turn_start=t_turn_start,
+                )
 
         is_casual_greet = cog.intent_category in {"casual_conversation", "emotional_support", "humor_sarcasm"} or bool(
             re.match(
@@ -432,7 +445,7 @@ class UltronBrain:
                 session_id=self.session_id,
                 extra_history=self.history[:-1],
                 fast_mode=(route_tier == "fast"),
-                max_tokens=320 if route_tier == "fast" else (1600 if route_tier == "deep" else 900),
+                max_tokens=320 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 900),
                 route_tier=route_tier,
             )
             if chat_res.get("ok"):
@@ -444,6 +457,8 @@ class UltronBrain:
                     action_name="llm_chat",
                     cog=cog,
                     route_tier=route_tier,
+                    model_used=str(chat_res.get("model") or ""),
+                    fallback_from=str(chat_res.get("fallback_from") or ""),
                     intent_ms=_intent_elapsed(),
                     t_turn_start=t_turn_start,
                 )
@@ -744,7 +759,7 @@ class UltronBrain:
             fast_mode=(route_tier == "fast"),
         )
         memory_ms = round((time.perf_counter() - t_mem_start) * 1000.0, 2)
-        max_tokens = 320 if route_tier == "fast" else (1600 if route_tier == "deep" else 900)
+        max_tokens = 320 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 900)
         chunks: list[str] = []
         stopped = False
         t_llm_start = time.perf_counter()
@@ -813,6 +828,8 @@ class UltronBrain:
         memory_ms: float = 0.0,
         llm_ttft_ms: float = 0.0,
         llm_total_ms: float = 0.0,
+        model_used: str = "",
+        fallback_from: str = "",
         interrupted: bool = False,
         t_turn_start: float | None = None,
     ) -> BrainResponse:
@@ -823,6 +840,25 @@ class UltronBrain:
                 res.speak_tone = str(getattr(cog, "tone_mode", "neutral") or "neutral")
         if cog is not None and action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "cognitive"}:
             res.reply = polish_response_text(res.reply, cog)
+
+        # Lightweight zero-extra-LLM-call quality & grounding check
+        qc_flags: list[str] = []
+        qc_score = 1.0
+        if action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "cognitive", "fast_chat", "universal_offline"} and not interrupted:
+            qc = run_quality_control(
+                res.reply,
+                user_text=user_text,
+                action_name=action_name,
+                web_used=(action_name == "web_surf"),
+                model_used=model_used,
+                fallback_from=fallback_from,
+                disclose_fallback=bool(getattr(self.config.ai, "disclose_model_fallback", True)),
+            )
+            res.reply = qc.sanitized_text
+            qc_score = qc.score
+            qc_flags = qc.flags
+        res.quality_score = qc_score
+        res.quality_flags = qc_flags
         if not res.speak_text and res.reply and not interrupted:
             res.speak_text = compose_spoken_response(
                 res.reply, user_name=self.config.user_name
@@ -863,12 +899,16 @@ class UltronBrain:
             route_tier=route_tier,
             action_name=action_name,
             provider=str(getattr(self.config.ai, "provider", "auto")),
+            model_used=model_used,
+            fallback_from=fallback_from,
             prompt_preview=(user_text or "")[:80],
             intent_ms=intent_ms,
             memory_ms=memory_ms,
             llm_ttft_ms=llm_ttft_ms,
             llm_total_ms=llm_total_ms,
             total_ms=total_ms,
+            quality_score=qc_score,
+            quality_flags=qc_flags,
             interrupted=interrupted,
         )
         res.route_tier = route_tier

@@ -4855,3 +4855,37 @@ FILES MODIFIED:
 - ULTRON_HISTORY.txt
 
 STATUS: COMPLETED
+
+--------------------------------------------------
+
+PROMPT #078
+Title: High-Intelligence Architecture, Centralized Model Config, Quality Control & 14-Category Eval
+Date: 20-12-2026
+Iteration: 1009
+
+REQUESTED IMPROVEMENTS:
+- Centralize model configuration without silent weaker-model fallback, strengthen reasoning & factual accuracy / grounding checks, fix comparison follow-ups ("Which one is better?"), add a dedicated repeatable 14-category evaluation suite, and update docs + CHANGELOG.md.
+
+IMPLEMENTATION UPDATES:
+1. Added centralized `DEFAULT_MODEL_TIERS`, `AIConfig.model_profiles`, `allow_model_fallback`, and `disclose_model_fallback` in `ultron/config.py`.
+2. Wired `route_tier` (`fast`/`normal`/`coding`/`deep`), `self._post()` keep-alive pooling, `requested_model`, and transparent `fallback_from` across `LLMRouter.generate()`, `_call_single()`, `_call_claude()`, `_call_gemini()`, `_call_openai()`, and `generate_stream()`.
+3. Created `ultron/core/quality.py` (`run_quality_control`, `strip_private_reasoning`, `deduplicate_paragraphs`) catching leaked private reasoning tags, repeated paragraphs, unverified tool claims, unverified time-sensitive info, and model fallback disclosure with zero extra LLM calls.
+4. Added `extract_comparison_options()` and `coding` tier classification in `ultron/core/cognition.py`, plus internal reasoning and tool-grounding protocol directives.
+5. Created `tests/eval_nextgen_intelligence.py` covering all 14 categories with JSON/Markdown reports and optional `--reference-provider` comparison, plus `CHANGELOG.md` and `TestHighIntelligenceArchitecture` in `tests/test_ultron.py`.
+
+FILES MODIFIED / CREATED:
+- ultron/config.py
+- ultron/core/quality.py (created)
+- ultron/core/llm_providers.py
+- ultron/core/cognition.py
+- ultron/core/butler.py
+- ultron/core/brain.py
+- ultron/core/telemetry.py
+- tests/eval_nextgen_intelligence.py (created)
+- tests/test_ultron.py
+- CHANGELOG.md (created)
+- README.md
+- ARCHITECTURE.md
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED

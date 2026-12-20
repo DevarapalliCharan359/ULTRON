@@ -24,6 +24,8 @@ class TurnTelemetry:
     route_tier: str = "normal"  # fast | normal | deep
     action_name: str = ""
     provider: str = ""
+    model_used: str = ""
+    fallback_from: str = ""
     prompt_preview: str = ""
     intent_ms: float = 0.0
     memory_ms: float = 0.0
@@ -34,6 +36,8 @@ class TurnTelemetry:
     tts_total_ms: float = 0.0
     audio_queue_delay_ms: float = 0.0
     total_ms: float = 0.0
+    quality_score: float = 1.0
+    quality_flags: list[str] = field(default_factory=list)
     interrupted: bool = False
     tts_failed: bool = False
 
@@ -126,7 +130,7 @@ class PerformanceTracker:
             return round(sum(vals) / len(vals), 2) if vals else 0.0
 
         by_tier: dict[str, dict[str, Any]] = {}
-        for tier in ("fast", "normal", "deep"):
+        for tier in ("fast", "normal", "coding", "deep"):
             sub = [r for r in items if r.get("route_tier") == tier]
             if sub:
                 by_tier[tier] = {
