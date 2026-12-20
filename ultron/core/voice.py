@@ -19,7 +19,7 @@ from typing import Any, Callable, Optional
 
 from ultron.config import VoiceConfig
 from ultron.core.transformers_engine import is_transformers_available
-from ultron.skills.audio_devices import play_wav_to_device, record_wav_from_device
+from ultron.skills.audio_devices import play_pcm_to_device, play_wav_to_device, record_wav_from_device
 
 ULTRON_COMMAND_HINTS = [
     "open chrome",
@@ -327,14 +327,18 @@ class VoiceEngine:
             "$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
             "while ($line = [Console]::In.ReadLine()) {\n"
             "  try {\n"
-            "    $parts = $line.Split('|', 4)\n"
+            "    $parts = $line.Split('|', 5)\n"
             "    if ($parts.Length -lt 4) { Write-Output 'ERR'; continue }\n"
             "    $mode = $parts[0]; $rate = [int]$parts[1]\n"
             "    $voice = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[2]))\n"
             "    $payload = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[3]))\n"
             "    $synth.Rate = $rate\n"
             "    if ($voice) { try { $synth.SelectVoice($voice) } catch {} }\n"
-            "    if ($mode -eq 'SSML') { $synth.SpeakSsml($payload) } else { $synth.Speak($payload) }\n"
+            "    $wav = if ($parts.Length -gt 4) { [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[4])) } else { '' }\n"
+            "    if ($wav) { $synth.SetOutputToWaveFile($wav) } else { $synth.SetOutputToDefaultAudioDevice() }\n"
+            "    try {\n"
+            "      if ($mode -eq 'SSML') { $synth.SpeakSsml($payload) } else { $synth.Speak($payload) }\n"
+            "    } finally { if ($wav) { $synth.SetOutputToNull() } }\n"
             "    Write-Output 'DONE'\n"
             "  } catch { Write-Output 'ERR' }\n"
             "}\n"
@@ -546,6 +550,24 @@ class VoiceEngine:
             try:
                 if self._stop_requested.is_set() or generation != self._speech_generation:
                     return False
+                if self._audio_level_callback is not None:
+                    try:
+                        import miniaudio
+
+                        decoded = miniaudio.decode_file(str(mp3_path), nchannels=1, sample_rate=24000)
+                        if not self._is_generation_current(generation):
+                            return False
+                        playback = play_pcm_to_device(
+                            decoded.samples.tobytes(), 1, 2, decoded.sample_rate,
+                            on_audio_level=self._emit_audio_level, cancel_event=self._stop_requested,
+                        )
+                        if playback.get("ok"):
+                            return self._is_generation_current(generation)
+                    except Exception:
+                        # Keep the existing MCI playback path if decoding is unavailable.
+                        pass
+                    if not self._is_generation_current(generation):
+                        return False
                 alias = f"ultron_{threading.get_ident()}"
                 self._active_mci_alias = alias
                 winmm = ctypes.windll.winmm
@@ -695,9 +717,17 @@ class VoiceEngine:
                     )
                     v_b64 = base64.b64encode((self.config.voice_name or "").encode("utf-8")).decode("ascii")
                     p_b64 = base64.b64encode(payload.encode("utf-8")).decode("ascii")
+                    host_wav: Path | None = None
                     try:
-                        host.stdin.write(f"{mode}|{eff_rate}|{v_b64}|{p_b64}\n")
+                        wav_arg = ""
+                        if self._audio_level_callback is not None:
+                            fd, name = tempfile.mkstemp(suffix=".wav", prefix="ultron_tts_")
+                            os.close(fd)
+                            host_wav = Path(name)
+                            wav_arg = "|" + base64.b64encode(str(host_wav).encode("utf-8")).decode("ascii")
+                        host.stdin.write(f"{mode}|{eff_rate}|{v_b64}|{p_b64}{wav_arg}\n")
                         host.stdin.flush()
+                        response = ""
                         while not cancelled():
                             response = host.stdout.readline()
                             if response:
@@ -705,9 +735,25 @@ class VoiceEngine:
                             if host.poll() is not None:
                                 break
                             time.sleep(0.025)
-                        return
+                        if cancelled():
+                            return
+                        if response.strip() == "DONE":
+                            if host_wav is None:
+                                return
+                            playback = play_wav_to_device(
+                                host_wav, device_id=-1, on_audio_level=self._emit_audio_level,
+                                cancel_event=self._stop_requested,
+                            )
+                            if playback.get("ok") or cancelled():
+                                return
                     except Exception:
                         self._speech_host = None
+                    finally:
+                        if host_wav is not None:
+                            try:
+                                host_wav.unlink(missing_ok=True)
+                            except OSError:
+                                pass
 
             # Device-targeted WAV synthesis path
             voice_line = ""
@@ -715,7 +761,7 @@ class VoiceEngine:
                 vname = self.config.voice_name.replace("'", "''")
                 voice_line = f"try {{ $synth.SelectVoice('{vname}') }} catch {{}}\n"
             tmp_wav: Path | None = None
-            if use_target_device:
+            if use_target_device or self._audio_level_callback is not None:
                 fd, tmp_name = tempfile.mkstemp(suffix=".wav", prefix="ultron_tts_")
                 os.close(fd)
                 tmp_wav = Path(tmp_name)

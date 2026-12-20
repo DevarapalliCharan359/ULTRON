@@ -50,3 +50,33 @@ flowchart TD
 - **Quality Control, Grounding & Comparison Context (`ultron/core/quality.py`, `ultron/core/cognition.py`, `tests/eval_nextgen_intelligence.py`)**: Lightweight post-generation verifier stripping leaked `<think>` / `<reasoning>` blocks, deduplicating repeated consecutive paragraphs, flagging unverified tool claims and unverified time-sensitive responses, and disclosing model fallbacks transparently. `extract_comparison_options()` resolves comparison follow-ups (e.g., `"Which one is better?"` → `PostgreSQL vs MongoDB`). Repeatable 14-category evaluation generates `outputs/intelligence_eval_report.{json,md}` with optional `--reference-provider` comparison.
 - **Groq Temporary AI Provider & `.env` Security Layer (`ultron/config.py`, `ultron/core/llm_providers.py`, `ultron/core/brain.py`, `.env.example`)**: Stdlib `load_dotenv_file()` loads project-root `.env` (`GROQ_API_KEY`, `AI_PROVIDER=groq`, `AI_MODEL=openai/gpt-oss-120b`) without overwriting existing environment variables or committing secrets (`.env` and `.env.*` ignored via `.gitignore`, `!.env.example` tracked). `is_placeholder_secret()` and `validate_startup_ai_config()` catch missing/placeholder keys safely without secret exposure. Groq uses its official OpenAI-compatible REST endpoint (`https://api.groq.com/openai/v1/chat/completions` + `GET /openai/v1/models` via `verify_groq_model()`), UTF-8 SSE streaming with `cancel_event`, HTTP `429` `Retry-After` handling, zero silent model switching, and zero leakage into OpenAI while `AI_PROVIDER=groq`. Switching later to OpenAI requires only setting `AI_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. `TurnTelemetry` adds `api_request_start_ms`, `first_text_displayed_ms`, `speech_gen_start_ms`, `first_audio_received_ms`, and `first_audio_played_ms`.
 - **AI Provider Verification System (`ultron/core/provider_verify.py`, `llm_providers.py`, `butler.py`, `brain.py`, `ui/app.py`)**: Compact header indicator pill (`● provider · model · STATUS` covering `CONNECTED`, `CONNECTING`, `DISCONNECTED`, `ERROR`) plus actual-handler reply badges (`groq/openai/gpt-oss-120b · ...`). `AIRequestLogger` records every streaming/non-streaming request (provider, model, timestamp, first-token latency, total time, ok, status code, error kind, sanitized error) to `~/.ultron/ai_requests.jsonl` with strict regex credential redaction (`sanitize_log_text`). `ProviderDiagnosticServer` serves credential-free localhost JSON on `http://127.0.0.1:51790/api/provider` (`/health`, `/api/provider/logs`). Silent cross-provider switching and redundant stream fallback calls are disabled; auth (`401`/`403`), quota (`402`), rate-limit (`429`), unavailable model (`404`), and network errors are classified explicitly. Background subconscious LLM calls pass `background=True` so they never flicker foreground `CONNECTED` status back to `CONNECTING`.
+
+## Desktop interface and motion
+
+The desktop shell remains PySide6. The chat surface runs in Qt WebEngine and
+communicates with the shell through QWebChannel. `ultron/ui/motion.py` draws
+the native identity, outline controls, and short button highlights.
+`ultron/ui/assets/web/ultron_motion.css` and `ultron_anim.js` provide the
+matching vector welcome scene, state colors, message motion, and reduced motion
+behavior. The chat still renders streamed text as it arrives.
+
+The shell sends real assistant states and normalized microphone or playback
+levels to the native core, voice meter, and chat surface. The voice meter stays
+at its baseline until samples are available. Speech providers that do not expose
+PCM levels still show the speaking status. The visual layer pauses when the
+window is inactive and follows the reduced motion preference.
+
+Windows speech can render into a temporary WAV for playback through WinMM.
+Neural MP3 speech is decoded with `miniaudio` for the same playback path.
+The meter reads short PCM windows at the output device's reported position.
+If decoding or the output path is unavailable, neural speech can fall back to
+the existing MCI player without a waveform. Temporary speech files are removed
+after playback. Stopping speech clears the visual level and prevents a late
+response from restarting speech for that turn.
+
+The sidebar includes history search, a new chat action, a personality selector,
+and Settings. Personality labels map to the existing behavior modes. Preferences
+include General, Appearance, AI Models, Memory, Performance, Personality, and
+Voice sections. Memory controls configure the existing project context retrieval.
+The composer adapts its labels and hints as the window and side panels change
+size. Enter sends and Shift+Enter adds a line.

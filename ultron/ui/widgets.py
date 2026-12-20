@@ -514,7 +514,8 @@ class _WaveCanvas(QWidget):
             self._bars = [0.08] * len(self._bars)
             self._target_energy = 0.0
         else:
-            self._target_energy = 0.34 if mode == "listening" else 0.26
+            self._bars = [0.08] * len(self._bars)
+            self._target_energy = 0.0
         self.update()
 
     def pulse(self, level: float = 0.75) -> None:
@@ -527,12 +528,9 @@ class _WaveCanvas(QWidget):
 
     def step_wave(self) -> None:
         self._phase = (self._phase + (0.42 if self._mode == "listening" else 0.34)) % (math.tau * 100.0)
-        if self._has_live_audio:
-            self._target_energy += (self._audio_level - self._target_energy) * 0.48
-            base = max(0.035, self._target_energy)
-        else:
-            self._target_energy *= 0.90
-            base = max(0.26 if self._mode != "off" else 0.05, self._target_energy)
+        target = self._audio_level if self._has_live_audio else 0.0
+        self._target_energy += (target - self._target_energy) * 0.48
+        base = max(0.035, self._target_energy)
         n = len(self._bars)
         for i in range(n):
             env = 0.42 + 0.58 * math.sin((i + 1) / (n + 1) * math.pi)
@@ -561,7 +559,7 @@ class _WaveCanvas(QWidget):
             grad.setColorAt(1.0, QColor("#b3a7e6"))
         painter.setPen(Qt.PenStyle.NoPen)
         for i, level in enumerate(self._bars):
-            bh = max(3.0, (0.28 if self._reduced_motion else level) * (h - 4.0))
+            bh = max(3.0, (0.08 if self._reduced_motion else level) * (h - 4.0))
             x = i * step + (step - bar_w) / 2.0
             y = (h - bh) / 2.0
             painter.setOpacity(0.58 + 0.42 * level)
@@ -580,6 +578,7 @@ class VoiceWaveformBar(QFrame):
         self.setObjectName("VoiceWaveBar")
         self._mode = "off"
         self._reduced_motion = False
+        self._window_active = True
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 5, 8, 5)
@@ -607,14 +606,37 @@ class VoiceWaveformBar(QFrame):
 
     def set_reduced_motion(self, enabled: bool) -> None:
         self._reduced_motion = bool(enabled)
-        if enabled and self._timer.isActive():
-            self._timer.stop()
-        elif self._mode != "off" and not self._timer.isActive():
-            self._timer.start()
         self.canvas.set_mode(self._mode, self._reduced_motion)
+        self._sync_timer()
+
+    def set_window_active(self, active: bool) -> None:
+        self._window_active = bool(active)
+        self._sync_timer()
+
+    def _sync_timer(self) -> None:
+        animate = (
+            self._mode != "off" and self._window_active and self.isVisible()
+            and not self._reduced_motion and self.canvas._has_live_audio
+        )
+        if animate and not self._timer.isActive():
+            self._timer.start()
+        elif not animate and self._timer.isActive():
+            self._timer.stop()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._sync_timer()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._timer.stop()
+        super().hideEvent(event)
 
     def set_mode(self, mode: str, label: str = "") -> None:
         norm = mode if mode in {"off", "listening", "speaking"} else "off"
+        if norm == self._mode:
+            if label:
+                self.status_lbl.setText(label)
+            return
         self._mode = norm
         self.canvas.set_mode(norm, self._reduced_motion)
         if norm == "off":
@@ -626,10 +648,8 @@ class VoiceWaveformBar(QFrame):
             label or ("Listening on microphone…" if norm == "listening" else "Speaking response…")
         )
         self.show()
-        if not self._reduced_motion:
-            self.canvas.step_wave()
-            if not self._timer.isActive():
-                self._timer.start()
+        self.canvas.step_wave()
+        self._sync_timer()
 
     @property
     def mode(self) -> str:
@@ -640,6 +660,7 @@ class VoiceWaveformBar(QFrame):
 
     def set_audio_level(self, level: float) -> None:
         self.canvas.set_audio_level(level)
+        self._sync_timer()
 
 
 class ToastBanner(QFrame):
