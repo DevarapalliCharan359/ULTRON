@@ -140,6 +140,9 @@ class TestDesktopMotion(unittest.TestCase):
             const level = getComputedStyle(document.body).getPropertyValue('--audio-level').trim();
             window.ultronSetReducedMotion(true);
             const reduced = document.body.classList.contains('reduced-motion');
+            window.ultronSetTheme('light', 'blue');
+            const theme = [document.body.dataset.theme, document.body.dataset.accent];
+            window.ultronSetTheme('dark', 'violet');
             const art = getComputedStyle(document.querySelector('.identity-art')).display;
             let quick = '';
             window.ultronQuick = p => { quick = p; };
@@ -154,7 +157,14 @@ class TestDesktopMotion(unittest.TestCase):
             const finished = document.querySelectorAll('.msg-row').length === 2 &&
               document.querySelector('.msg-row.ultron .msg-body').textContent === 'Finished';
             window.ultronClear();
-            return JSON.stringify({captions, level, reduced, art, quick, finished,
+            for (let i = 0; i < 120; i++) {
+              const text = 'Conversation entry ' + (i + 1);
+              window.ultronAppend({isUser:i % 2 === 0, raw:text, html:'<p>' + text + '</p>', ts:'10:02'});
+            }
+            const longConversation = document.querySelectorAll('.msg-row').length === 120;
+            window.ultronClear();
+            return JSON.stringify({captions, level, reduced, theme, art, quick, finished,
+              longConversation,
               restored: getComputedStyle(document.getElementById('welcome-hero')).display !== 'none'});
           })()
         """)
@@ -163,9 +173,11 @@ class TestDesktopMotion(unittest.TestCase):
         ])
         self.assertEqual(observed["level"], "0.75")
         self.assertTrue(observed["reduced"])
+        self.assertEqual(observed["theme"], ["light", "blue"])
         self.assertEqual(observed["art"], "grid")
         self.assertTrue(observed["quick"])
         self.assertTrue(observed["finished"])
+        self.assertTrue(observed["longConversation"])
         self.assertTrue(observed["restored"])
         view.close()
 
@@ -175,7 +187,7 @@ class TestDesktopMotion(unittest.TestCase):
             cfg.butler.db_path = str(Path(directory) / "memory.db")
             cfg.butler.rag_db_path = str(Path(directory) / "rag.db")
             cfg.butler.minimize_to_tray = False
-            cfg.voice.tts_enabled = False
+            cfg.voice.tts_enabled = True
 
             def start_ipc(window):
                 window._ipc_thread = SimpleNamespace(stop=lambda: None, wait=lambda _ms: True)
@@ -184,7 +196,7 @@ class TestDesktopMotion(unittest.TestCase):
                 for part in ("A ", "streamed ", "answer."):
                     kwargs["on_stream_chunk"](part)
                     time.sleep(0.06)
-                return BrainResponse(reply="A streamed answer.")
+                return BrainResponse(reply="A streamed answer.", speak_text="A streamed answer.")
 
             stack.enter_context(patch("ultron.ui.app.load_config", return_value=cfg))
             stack.enter_context(patch("ultron.ui.app.save_config"))
@@ -211,8 +223,19 @@ class TestDesktopMotion(unittest.TestCase):
             self.assertIn("\n", window.input_box.toPlainText())
             window.input_box.clear()
             window.input_box.setPlainText("Hello")
-            window.send_btn.click()
-            self.wait_until(lambda: window._cancel_event is None)
+            voice_submissions = []
+            def queue_voice(text, **kwargs):
+                voice_submissions.append((text, kwargs))
+                return 1
+            with patch.object(window.voice, "feed_stream", side_effect=queue_voice), \
+                 patch.object(type(window.voice), "is_speaking", new_callable=PropertyMock,
+                              side_effect=lambda: bool(voice_submissions)):
+                window.send_btn.click()
+                self.wait_until(lambda: window._cancel_event is None)
+            self.assertEqual(len(voice_submissions), 1)
+            self.assertEqual(voice_submissions[0][0], "A streamed answer.")
+            self.assertTrue(voice_submissions[0][1]["final"])
+            self.assertEqual(window.core_orb.state, "speaking")
             self.assertEqual(window.chat_view.message_count(), 2)
             original = window.brain.session_id
             window.brain.butler.memory.log_message("user", "Find this conversation", original)
@@ -227,8 +250,7 @@ class TestDesktopMotion(unittest.TestCase):
             window.chat_view.start_stream()
             window._stream_tts_active = True
             window._stream_chunks.clear()
-            with patch.object(type(window.voice), "is_speaking", new_callable=PropertyMock, return_value=True), \
-                 patch.object(window.voice, "feed_stream", return_value=0):
+            with patch.object(type(window.voice), "is_speaking", new_callable=PropertyMock, return_value=True):
                 for _ in range(20):
                     window._on_stream_chunk("More ")
                     window._set_audio_level(0.6)

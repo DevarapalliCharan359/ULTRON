@@ -8182,3 +8182,101 @@ Validate the requested interactions and document actual results.
 LOCAL SAVE  Prompt and audit recorded. Implementation pending.
 COMMIT / UPLOAD / PR  Pending. Branch feature/voice-ui. Not merged.
 ------------------------------------------------------------
+============================================================
+[PROMPT #083]
+DATE  2026-12-20 21:53:53 +05:30
+SOURCE  Current user request
+STATUS  IN PROGRESS
+OBJECTIVE  Complete and verify the existing ULTRON UI, animation, and live audio visualizer work.
+RELATED COMPONENTS  Desktop UI, chat streaming, PySide6 motion, Windows speech playback, Git.
+EXACT USER TEXT
+
+You are working directly inside my existing ULTRON project.
+
+Project location:
+C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron
+
+First, inspect the entire project and understand its existing architecture.
+
+Do not create a replacement project.
+
+I want you to:
+
+1. Improve the existing UI and implement beautiful, smooth animations.
+2. Add animated assistant states: idle, listening, thinking and speaking.
+3. Improve chat message animations and streaming effects.
+4. Add a polished audio visualizer connected to actual voice output.
+5. Preserve existing Groq integration, AI functionality and voice configuration.
+6. Fix bugs you discover without unnecessarily rewriting working code.
+
+Before editing, inspect Git status and create a safe backup or checkpoint.
+
+Never delete existing functionality, overwrite my API keys, or expose secrets.
+
+Make all changes directly inside the selected ULTRON folder. Test the actual application after implementation and report every file changed.
+============================================================
+[CHANGE #086]
+RELATED PROMPTS  #082, #083
+DATE  2026-12-20 21:59:37 +05:30
+TASK  Complete the existing ULTRON visual and voice interface redesign.
+PROMPT STATUS  #082 completed; #083 in progress while final tuning is verified.
+IMPLEMENTED  Added a native animated identity with eight application states,
+real PCM audio response, lower-cost voice meter, reusable motion buttons,
+matching animated chat art, accessible reduced-motion behavior, interactive
+personality and settings sections, responsive sidebar and composer, voice
+interruption handling, and live playback meters for the existing Windows and
+Edge neural voice routes. Recorded interface and audio changes in the project
+architecture guide. Installed and declared miniaudio for neural MP3 decoding.
+FILES CREATED  ultron/ui/motion.py; ultron/ui/assets/web/ultron_motion.css;
+tests/test_ui_motion.py; tests/test_voice_motion.py.
+FILES MODIFIED  ARCHITECTURE.md; requirements.txt; ultron/ui/app.py;
+ultron/ui/assets/web/ultron_anim.js; ultron/ui/chat_canvas.py;
+ultron/ui/theme.py; ultron/ui/widgets.py; ultron/core/voice.py;
+ultron/skills/audio_devices.py.
+FILES DELETED  None.
+TESTS  14 focused desktop, chat, voice, and existing animation tests passed.
+Python compile checks and JavaScript syntax check passed. Launched the actual
+UltronWindow with temporary test databases and rendered it in the Windows UI.
+Tested all eight states, dark and light themes, reduced motion, sidebar search
+and session switching, settings and personality navigation, keyboard input,
+streaming, 120 chat entries, voice stopping, and late-response interruption.
+Played short System.Speech and Edge neural samples: 37 and 40 positive playback
+level samples respectively, ending at zero. Opened the microphone for a brief
+test; it returned successfully but all six captured level samples were zero.
+PERFORMANCE  During an 8.14-second concurrent Windows run with 120 simulated
+30 Hz response updates and System.Speech playback, all 120 ticks overlapped
+with speech, 93 positive playback level updates were received, average Python
+process-tree CPU was 40.5% of one core, peak summed process-tree RSS was
+606.3 MiB, and UI timer gap p95 was 53.4 ms (maximum 62.5 ms). Results include
+the Qt WebEngine child processes and Windows speech generation.
+DEPENDENCIES / ARCHITECTURE  Added miniaudio>=1.73 to requirements.txt. Existing
+PySide6 shell, Qt WebEngine, Groq and AI paths, voice settings, and configuration
+format retained.
+KNOWN ISSUES  The microphone test room was silent, so positive real microphone
+amplitude remains unverified in this run. No microphone speech was recorded.
+LOCAL SAVE  Successful. Earlier full interface changes were saved in commit
+583e7d0 on feature/voice-ui. Final stream optimization is recorded in #087.
+REMOTE / PULL REQUEST  Local origin/feature tracking ref matched 583e7d0. GitHub
+reported existing PR #1 closed and unmerged; a review request for this work is
+pending. Not merged.
+------------------------------------------------------------
+[CHANGE #087]
+RELATED PROMPTS  #082, #083
+DATE  2026-12-20 21:59:37 +05:30
+TASK  Reduce repeat work while ULTRON streams a spoken response and extend coverage.
+IMPLEMENTED  Moved cumulative response joining behind the existing 20 Hz render
+limit. The complete buffered speech response is now submitted once when the
+assistant finishes its reply; removed repeated cumulative audio-buffer updates
+for each streamed token. Expanded tests for light theme, 120-message histories,
+and final response submission to voice.
+FILES MODIFIED  ultron/ui/app.py; tests/test_ui_motion.py; CODEX_ACTIVITY_LOG.txt.
+TESTS  The final focused run passed all 14 desktop, chat, voice, and existing
+animation tests in 5.266 seconds. Python compile checks, JavaScript syntax
+validation, and git diff --check passed.
+PERFORMANCE  Measured after the stream change in the same concurrent run:
+40.5% of one core average, 606.3 MiB peak summed process-tree RSS, UI timer gap
+p95 53.4 ms, and all 120 streamed ticks and 93 positive voice levels received.
+LOCAL SAVE  Successful.
+COMMIT / UPLOAD / PULL REQUEST  Pending. Branch feature/voice-ui. Not merged.
+KNOWN ISSUES  See #086: the brief microphone test captured no audible input.
+------------------------------------------------------------

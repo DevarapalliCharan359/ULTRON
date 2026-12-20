@@ -2488,19 +2488,11 @@ class UltronWindow(QMainWindow):
 
     def _on_stream_chunk(self, chunk: str) -> None:
         self._stream_chunks.append(chunk)
-        partial = "".join(self._stream_chunks)
-        if self._stream_tts_active and self.cfg.voice.tts_enabled:
-            emo, tone, pitch = self._stream_tts_mood
-            queued = self.voice.feed_stream(partial, final=False, emotion=emo, tone_mode=tone, pitch_bias_pct=pitch)
-            if queued > 0:
-                if hasattr(self, "voice_bar"):
-                    self.voice_bar.set_mode("speaking", "Speaking response…")
-                if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
-                    self._voice_poll_timer.start()
         now = time.monotonic()
         if (now - self._last_stream_render) < 0.05 and "\n" not in chunk:
             return
         self._last_stream_render = now
+        partial = "".join(self._stream_chunks)
         self.chat_view.update_stream(partial)
         if self.core_orb.state == "listening":
             return
@@ -2573,7 +2565,7 @@ class UltronWindow(QMainWindow):
         if res.speak_text and self.cfg.voice.tts_enabled and not self._speech_suppressed_for_turn:
             mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
             pitch = int(mode_cfg.get("pitch_pct", 0))
-            if was_stream_tts and self.voice.streamed_chars > 0:
+            if was_stream_tts and self._stream_chunks:
                 queued = self.voice.feed_stream(
                     "".join(self._stream_chunks) or res.reply,
                     final=True,
