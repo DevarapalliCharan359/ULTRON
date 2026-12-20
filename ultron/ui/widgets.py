@@ -109,7 +109,7 @@ class NeuralCoreWidget(QWidget):
             normalized = "idle"
         self._state = normalized
         if normalized == "idle":
-            self._timer.setInterval(55)  # Gentle breathing, ultra-low CPU
+            self._timer.setInterval(45)  # Quiet but visible breathing at idle
         else:
             self._timer.setInterval(33)  # Responsive neural animation (~30 FPS)
         self._sync_timer()
@@ -150,11 +150,12 @@ class NeuralCoreWidget(QWidget):
 
     def _tick(self) -> None:
         speed_map = {
-            "idle": 0.032,
+            "idle": 0.055,
             "listening": 0.14,
             "thinking": 0.11,
             "responding": 0.09,
             "speaking": 0.13,
+            "interrupted": 0.10,
             "executing": 0.10,
             "success": 0.10,
             "error": 0.08,

@@ -8304,3 +8304,112 @@ Open draft targeting main with the pushed feature hash. Awaiting user review.
 MERGE STATUS  Not merged.
 KNOWN ISSUES  The short microphone check recorded silence. See the measured
 performance figures in CHANGE #086.
+============================================================
+[PROMPT #084]
+DATE  2026-12-20 22:34:49 +05:30
+SOURCE  Current user request
+STATUS  IN PROGRESS
+OBJECTIVE  Diagnose and fix invisible ULTRON animations in the current main app.
+RELATED COMPONENTS  PySide6 window, Qt WebEngine chat, CSS/GSAP, voice visualizer.
+EXACT USER TEXT
+
+ULTRON currently has no visible animations, despite the previous motion-system implementation being merged into main.
+
+I want you to investigate and FIX this, not simply describe how animations could be implemented.
+
+1. Inspect the entire existing frontend and identify why animations are not appearing.
+2. Check whether the animation components, CSS keyframes, transitions, and state-based motion logic are actually connected to the running UI.
+3. Check whether animations are disabled, overridden, incorrectly configured, or never triggered.
+4. Implement a complete, polished animation system.
+
+Required animations:
+
+- Assistant avatar: idle, listening, thinking, speaking and interrupted states.
+- Smooth message appearance and streaming text.
+- Animated typing/thinking indicator.
+- Audio-reactive voice visualizer while ULTRON speaks.
+- Smooth sidebar opening and closing.
+- Smooth settings and modal transitions.
+- Button hover, press and interaction feedback.
+- Subtle background and interface motion.
+
+Design direction:
+Premium, elegant, modern and visually beautiful. Avoid excessive neon, distracting effects and cheap-looking animations.
+
+IMPORTANT:
+
+- Work directly in the currently opened main project.
+- Do not create another worktree or branch.
+- Preserve existing AI, Groq, voice, memory and chat functionality.
+- Do not fake audio-reactive animations; connect them to actual audio activity where possible.
+- Test the animations in the running application.
+- Verify that each animation actually works, rather than merely adding CSS.
+- Fix the underlying problems and report exactly what you changed and tested.
+============================================================
+[CHANGE #089]
+RELATED PROMPT  #084
+DATE  2026-12-20 22:34:49 +05:30
+TASK  Audit the checked-out main app before fixing missing visible motion.
+CHECKPOINT  Main worktree is clean at 6e6460e. Previous motion code is
+integrated by 98bf6d9. No branch or worktree was created.
+ARCHITECTURE  run_ultron.bat -> main.py -> ultron.ui.app.launch_gui ->
+PySide6 UltronWindow with a Qt WebEngine ChatCanvasWidget. Local CSS and GSAP
+load from ultron/ui/assets/web; QWebChannel connects state and audio events.
+CONFIGURATION  The active UI preference is reduced_motion=false. WebEngine
+prefers-reduced-motion also reports false. Local CSS and GSAP load successfully.
+ROOT CAUSE  Runtime inspection showed the welcome avatar's CSS keyframes run,
+but the welcome hero is hidden whenever chat messages exist. In a running
+UltronWindow with a test conversation, the persistent .assistant-mark rendered
+zero CSS animations; only the small native header core timer continued. State
+events do reach the chat. Its JS labels omit interrupted, so that state falls
+back to idle in the web surface.
+TESTS  Read-only PySide6 and WebEngine diagnostics confirmed the asset URLs,
+66 local motion stylesheet rules, GSAP 3.15.1, active idle keyframes, audio-scale
+updates, and the CSS reduced-motion switch. The actual main-window test scene
+showed welcome=none and .assistant-mark animations=0. No project source changed
+during the audit.
+STATUS  Root cause identified. Implementation and live regression checks pending.
+============================================================
+[CHANGE #090]
+RELATED PROMPT  #084
+DATE  2026-12-20 22:36:10 +05:30
+CORRECTION TO  CHANGE #089.
+The previous entry was inaccurate about the interrupted state. Rechecked the
+current main branch ultron_anim.js and theme.STATE_META: both already include
+interrupted. Current JS maps it correctly. The concrete animation wiring defect
+is that chat_canvas.py emits only the static .assistant-mark, even though the
+HTML stylesheet still has animation rules for a separate .mini-core element
+that is never emitted (and its old responsive rule hides that element).
+Existing .assistant-mark has no animation rules. The welcome hero's larger
+animated identity is hidden as soon as a conversation contains messages.
+STATUS  Correction recorded before implementation. No application source has
+been changed yet.
+[CHANGE #091]
+RELATED PROMPT  #084
+DATE  2026-12-20 23:09:28 +05:30
+CHECKOUT  Worked directly in main at 6e6460e. No branch or worktree created.
+FIX  Connected the existing SVG neural core to assistant chat rows and mark only
+the latest assistant row for continuous low-cost motion. Removed responsive
+rules that hid the core and the old streaming rule that overrode its state speed.
+Added state-tuned ring/orbit/breath motion for idle, listening, thinking,
+responding, interrupted, success, and error; listening/speaking core scale reads
+the existing live audio-level CSS variable. Reduced-motion and inactive-window
+pausing remain respected. Added a restrained slow background drift and button
+press feedback. Made the native header core's idle orbit/breath easier to see.
+The existing VoiceEngine PCM callback and chat bridge already carry real levels;
+they were preserved and used without adding synthetic audio loops.
+TESTS  .venv Python: `python -X faulthandler -m unittest
+tests.test_animation_system tests.test_ui_motion -v` — all 13 passed. Coverage
+checks all 10 native/web states, changed idle render pixels, real audio-level
+mapping, GSAP message entrance, streaming typing/cursor, state-speed changes,
+interrupted pulse, reduced-motion disable, inactive pause, button feedback,
+settings fade, and sidebar width animation. A live UltronWindow check used only
+temporary memory databases and confirmed the welcome hero hides for chat while
+the persistent motion avatar, streamed cursor, GSAP 3.15.1, and 2.6s thinking
+ring are rendered with reduced motion off. No Groq request was made. `git diff
+--check` passed.
+FILES  ultron/ui/chat_canvas.py; ultron/ui/assets/web/ultron_motion.css;
+ultron/ui/widgets.py; ultron/ui/motion.py; tests/test_animation_system.py;
+tests/test_ui_motion.py; this activity log.
+STATUS  Complete in the main checkout. No commit or push was made.
+============================================================

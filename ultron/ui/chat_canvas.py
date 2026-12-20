@@ -795,14 +795,6 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     height: 20px;
     flex: none;
   }
-  .mini-core-ring {
-    transform-origin: 12px 12px;
-    animation: heroSpin 12s linear infinite;
-  }
-  #active-stream-row .mini-core-ring {
-    animation-duration: 1.8s;
-    stroke: #38bdf8;
-  }
   .typing-indicator {
     display: inline-flex;
     align-items: center;
@@ -1119,7 +1111,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   .msg-header { margin-bottom: 6px; font-size: 10.5px; }
   .msg-identity { gap: 6px; color: var(--text-muted) !important; font-size: 10px; font-weight: 650; letter-spacing: .6px; }
   .assistant-mark { display: inline-grid; width: 17px; height: 17px; place-items: center; border-radius: 5px; color: var(--accent); background: var(--accent-soft); font-size: 10px; font-weight: 700; }
-  .core-dot, .mini-core { display: none !important; }
+  .core-dot { display: none !important; }
   .msg-row.user .msg-identity { color: var(--text-muted) !important; }
   .msg-row.ultron .msg-identity { color: var(--text-muted) !important; }
   .msg-meta-right { color: var(--text-muted); }
@@ -1154,6 +1146,51 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     <symbol id="icon-brainstorm" viewBox="0 0 24 24"><path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="icon-analyze" viewBox="0 0 24 24"><path d="M4 19h16M6 15v-4m5 4V5m5 10V8m4 7v-3"/></symbol>
     <symbol id="icon-explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+  </svg>
+  <svg id="ambient-face" viewBox="0 0 360 420" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="face-aura">
+        <stop offset="0%" stop-color="currentColor" stop-opacity=".14"/>
+        <stop offset="72%" stop-color="currentColor" stop-opacity=".025"/>
+        <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="face-glass" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#d9d2ff" stop-opacity=".13"/>
+        <stop offset="52%" stop-color="#8374d8" stop-opacity=".035"/>
+        <stop offset="100%" stop-color="#66c4c2" stop-opacity=".08"/>
+      </linearGradient>
+      <clipPath id="face-clip">
+        <path d="M180 39C112 39 75 89 75 158v73c0 68 42 121 105 151 63-30 105-83 105-151v-73c0-69-37-119-105-119Z"/>
+      </clipPath>
+    </defs>
+    <ellipse class="face-aura" cx="180" cy="210" rx="172" ry="202" fill="url(#face-aura)"/>
+    <g class="face-orbit" fill="none" stroke="currentColor">
+      <ellipse cx="180" cy="210" rx="157" ry="188" stroke-width=".7" stroke-dasharray="2 10" opacity=".37"/>
+      <path d="M37 144a157 188 0 0 1 286 0" stroke-width="1.25" stroke-dasharray="40 460" opacity=".72"/>
+      <circle cx="81" cy="78" r="2.2" fill="currentColor" stroke="none"/>
+      <circle cx="302" cy="310" r="1.8" fill="currentColor" stroke="none"/>
+    </g>
+    <g class="face-shell">
+      <path class="face-head" d="M180 39C112 39 75 89 75 158v73c0 68 42 121 105 151 63-30 105-83 105-151v-73c0-69-37-119-105-119Z"/>
+      <path class="face-inner" d="M180 57c-57 0-87 43-87 101v71c0 55 34 99 87 126 53-27 87-71 87-126v-71c0-58-30-101-87-101Z"/>
+      <path class="face-brow" d="M110 155c18-16 39-20 61-9m18 0c22-11 43-7 61 9"/>
+      <path class="face-eye" d="M106 180c15-15 38-17 55 0-17 17-40 15-55 0Zm93 0c17-17 40-15 55 0-15 15-38 17-55 0Z"/>
+      <circle class="face-pupil" cx="135" cy="180" r="5"/>
+      <circle class="face-pupil" cx="225" cy="180" r="5"/>
+      <circle class="face-eye-light" cx="137" cy="178" r="1.5"/>
+      <circle class="face-eye-light" cx="227" cy="178" r="1.5"/>
+      <path class="face-nose" d="m180 183-8 47c5 6 11 6 16 0m-27 12c12 7 26 7 38 0"/>
+      <path class="face-cheek" d="M105 218c7 10 17 16 29 18m121-18c-7 10-17 16-29 18"/>
+      <g class="face-mouth">
+        <path class="face-mouth-cavity" d="M146 266c17-7 51-7 68 0-5 24-63 24-68 0Z"/>
+        <path class="face-mouth-line" d="M145 266c20-12 50-12 70 0"/>
+        <path class="face-mouth-lower" d="M157 279c13 6 33 6 46 0"/>
+      </g>
+      <path class="face-jaw" d="M133 307c14 12 30 18 47 18s33-6 47-18"/>
+      <path class="face-temple" d="M84 157h-18m18 11H58m218-11h18m-18 11h26M90 241l-17 8m197-8 17 8"/>
+      <path class="face-crown" d="M180 74v22m-10-11h20"/>
+      <path class="face-scan" d="M82 205h196"/>
+    </g>
   </svg>
   <div id="viewport">
     <div id="welcome-hero">
@@ -1356,9 +1393,19 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     document.body.classList.toggle("show-neural-lobby", hasMessages && !hasUserMessage);
   }
 
+  function syncMotionAvatar() {
+    const avatars = document.querySelectorAll(".msg-row.ultron");
+    const activeAvatar = avatars[avatars.length - 1];
+    document.querySelectorAll(".msg-row.ultron.motion-avatar").forEach(row => {
+      if (row !== activeAvatar) row.classList.remove("motion-avatar");
+    });
+    if (activeAvatar) activeAvatar.classList.add("motion-avatar");
+  }
+
   window.ultronClear = function() {
     document.querySelectorAll(".msg-row").forEach(el => el.remove());
     rawStore.clear();
+    syncMotionAvatar();
     showHero();
     jumpBtn.classList.remove("visible");
     viewport.classList.remove("session-fade");
@@ -1366,7 +1413,18 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     viewport.classList.add("session-fade");
   };
 
-  function ultronAvatarHtml() { return `<span class="assistant-mark" aria-hidden="true">U</span>`; }
+  function ultronAvatarHtml() {
+    return `<svg class="mini-core" viewBox="0 0 24 24" aria-hidden="true">
+      <circle class="mini-core-track" cx="12" cy="12" r="9.1"></circle>
+      <ellipse class="mini-core-orbit" cx="12" cy="12" rx="7.1" ry="3.1"></ellipse>
+      <g class="mini-core-ring">
+        <path class="mini-core-segment" d="M12 2.9a9.1 9.1 0 0 1 9.1 9.1"></path>
+        <circle class="mini-core-point" cx="21.1" cy="12" r="1.15"></circle>
+      </g>
+      <path class="mini-core-facet" d="M9.7 8.1h4.6l2.4 2.4v3l-2.4 2.4H9.7l-2.4-2.4v-3z"></path>
+      <circle class="mini-core-core" cx="12" cy="12" r="1.8"></circle>
+    </svg>`;
+  }
 
   window.ultronRemoveLastExchange = function() {
     const rows = Array.from(document.querySelectorAll(".msg-row"));
@@ -1382,6 +1440,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     }
     if (document.querySelectorAll(".msg-row").length === 0) showHero();
     else syncNeuralLobby();
+    syncMotionAvatar();
     updateRegenButtons();
   };
 
@@ -1425,6 +1484,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       </div>
     `;
     viewport.appendChild(row);
+    syncMotionAvatar();
     syncNeuralLobby();
     updateRegenButtons();
     if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, !!payload.isUser);
@@ -1467,6 +1527,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       </div>
     `;
     viewport.appendChild(row);
+    syncMotionAvatar();
     syncNeuralLobby();
     updateRegenButtons();
     if (window.UltronAnim) window.UltronAnim.animateMessageIn(row, false);
@@ -1526,6 +1587,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   window.ultronCancelStream = function() {
     const row = document.getElementById("active-stream-row");
     if (row) row.remove();
+    syncMotionAvatar();
     if (document.querySelectorAll(".msg-row").length === 0) showHero();
     updateRegenButtons();
   };
@@ -1544,6 +1606,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     const requested = state || "idle";
     const active = window.UltronAnim ? window.UltronAnim.setState(requested) : requested;
     document.body.setAttribute("data-state", active);
+    syncMotionAvatar();
     const captions = {
       idle: "Neural lattice synchronized · standing by",
       listening: "Listening · acoustic field open",

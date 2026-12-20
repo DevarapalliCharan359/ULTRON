@@ -7,22 +7,24 @@ import unittest
 from unittest.mock import patch
 
 from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from ultron.config import VoiceConfig
 from ultron.core.voice import VoiceEngine
 from ultron.skills.audio_devices import audio_rms_to_level
 from ultron.ui.theme import STATE_META
+from ultron.ui.motion import IdentityCoreWidget
 from ultron.ui.widgets import NeuralCoreWidget, VoiceWaveformBar
 
 
 class TestAnimationSystem(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.app = QApplication.instance() or QApplication(["ultron-animation-tests", "-platform", "offscreen"])
+        cls.app = QApplication.instance() or QApplication(["ultron-animation-tests"])
 
-    def test_all_eight_core_states_render_distinct_frames(self) -> None:
-        states = ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error")
+    def test_all_ten_core_states_render_distinct_frames(self) -> None:
+        states = ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error")
         core = NeuralCoreWidget(size=128)
         core.set_reduced_motion(True)
         core.show()
@@ -39,6 +41,19 @@ class TestAnimationSystem(unittest.TestCase):
                 frames.append(frame.toImage().convertToFormat(frame.toImage().Format.Format_RGBA8888).bits().tobytes())
 
         self.assertEqual(len(set(frames)), len(states))
+        core.close()
+
+    def test_native_idle_core_really_moves_and_reduced_motion_stops_it(self) -> None:
+        core = IdentityCoreWidget(size=54)
+        core.show()
+        self.app.processEvents()
+        self.assertTrue(core._timer.isActive())
+        before = core.grab().toImage().convertToFormat(core.grab().toImage().Format.Format_RGBA8888).bits().tobytes()
+        QTest.qWait(210)
+        after = core.grab().toImage().convertToFormat(core.grab().toImage().Format.Format_RGBA8888).bits().tobytes()
+        self.assertNotEqual(before, after, "idle orbit/breath animation should change rendered pixels")
+        core.set_reduced_motion(True)
+        self.assertFalse(core._timer.isActive())
         core.close()
 
     def test_pcm_levels_drive_waveform_energy(self) -> None:
@@ -130,7 +145,7 @@ class TestAnimationSystem(unittest.TestCase):
                 return
             script = """
               window.ultronSetReducedMotion(false);
-              const states = ['idle','listening','thinking','responding','speaking','executing','success','error'];
+              const states = ['idle','listening','processing','thinking','responding','speaking','interrupted','executing','success','error'];
               const observed = states.map(state => {
                 window.ultronSetCoreState(state);
                 return [state, document.body.getAttribute('data-state')];
@@ -164,13 +179,111 @@ class TestAnimationSystem(unittest.TestCase):
         self.assertTrue(result.get("observed"), result)
         self.assertEqual(
             [entry[1:] for entry in result["observed"]],
-            [[state] for state in ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error")],
+            [[state] for state in ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error")],
         )
         self.assertEqual(result["audioLevel"], "0.72")
         self.assertTrue(result["reduced"])
         self.assertTrue(result["invalidFallsBackToIdle"])
         self.assertEqual(result["theme"], "light")
         self.assertEqual(result["accent"], "green")
+
+    def test_live_chat_motion_avatar_stream_audio_pause_and_accessibility(self) -> None:
+        from ultron.ui.chat_canvas import ChatCanvasWidget
+
+        view = ChatCanvasWidget()
+        view.resize(960, 640)
+        view.show()
+        loop = QEventLoop()
+        result: dict[str, object] = {}
+
+        def inspect_page(ok: bool) -> None:
+            if not ok:
+                result["loaded"] = False
+                loop.quit()
+                return
+            script = r"""
+              window.ultronSetReducedMotion(false);
+              window.ultronSetCoreState('idle');
+              window.ultronAppend({sender:'YOU', raw:'hello', html:'hello', isUser:true, ts:'10:00'});
+              window.ultronAppend({sender:'ULTRON', raw:'Ready', html:'<p>Ready</p>', isUser:false, ts:'10:01'});
+              const avatar = document.querySelector('.msg-row.ultron.motion-avatar .mini-core');
+              const ring = avatar.querySelector('.mini-core-ring');
+              const idleName = getComputedStyle(ring).animationName;
+              const idleDuration = getComputedStyle(ring).animationDuration;
+              const entranceTweenCount = window.gsap.getTweensOf(avatar.closest('.msg-row')).length;
+              window.ultronSetCoreState('thinking');
+              const thinkingDuration = getComputedStyle(ring).animationDuration;
+              window.ultronSetCoreState('listening');
+              const core = avatar.querySelector('.mini-core-core');
+              core.style.transition = 'none';
+              window.ultronSetAudioLevel(0);
+              const quietTransform = getComputedStyle(core).transform;
+              window.ultronSetAudioLevel(.82);
+              const liveTransform = getComputedStyle(core).transform;
+              const audioScale = getComputedStyle(document.body).getPropertyValue('--audio-scale').trim();
+              const face = document.getElementById('ambient-face');
+              const faceDuration = getComputedStyle(face).animationDuration;
+              const faceOpacity = Number(getComputedStyle(face).opacity);
+              window.ultronSetCoreState('speaking');
+              const mouth = face.querySelector('.face-mouth-cavity');
+              mouth.style.transition = 'none';
+              window.ultronSetAudioLevel(0);
+              const closedMouth = getComputedStyle(mouth).transform;
+              window.ultronSetAudioLevel(.42);
+              const speakingScale = getComputedStyle(core).transform;
+              const openMouth = getComputedStyle(mouth).transform;
+              const mouthOpen = getComputedStyle(document.body).getPropertyValue('--mouth-open').trim();
+              window.ultronSetCoreState('interrupted');
+              const interruptedName = getComputedStyle(avatar.querySelector('.mini-core-core')).animationName;
+              window.ultronSetWindowActive(false);
+              const paused = getComputedStyle(ring).animationPlayState;
+              window.ultronSetWindowActive(true);
+              window.ultronSetCoreState('thinking');
+              window.ultronStartStream({ts:'10:02'});
+              const streamDuration = getComputedStyle(document.querySelector('#active-stream-row .mini-core-ring')).animationDuration;
+              const typingName = getComputedStyle(document.querySelector('.typing-dots span')).animationName;
+              window.ultronUpdateStream({raw:'Streaming now', html:'<p>Streaming now</p>'});
+              const cursorName = getComputedStyle(document.querySelector('.stream-cursor')).animationName;
+              window.ultronFinishStream({raw:'Finished response', html:'<p>Finished response</p>'});
+              const finishedText = document.querySelector('.msg-row.ultron:last-child .msg-body').textContent;
+              window.ultronSetReducedMotion(true);
+              const reducedName = getComputedStyle(document.querySelector('.motion-avatar .mini-core-ring')).animationName;
+              const backgroundMotion = getComputedStyle(document.body, '::before').animationName;
+              JSON.stringify({idleName,idleDuration,thinkingDuration,streamDuration,entranceTweenCount,quietTransform,liveTransform,
+                audioScale,speakingScale,faceDuration,faceOpacity,closedMouth,openMouth,mouthOpen,interruptedName,paused,typingName,cursorName,finishedText,reducedName,backgroundMotion,
+                onlyLatestMoves: document.querySelectorAll('.msg-row.ultron.motion-avatar').length === 1});
+            """.strip()
+            view.page().runJavaScript(
+                script,
+                lambda value: (result.update(json.loads(value) if value else {}), loop.quit()),
+            )
+
+        view.loadFinished.connect(inspect_page)
+        QTimer.singleShot(15000, loop.quit)
+        loop.exec()
+        view.close()
+
+        self.assertTrue(result.get("idleName"), result)
+        self.assertNotEqual(result["idleName"], "none")
+        self.assertEqual(result["idleDuration"], "10s")
+        self.assertEqual(result["thinkingDuration"], "2.6s")
+        self.assertEqual(result["streamDuration"], "2.6s")
+        self.assertGreater(result["entranceTweenCount"], 0)
+        self.assertNotEqual(result["quietTransform"], result["liveTransform"])
+        self.assertGreater(float(result["audioScale"]), 1.08)
+        self.assertNotEqual(result["liveTransform"], result["speakingScale"])
+        self.assertEqual(result["faceDuration"], "17s")
+        self.assertGreater(result["faceOpacity"], .1)
+        self.assertNotEqual(result["closedMouth"], result["openMouth"])
+        self.assertGreater(float(result["mouthOpen"]), .4)
+        self.assertEqual(result["interruptedName"], "mini-core-interrupt")
+        self.assertEqual(result["paused"], "paused")
+        self.assertEqual(result["typingName"], "pulseDot")
+        self.assertEqual(result["cursorName"], "blinkCursor")
+        self.assertEqual(result["finishedText"], "Finished response")
+        self.assertEqual(result["reducedName"], "none")
+        self.assertEqual(result["backgroundMotion"], "ambient-drift")
+        self.assertTrue(result["onlyLatestMoves"])
 
 
 if __name__ == "__main__":

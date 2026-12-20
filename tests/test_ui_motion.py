@@ -11,14 +11,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QAbstractAnimation, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from ultron.config import UltronConfig
 from ultron.core.brain import BrainResponse
 from ultron.core.voice import ListenResult
-from ultron.ui.app import SettingsDialog, UltronWindow
+from ultron.ui.app import SettingsDialog, UltronWindow, _create_orb_icon
 from ultron.ui.chat_canvas import ChatCanvasWidget
 from ultron.ui.motion import IdentityCoreWidget, MotionButton
 from ultron.ui.widgets import VoiceWaveformBar
@@ -47,14 +47,21 @@ class TestDesktopMotion(unittest.TestCase):
         core.show()
         self.app.processEvents()
         frames = set()
-        for state in ("idle", "listening", "thinking", "responding", "speaking", "executing", "success", "error"):
+        states = ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error")
+        for state in states:
             core.set_state(state)
             self.app.processEvents()
             frame = core.grab().toImage().convertToFormat(core.grab().toImage().Format.Format_RGBA8888)
             frames.add(frame.bits().tobytes())
-        self.assertEqual(len(frames), 8)
+        self.assertEqual(len(frames), len(states))
         self.assertFalse(core._timer.isActive())
         core.set_reduced_motion(False)
+        core.set_state("idle")
+        before_idle = core.grab().toImage().convertToFormat(core.grab().toImage().Format.Format_RGBA8888).bits().tobytes()
+        QTest.qWait(210)
+        after_idle = core.grab().toImage().convertToFormat(core.grab().toImage().Format.Format_RGBA8888).bits().tobytes()
+        self.assertNotEqual(before_idle, after_idle)
+        self.assertTrue(core._timer.isActive())
         core.set_state("speaking")
         core.set_audio_level(0.8)
         for _ in range(8):
@@ -95,6 +102,18 @@ class TestDesktopMotion(unittest.TestCase):
         self.assertFalse(bar._timer.isActive())
         bar.close()
 
+    def test_humanoid_neural_app_logo_renders(self) -> None:
+        icon = _create_orb_icon()
+        self.assertFalse(icon.isNull())
+        pixmap = icon.pixmap(64, 64)
+        self.assertFalse(pixmap.isNull())
+        image = pixmap.toImage()
+        opaque_pixels = sum(
+            1 for y in range(image.height()) for x in range(image.width())
+            if image.pixelColor(x, y).alpha() > 0
+        )
+        self.assertGreater(opaque_pixels, 1800)
+
     def test_settings_preserve_personality_and_memory(self) -> None:
         cfg = UltronConfig()
         with patch("ultron.ui.app.audio_devices.list_audio_devices", return_value={"inputs": [], "outputs": []}), \
@@ -116,6 +135,8 @@ class TestDesktopMotion(unittest.TestCase):
             self.assertEqual(cfg.ai.behaviour_mode, "friendly_companion")
             self.assertEqual(cfg.ai.rag_top_k, 7)
             dialog.show()
+            self.assertIsNotNone(dialog._dialog_motion)
+            self.assertEqual(dialog._dialog_motion.state(), QAbstractAnimation.State.Running)
             QTest.qWait(180)
             dialog.reject()
             self.wait_until(lambda: not dialog.isVisible())
@@ -208,10 +229,13 @@ class TestDesktopMotion(unittest.TestCase):
             window = UltronWindow()
             window.show()
             self.wait_until(lambda: window.chat_view._ready)
+            self.assertFalse(window.windowIcon().isNull())
             self.assertTrue(window.core_orb.isVisible())
             window.sidebar_btn.click()
+            self.assertEqual(window.sidebar._width_anim.state(), QAbstractAnimation.State.Running)
             self.wait_until(lambda: not window.sidebar.isVisible())
             window.sidebar_btn.click()
+            self.assertEqual(window.sidebar._width_anim.state(), QAbstractAnimation.State.Running)
             self.wait_until(lambda: window.sidebar.isVisible())
             window.personality_quick.setCurrentIndex(window.personality_quick.findData("executive_concise"))
             self.assertEqual(cfg.ai.behaviour_mode, "executive_concise")

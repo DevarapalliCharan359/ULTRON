@@ -81,6 +81,8 @@
       const style = document.body.style;
       style.setProperty("--audio-level", String(value));
       style.setProperty("--audio-scale", String(1 + value * 0.13));
+      style.setProperty("--mouth-open", String(0.025 + value * 1.01));
+      style.setProperty("--jaw-shift", (value * 3.8).toFixed(2) + "px");
     },
     setReducedMotion: function (enabled) {
       requestedReduced = !!enabled;
