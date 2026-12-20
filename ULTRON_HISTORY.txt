@@ -4924,3 +4924,24 @@ FILES MODIFIED / CREATED:
 - ULTRON_HISTORY.txt
 
 STATUS: COMPLETED (live Groq key test pending user pasting replacement key in .env)
+
+--------------------------------------------------
+
+PROMPT #080
+Title: Add Groq API Key & Model Fields to Preferences UI
+Date: 20-12-2026
+Iteration: 1011
+
+REQUESTED IMPROVEMENTS:
+- Add visible Groq API key and model inputs in Preferences -> AI Models (screenshot showed only Claude/Gemini/OpenAI fields).
+
+IMPLEMENTATION UPDATES:
+1. Added `Groq API Key:` (password-masked) and `Groq Model:` (`llama-3.3-70b-versatile`) inputs right under `Behaviour Mode:` in `SettingsDialog` (`ultron/ui/app.py`), persisted with Windows DPAPI encryption via `save_config()`.
+2. Refreshed `self.brain.startup_ai_status = validate_startup_ai_config(self.cfg)` after saving in `UltronWindow._open_settings()`.
+3. Verified `SettingsDialog` save flow + `TestPremiumUI` and `TestGroqProviderAndRealtimePipeline` (**10 / 10 OK** in `7.056s`).
+
+FILES MODIFIED:
+- ultron/ui/app.py
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED

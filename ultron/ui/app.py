@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ultron.config import UltronConfig, load_config, save_config
+from ultron.config import UltronConfig, load_config, save_config, validate_startup_ai_config
 from ultron.core.brain import BrainResponse, UltronBrain
 from ultron.core.cognition import BEHAVIOUR_MODES, analyze_cognition, resolve_behaviour_mode
 from ultron.core.safety import PendingAction
@@ -361,6 +361,10 @@ class SettingsDialog(QDialog):
         self.behaviour_combo = QComboBox()
         self.behaviour_combo.addItems(list(BEHAVIOUR_MODES.keys()))
         self.behaviour_combo.setCurrentText(getattr(cfg.ai, "behaviour_mode", "ultron_classic") or "ultron_classic")
+        self.groq_key = QLineEdit(cfg.ai.groq_api_key)
+        self.groq_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.groq_key.setPlaceholderText("Paste Groq API key (gsk_...) or set GROQ_API_KEY in .env")
+        self.groq_model = QLineEdit(cfg.ai.groq_model)
         self.claude_key = QLineEdit(cfg.ai.anthropic_api_key)
         self.claude_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.claude_model = QLineEdit(cfg.ai.claude_model)
@@ -380,6 +384,8 @@ class SettingsDialog(QDialog):
 
         ai_form.addRow("Active AI Provider:", self.provider_combo)
         ai_form.addRow("Behaviour Mode:", self.behaviour_combo)
+        ai_form.addRow("Groq API Key:", self.groq_key)
+        ai_form.addRow("Groq Model:", self.groq_model)
         ai_form.addRow("Claude API Key:", self.claude_key)
         ai_form.addRow("Claude Model:", self.claude_model)
         ai_form.addRow("Gemini API Key:", self.gemini_key)
@@ -684,6 +690,8 @@ class SettingsDialog(QDialog):
         self.cfg.user_name = self.user_name.text().strip() or "Sir"
         self.cfg.ai.provider = self.provider_combo.currentText()
         self.cfg.ai.behaviour_mode = self.behaviour_combo.currentText() or "ultron_classic"
+        self.cfg.ai.groq_api_key = self.groq_key.text().strip()
+        self.cfg.ai.groq_model = self.groq_model.text().strip() or "llama-3.3-70b-versatile"
         self.cfg.ai.anthropic_api_key = self.claude_key.text().strip()
         self.cfg.ai.claude_model = self.claude_model.text().strip() or "claude-sonnet-4-5"
         self.cfg.ai.gemini_api_key = self.gemini_key.text().strip()
@@ -2124,6 +2132,7 @@ class UltronWindow(QMainWindow):
                 self.quick_provider_combo.blockSignals(True)
                 self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
                 self.quick_provider_combo.blockSignals(False)
+            self.brain.startup_ai_status = validate_startup_ai_config(self.cfg)
             self._trigger_success_pulse("Settings updated")
             if hasattr(self, "toast"):
                 self.toast.show_toast("Configuration updated & encrypted", kind="success", duration_ms=2400)
