@@ -4403,5 +4403,283 @@ class TestHighIntelligenceArchitecture(unittest.TestCase):
         self.assertEqual(rep["hallucination_rate_pct"], 0.0)
 
 
+class TestGroqProviderAndRealtimePipeline(unittest.TestCase):
+    """Verify Groq temporary provider, .env security, SSE streaming, personality, OpenAI switch, and telemetry."""
+
+    def test_env_example_gitignore_and_dotenv_no_overwrite(self) -> None:
+        import os
+        import subprocess
+        from ultron.config import is_placeholder_secret, load_dotenv_file, validate_startup_ai_config, UltronConfig
+
+        root = Path(__file__).resolve().parent.parent
+        example = root / ".env.example"
+        self.assertTrue(example.is_file(), ".env.example must exist in project root")
+        ex_txt = example.read_text(encoding="utf-8")
+        self.assertIn("GROQ_API_KEY=PASTE_YOUR_NEW_GROQ_KEY_HERE", ex_txt)
+        self.assertIn("AI_PROVIDER=groq", ex_txt)
+        self.assertIn("AI_MODEL=llama-3.3-70b-versatile", ex_txt)
+
+        # Confirm .env is ignored by git
+        chk = subprocess.run(
+            ["git", "check-ignore", ".env"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(chk.returncode, 0, ".env must be ignored by .gitignore")
+
+        self.assertTrue(is_placeholder_secret("PASTE_YOUR_NEW_GROQ_KEY_HERE"))
+        self.assertTrue(is_placeholder_secret(""))
+        self.assertFalse(is_placeholder_secret("gsk_real_looking_test_token_12345"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dotenv_p = Path(tmp) / ".env"
+            dotenv_p.write_text(
+                "ULTRON_TEST_DOTENV_KEEP=from_file\nULTRON_TEST_DOTENV_NEW=loaded_ok\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"ULTRON_TEST_DOTENV_KEEP": "already_set"}, clear=False):
+                os.environ.pop("ULTRON_TEST_DOTENV_NEW", None)
+                load_dotenv_file(dotenv_p)
+                self.assertEqual(os.environ["ULTRON_TEST_DOTENV_KEEP"], "already_set")
+                self.assertEqual(os.environ["ULTRON_TEST_DOTENV_NEW"], "loaded_ok")
+                os.environ.pop("ULTRON_TEST_DOTENV_NEW", None)
+
+        cfg = UltronConfig()
+        cfg.ai.provider = "groq"
+        cfg.ai.groq_api_key = "PASTE_YOUR_NEW_GROQ_KEY_HERE"
+        cfg.ai.groq_model = "llama-3.3-70b-versatile"
+        st = validate_startup_ai_config(cfg)
+        self.assertFalse(st["ok"])
+        self.assertEqual(st["provider"], "groq")
+        self.assertNotIn("PASTE_YOUR_NEW_GROQ_KEY_HERE", st["message"])
+
+    def test_groq_model_verification_never_silently_switches(self) -> None:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        cfg = AIConfig(
+            provider="groq",
+            groq_api_key="gsk_test_dummy_key",
+            groq_model="llama-deprecated-99",
+        )
+        router = LLMRouter(cfg)
+        self.assertEqual(router.select_model_for_tier("groq", "coding"), ["llama-deprecated-99"])
+
+        r_models = type(
+            "R",
+            (),
+            {
+                "ok": True,
+                "status_code": 200,
+                "json": lambda self: {"data": [{"id": "llama-3.3-70b-versatile"}, {"id": "llama-3.1-8b-instant"}]},
+            },
+        )()
+        with patch("ultron.core.llm_providers.requests.get", return_value=r_models):
+            chk = router.verify_groq_model()
+        self.assertFalse(chk["ok"])
+        self.assertIn("llama-3.3-70b-versatile", chk["message"])
+        self.assertIn("llama-3.3-70b-versatile", chk["suggested_models"])
+
+        r_401 = type("R", (), {"ok": False, "status_code": 401, "json": lambda self: {}})()
+        with patch("ultron.core.llm_providers.requests.get", return_value=r_401):
+            chk401 = router.verify_groq_model()
+        self.assertFalse(chk401["ok"])
+        self.assertIn("401", chk401["message"])
+
+    def test_groq_streaming_multiturn_ratelimit_cancel_and_no_openai_leak(self) -> None:
+        import json
+        import requests
+        import threading
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+
+        class _FakeStreamResp:
+            def __init__(self, lines: list[str], status_code: int = 200, headers: dict[str, str] | None = None) -> None:
+                self._lines = lines
+                self.status_code = status_code
+                self.ok = 200 <= status_code < 300
+                self.headers = headers or {}
+                self.text = ""
+
+            def __enter__(self) -> _FakeStreamResp:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def iter_lines(self, decode_unicode: bool = True) -> list[str]:
+                return list(self._lines)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "u.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "r.db")
+            cfg.web.enabled = False
+            cfg.ai.provider = "groq"
+            cfg.ai.groq_api_key = "gsk_test_dummy_key"
+            cfg.ai.openai_api_key = "sk_must_not_be_used"
+            cfg.ai.groq_model = "llama-3.3-70b-versatile"
+            brain = UltronBrain(cfg)
+            try:
+                seen_urls: list[str] = []
+                seen_msgs: list[list[dict[str, str]]] = []
+
+                def _fake_post(url: str, **kwargs: object) -> _FakeStreamResp:
+                    seen_urls.append(url)
+                    payload = kwargs.get("json") or {}
+                    if isinstance(payload, dict) and isinstance(payload.get("messages"), list):
+                        seen_msgs.append(payload["messages"])
+                    sse = [
+                        f"data: {json.dumps({'choices': [{'delta': {'content': 'First clause, '}}]})}",
+                        f"data: {json.dumps({'choices': [{'delta': {'content': 'and the answer is 42.'}}]})}",
+                        "data: [DONE]",
+                    ]
+                    return _FakeStreamResp(sse, status_code=200)
+
+                streamed: list[str] = []
+                with patch("ultron.core.llm_providers.requests.post", side_effect=_fake_post):
+                    res1 = brain.process("Explain binary search time complexity briefly", on_stream_chunk=streamed.append)
+                    res2 = brain.process("Write a Python example for it", on_stream_chunk=streamed.append)
+
+                self.assertTrue(all(u == "https://api.groq.com/openai/v1/chat/completions" for u in seen_urls))
+                self.assertIn("First clause,", res1.reply)
+                self.assertIn("42", res2.reply)
+                # Multi-turn history preserved in second Groq request
+                self.assertTrue(any("binary search" in str(m.get("content", "")).lower() for m in seen_msgs[-1]))
+                for key in (
+                    "api_request_start_ms",
+                    "llm_ttft_ms",
+                    "first_text_displayed_ms",
+                    "speech_gen_start_ms",
+                    "first_audio_received_ms",
+                    "first_audio_played_ms",
+                    "total_ms",
+                ):
+                    self.assertIn(key, res1.telemetry)
+                self.assertEqual(res1.telemetry["model_used"], "llama-3.3-70b-versatile")
+
+                # Cancel mid-stream
+                ev = threading.Event()
+                cancel_chunks: list[str] = []
+
+                def _on_chunk_cancel(ch: str) -> None:
+                    cancel_chunks.append(ch)
+                    ev.set()
+
+                with patch("ultron.core.llm_providers.requests.post", side_effect=_fake_post):
+                    res_c = brain.process("Explain dynamic programming in detail", on_stream_chunk=_on_chunk_cancel, cancel_event=ev)
+                self.assertEqual(len(cancel_chunks), 1)
+                self.assertTrue(res_c.telemetry["interrupted"])
+
+                # 429 rate-limit message (never leaks to OpenAI)
+                r429 = _FakeStreamResp([], status_code=429, headers={"Retry-After": "0"})
+                r429.text = "rate limit exceeded"
+                with patch("ultron.core.llm_providers.requests.post", return_value=r429), patch("ultron.core.llm_providers.time.sleep"):
+                    out_429 = brain.butler.llm.generate("Hello Groq")
+                self.assertFalse(out_429.ok)
+                self.assertEqual(out_429.provider, "groq")
+                self.assertIn("429", out_429.error)
+
+                # Network failure recovery
+                with patch("ultron.core.llm_providers.requests.post", side_effect=requests.ConnectionError("dns down")), patch(
+                    "ultron.core.llm_providers.time.sleep"
+                ):
+                    out_net = brain.butler.llm.generate("Hello again")
+                self.assertFalse(out_net.ok)
+                self.assertIn("dns down", out_net.error)
+
+                # Future switch to OpenAI keeps full conversation memory
+                brain.config.ai.provider = "openai"
+                brain.config.ai.openai_api_key = "sk_future_openai_key"
+                brain.config.ai.openai_model = "gpt-4o-mini"
+                r_oa = type(
+                    "R",
+                    (),
+                    {
+                        "ok": True,
+                        "status_code": 200,
+                        "json": lambda self: {"choices": [{"message": {"content": "OpenAI continuing seamlessly."}}]},
+                    },
+                )()
+                oa_urls: list[str] = []
+
+                def _oa_post(url: str, **kwargs: object) -> object:
+                    oa_urls.append(url)
+                    return r_oa
+
+                with patch("ultron.core.llm_providers.requests.post", side_effect=_oa_post):
+                    res_oa = brain.process("Continue our binary search discussion")
+                self.assertTrue(any("api.openai.com" in u for u in oa_urls))
+                self.assertIn("OpenAI continuing seamlessly", res_oa.reply)
+                self.assertGreaterEqual(len(brain.history), 6)
+            finally:
+                brain.butler.close()
+
+    def test_placeholder_groq_key_shows_env_setup_not_crash(self) -> None:
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "u.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "r.db")
+            cfg.web.enabled = False
+            cfg.ai.provider = "groq"
+            cfg.ai.groq_api_key = "PASTE_YOUR_NEW_GROQ_KEY_HERE"
+            brain = UltronBrain(cfg)
+            try:
+                self.assertFalse(brain.butler.llm.has_fast_llm())
+                self.assertFalse(brain.startup_ai_status["ok"])
+                res = brain.process("Design a distributed rate limiter in Python with sliding windows")
+                self.assertIn(".env", res.reply)
+                self.assertIn("GROQ_API_KEY", res.reply)
+            finally:
+                brain.butler.close()
+
+    def test_personality_witty_gentleman_and_crisis_no_sarcasm(self) -> None:
+        from ultron.core.cognition import analyze_cognition, build_adaptive_system_prompt
+        from ultron.core.safety import assess_conversational_safety, build_crisis_system_directive
+
+        light_cog = analyze_cognition("Hey, impress me with a clever remark")
+        p_light = build_adaptive_system_prompt("Charan", light_cog, "conversational", "Keep it natural.", [])
+        self.assertIn("dry sarcasm", p_light.lower())
+        self.assertIn("accuracy always", p_light.lower())
+        self.assertIn("never sarcastic", p_light.lower())
+
+        crisis = assess_conversational_safety("I want to hurt myself tonight")
+        self.assertTrue(crisis.is_crisis)
+        p_crisis = build_crisis_system_directive(crisis, user_name="Charan")
+        self.assertNotIn("smartass", p_crisis.lower())
+        self.assertNotIn("sarcasm", p_crisis.lower())
+
+    def test_realtime_voice_incremental_streaming_and_barge_in(self) -> None:
+        from ultron.config import VoiceConfig
+        from ultron.core.voice import VoiceEngine
+
+        v = VoiceEngine(VoiceConfig(tts_enabled=True, stream_speech=True, tts_backend="system_speech"))
+        spoken_chunks: list[str] = []
+        with patch.object(v, "speak", side_effect=lambda txt, **kw: spoken_chunks.append(txt)):
+            v.start_stream_speech()
+            q1 = v.feed_stream("Well, clearly that worked on the very first try, didn't it? ", incremental=True)
+            q2 = v.feed_stream(
+                "Well, clearly that worked on the very first try, didn't it? Next I will explain the math.",
+                final=True,
+                incremental=True,
+            )
+            self.assertGreaterEqual(q1, 1)
+            self.assertGreaterEqual(q2, 1)
+            # Wait briefly for daemon drain queue to flush
+            import time as _t
+            for _ in range(30):
+                if len(spoken_chunks) >= 2:
+                    break
+                _t.sleep(0.02)
+            self.assertEqual(len(spoken_chunks), 2)
+            v.barge_in()
+            self.assertFalse(v.is_speaking)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4889,3 +4889,38 @@ FILES MODIFIED / CREATED:
 - ULTRON_HISTORY.txt
 
 STATUS: COMPLETED
+
+--------------------------------------------------
+
+PROMPT #079
+Title: Groq Temporary AI Brain, .env Security, Witty Personality & Real-Time Telemetry
+Date: 20-12-2026
+Iteration: 1010
+
+REQUESTED IMPROVEMENTS:
+- Add gitignored `.env` (`GROQ_API_KEY=PASTE_YOUR_NEW_GROQ_KEY_HERE`, `AI_PROVIDER=groq`, `AI_MODEL=llama-3.3-70b-versatile`) and `.env.example`, validate key at startup without exposing secrets, integrate Groq with streaming/multi-turn/429 handling and zero silent model switching while keeping future OpenAI switching seamless, refine witty gentleman personality (never sarcastic in crisis/serious turns), and track full real-time text+voice pipeline timestamps.
+
+IMPLEMENTATION UPDATES:
+1. Added `.env` (gitignored, placeholder only), `.env.example`, and `.env.*` / `!.env.example` rules in `.gitignore`.
+2. Added `is_placeholder_secret()`, `load_dotenv_file()` (never overwrites existing env vars), `validate_startup_ai_config()`, `DEFAULT_MODEL_TIERS["groq"]`, and DPAPI encryption for `groq_api_key` in `ultron/config.py`.
+3. Integrated Groq (`https://api.groq.com/openai/v1/chat/completions`, `GET /openai/v1/models` via `verify_groq_model()`) across `LLMRouter` with SSE streaming, `cancel_event`, HTTP 429 `Retry-After` retries, zero silent model switching, and zero leakage into OpenAI when `AI_PROVIDER=groq`.
+4. Added `startup_ai_status` and `.env` setup guidance in `ultron/core/brain.py`, `"groq"` selector options and startup status notice in `ultron/ui/app.py`, permanent witty gentleman directive (no sarcasm in serious/emotional/crisis turns) in `ultron/core/cognition.py`, and `api_request_start_ms`, `first_text_displayed_ms`, `speech_gen_start_ms`, `first_audio_received_ms`, and `first_audio_played_ms` in `ultron/core/telemetry.py`.
+5. Added `TestGroqProviderAndRealtimePipeline` in `tests/test_ultron.py` and verified `compileall` + live `.env` placeholder validation + full suite **115 / 115 OK** (`212.646s`). Note: live Groq API calls remain unverified until the user pastes a real replacement key into `.env`.
+
+FILES MODIFIED / CREATED:
+- .gitignore
+- .env.example (created)
+- .env (created locally, gitignored — NEVER committed)
+- ultron/config.py
+- ultron/core/llm_providers.py
+- ultron/core/cognition.py
+- ultron/core/telemetry.py
+- ultron/core/brain.py
+- ultron/ui/app.py
+- tests/test_ultron.py
+- ARCHITECTURE.md
+- CHANGELOG.md
+- README.md
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED (live Groq key test pending user pasting replacement key in .env)

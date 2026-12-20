@@ -13,7 +13,7 @@ from typing import Any, Iterator
 
 import requests
 
-from ultron.config import AIConfig, DEFAULT_MODEL_TIERS
+from ultron.config import AIConfig, DEFAULT_MODEL_TIERS, is_placeholder_secret
 from ultron.core.transformers_engine import TransformersEngine, is_transformers_available
 
 
@@ -32,6 +32,7 @@ class LLMResult:
 
 _RETRY_STATUS = {408, 429, 500, 502, 503, 529}
 _ORIG_REQUESTS_POST = requests.post
+_ORIG_REQUESTS_GET = requests.get
 
 
 def _retry_delay_seconds(resp: Any, attempt: int) -> float:
@@ -61,6 +62,56 @@ class LLMRouter:
             return self._http_session.post(url, **kwargs)
         return requests.post(url, **kwargs)
 
+    def _get(self, url: str, **kwargs: Any) -> Any:
+        """Use persistent HTTP keep-alive Session unless requests.get is patched by tests."""
+        if requests.get is _ORIG_REQUESTS_GET:
+            return self._http_session.get(url, **kwargs)
+        return requests.get(url, **kwargs)
+
+    def verify_groq_model(self, model: str = "") -> dict[str, Any]:
+        """Verify the configured Groq model exists via /models without silently switching."""
+        key = (getattr(self.config, "groq_api_key", "") or "").strip()
+        target = (model or getattr(self.config, "groq_model", "llama-3.3-70b-versatile") or "").strip()
+        if not key or is_placeholder_secret(key):
+            return {
+                "ok": False,
+                "model": target,
+                "suggested_models": [],
+                "message": "GROQ_API_KEY is missing or still set to placeholder text in .env.",
+            }
+        base = self._validate_http_base(getattr(self.config, "groq_base_url", "https://api.groq.com/openai/v1"))
+        if not base:
+            return {"ok": False, "model": target, "suggested_models": [], "message": "Invalid Groq base URL."}
+        try:
+            resp = self._get(
+                f"{base}/models",
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=15,
+            )
+            if resp.status_code == 401:
+                return {"ok": False, "model": target, "suggested_models": [], "message": "Invalid GROQ_API_KEY (HTTP 401 Unauthorized). Check your .env file."}
+            if not resp.ok:
+                return {"ok": False, "model": target, "suggested_models": [], "message": f"Groq model check failed (HTTP {resp.status_code})."}
+            data = resp.json().get("data") or []
+            ids = sorted(
+                str(item.get("id") or "").strip()
+                for item in data
+                if isinstance(item, dict) and str(item.get("id") or "").strip()
+            )
+            if target in ids:
+                return {"ok": True, "model": target, "available_models": ids, "suggested_models": [], "message": f"Groq model '{target}' is available."}
+            suggested = [m for m in ids if any(k in m.lower() for k in ("llama", "mixtral", "gemma", "qwen"))][:5] or ids[:5]
+            sug_txt = ", ".join(suggested) if suggested else "none returned"
+            return {
+                "ok": False,
+                "model": target,
+                "available_models": ids,
+                "suggested_models": suggested,
+                "message": f"Groq model '{target}' is unavailable. Update AI_MODEL in .env to an accessible model (suggested: {sug_txt}).",
+            }
+        except Exception as exc:
+            return {"ok": False, "model": target, "suggested_models": [], "message": f"Could not reach Groq to verify model: {exc}"}
+
     def select_model_for_tier(self, provider: str, route_tier: str = "normal") -> list[str]:
         """Return ordered [primary_model, fallback_model] list honoring centralized config overrides."""
         prov = (provider or "").lower().strip()
@@ -70,7 +121,12 @@ class LLMRouter:
         reg = DEFAULT_MODEL_TIERS.get(prov, {})
         allow_fb = bool(getattr(self.config, "allow_model_fallback", True))
 
-        if prov == "gemini":
+        if prov == "groq":
+            base = (getattr(self.config, "groq_model", "") or reg.get("smart", "llama-3.3-70b-versatile")).strip()
+            chosen = (overrides.get(tier_key) or base).strip()
+            # Never silently switch Groq models when user explicitly configured AI_MODEL
+            cands = [chosen]
+        elif prov == "gemini":
             base = (self.config.gemini_model or reg.get("smart", "gemini-3.5-flash-lite")).strip()
             chosen = (overrides.get(tier_key) or (base if tier_key == "smart" else reg.get(tier_key, base))).strip()
             cands = [chosen, base, "gemini-3.5-flash-lite"] if allow_fb else [chosen]
@@ -97,6 +153,16 @@ class LLMRouter:
     def audit_models(self) -> list[dict[str, Any]]:
         """Summarize model routing, streaming support, and readiness per provider."""
         return [
+            {
+                "provider": "groq",
+                "ready": bool((getattr(self.config, "groq_api_key", "") or "").strip() and not is_placeholder_secret(getattr(self.config, "groq_api_key", ""))),
+                "fast": self.select_model_for_tier("groq", "fast")[0],
+                "smart": self.select_model_for_tier("groq", "normal")[0],
+                "coding": self.select_model_for_tier("groq", "coding")[0],
+                "deep": self.select_model_for_tier("groq", "deep")[0],
+                "streaming": True,
+                "context_window": "131K tokens (llama-3.3-70b-versatile)",
+            },
             {
                 "provider": "gemini",
                 "ready": bool(self.config.gemini_api_key.strip()),
@@ -145,6 +211,11 @@ class LLMRouter:
         tf_status = self.transformers.status()
         return [
             {
+                "name": "groq",
+                "ready": bool((getattr(self.config, "groq_api_key", "") or "").strip() and not is_placeholder_secret(getattr(self.config, "groq_api_key", ""))),
+                "model": getattr(self.config, "groq_model", "llama-3.3-70b-versatile"),
+            },
+            {
                 "name": "claude",
                 "ready": bool(self.config.anthropic_api_key.strip()),
                 "model": self.config.claude_model,
@@ -176,6 +247,9 @@ class LLMRouter:
         selected = (self.config.provider or "auto").lower().strip()
         if selected == "offline":
             return False
+        if selected == "groq":
+            key = (getattr(self.config, "groq_api_key", "") or "").strip()
+            return bool(key and not is_placeholder_secret(key))
         if selected == "claude":
             return bool(self.config.anthropic_api_key.strip())
         if selected == "gemini":
@@ -187,7 +261,8 @@ class LLMRouter:
         if selected == "transformers":
             return is_transformers_available()
         return (
-            bool(self.config.anthropic_api_key.strip())
+            bool((getattr(self.config, "groq_api_key", "") or "").strip() and not is_placeholder_secret(getattr(self.config, "groq_api_key", "")))
+            or bool(self.config.anthropic_api_key.strip())
             or bool(self.config.gemini_api_key.strip())
             or bool(self.config.openai_api_key.strip())
             or self._is_ollama_up()
@@ -238,7 +313,7 @@ class LLMRouter:
 
         # In 'auto' mode, never auto-download/load heavy local Transformers weights unprompted
         if selected == "auto":
-            order = ["claude", "gemini", "openai", "ollama"]
+            order = ["groq", "claude", "gemini", "openai", "ollama"]
         else:
             order = [selected]
 
@@ -277,6 +352,19 @@ class LLMRouter:
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
     ) -> LLMResult:
+        if provider == "groq":
+            g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
+            g_model = (getattr(self.config, "groq_model", "llama-3.3-70b-versatile") or "llama-3.3-70b-versatile").strip()
+            if not g_key or is_placeholder_secret(g_key):
+                return LLMResult(
+                    ok=False,
+                    provider="groq",
+                    model=g_model,
+                    requested_model=g_model,
+                    error="" if allow_unconfigured_skip else "GROQ_API_KEY is missing or still set to placeholder text in .env.",
+                )
+            return self._call_groq(prompt, system_prompt, temperature, max_tokens, messages=messages, route_tier=route_tier)
+
         if provider == "claude":
             if not self.config.anthropic_api_key.strip():
                 return LLMResult(ok=False, provider="claude", model=self.config.claude_model, error="" if allow_unconfigured_skip else "Anthropic API key not configured.")
@@ -323,6 +411,72 @@ class LLMRouter:
                 return LLMResult(ok=False, provider="transformers", model=self.config.transformers_model, error=str(exc))
 
         return LLMResult(ok=False, provider=provider, model="", error=f"Unknown provider '{provider}'.")
+
+    def _call_groq(
+        self,
+        prompt: str,
+        system_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        messages: list[dict[str, str]] | None = None,
+        route_tier: str = "normal",
+    ) -> LLMResult:
+        """Call Groq's official OpenAI-compatible chat completions endpoint (never OpenAI Responses API)."""
+        base = self._validate_http_base(getattr(self.config, "groq_base_url", "https://api.groq.com/openai/v1"))
+        g_model = self.select_model_for_tier("groq", route_tier)[0]
+        g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
+        if not base:
+            return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error="Invalid Groq base URL scheme.")
+        if not g_key or is_placeholder_secret(g_key):
+            return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error="GROQ_API_KEY is missing or still set to placeholder text in .env.")
+        url = f"{base}/chat/completions"
+        msg_list = [{"role": "system", "content": system_prompt}] if system_prompt else []
+        msg_list.extend(messages or [{"role": "user", "content": prompt}])
+        last_err = ""
+        for attempt in range(2):
+            try:
+                resp = self._post(
+                    url,
+                    headers={"Authorization": f"Bearer {g_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": g_model,
+                        "messages": msg_list,
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                    },
+                    timeout=30,
+                )
+                status = int(getattr(resp, "status_code", 200 if getattr(resp, "ok", False) else 0) or 0)
+                if status == 401:
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error="Invalid GROQ_API_KEY (HTTP 401 Unauthorized).")
+                if status == 404:
+                    check = self.verify_groq_model(g_model)
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error=check["message"])
+                if status in _RETRY_STATUS and attempt == 0:
+                    time.sleep(_retry_delay_seconds(resp, attempt))
+                    continue
+                if status == 429:
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error="Groq free-tier rate limit reached (HTTP 429). Please wait a moment and retry.")
+                if not resp.ok:
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error=f"HTTP {status}: {resp.text[:300]}")
+                data = resp.json()
+                choices = data.get("choices") or []
+                msg_obj = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
+                txt = str(msg_obj.get("content") or "").strip()
+                return LLMResult(
+                    ok=bool(txt),
+                    provider="groq",
+                    model=g_model,
+                    requested_model=g_model,
+                    text=txt,
+                    error="" if txt else "Empty response content from Groq.",
+                )
+            except Exception as exc:
+                last_err = str(exc)
+                if attempt == 0:
+                    time.sleep(0.4)
+                    continue
+        return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error=last_err)
 
     def _call_claude(
         self,
@@ -833,9 +987,9 @@ class LLMRouter:
         cancel_event: Any = None,
         route_tier: str = "normal",
     ) -> Iterator[str]:
-        """Yield streamed text chunks from Claude, Gemini, OpenAI, or Ollama with full multi-turn support."""
+        """Yield streamed text chunks from Groq, Claude, Gemini, OpenAI, or Ollama with full multi-turn support."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
-        order = ["claude", "gemini", "openai", "ollama"] if selected == "auto" else [selected]
+        order = ["groq", "claude", "gemini", "openai", "ollama"] if selected == "auto" else [selected]
         clean_msgs = [
             {"role": "assistant" if str(m.get("role", "user")).lower() == "assistant" else "user", "content": str(m.get("content", ""))}
             for m in (messages or [{"role": "user", "content": prompt}])
@@ -843,6 +997,56 @@ class LLMRouter:
         ] or [{"role": "user", "content": prompt}]
 
         for prov in order:
+            if prov == "groq":
+                g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
+                if g_key and not is_placeholder_secret(g_key):
+                    base = self._validate_http_base(getattr(self.config, "groq_base_url", "https://api.groq.com/openai/v1"))
+                    if base:
+                        g_model = self.select_model_for_tier("groq", route_tier)[0]
+                        for attempt in range(2):
+                            yielded = False
+                            try:
+                                msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + clean_msgs
+                                with self._post(
+                                    f"{base}/chat/completions",
+                                    headers={"Authorization": f"Bearer {g_key}", "Content-Type": "application/json"},
+                                    json={"model": g_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
+                                    stream=True,
+                                    timeout=30,
+                                ) as r:
+                                    status = int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)
+                                    if status in {401, 404}:
+                                        break
+                                    if status in _RETRY_STATUS and attempt == 0:
+                                        time.sleep(_retry_delay_seconds(r, attempt))
+                                        continue
+                                    if r.ok:
+                                        for raw in r.iter_lines(decode_unicode=True):
+                                            if cancel_event is not None and cancel_event.is_set():
+                                                return
+                                            if raw and raw.startswith("data: ") and raw != "data: [DONE]":
+                                                try:
+                                                    ev = json.loads(raw[6:])
+                                                    if not isinstance(ev, dict):
+                                                        continue
+                                                    choices = ev.get("choices") or []
+                                                    if choices and isinstance(choices[0], dict):
+                                                        delta = choices[0].get("delta")
+                                                        if isinstance(delta, dict):
+                                                            txt = str(delta.get("content") or "")
+                                                            if txt:
+                                                                yielded = True
+                                                                yield txt
+                                                except (ValueError, KeyError, IndexError):
+                                                    continue
+                                        if yielded:
+                                            return
+                                    break
+                            except Exception:
+                                if yielded or attempt >= 1:
+                                    break
+                                time.sleep(0.4)
+
             if prov == "claude" and self.config.anthropic_api_key.strip():
                 claude_models = self.select_model_for_tier("claude", route_tier)
                 for m_idx, c_model in enumerate(claude_models):

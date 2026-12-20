@@ -29,10 +29,15 @@ class TurnTelemetry:
     prompt_preview: str = ""
     intent_ms: float = 0.0
     memory_ms: float = 0.0
+    api_request_start_ms: float = 0.0
     llm_ttft_ms: float = 0.0
+    first_text_displayed_ms: float = 0.0
     llm_total_ms: float = 0.0
+    speech_gen_start_ms: float = 0.0
     tts_init_ms: float = 0.0
+    first_audio_received_ms: float = 0.0
     tts_first_audio_ms: float = 0.0
+    first_audio_played_ms: float = 0.0
     tts_total_ms: float = 0.0
     audio_queue_delay_ms: float = 0.0
     total_ms: float = 0.0

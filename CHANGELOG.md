@@ -1,6 +1,17 @@
 # ULTRON Changelog
 
-## [Unreleased] — High-Intelligence & Quality-Control Upgrade (20-12-2026)
+## [Unreleased] — Groq Temporary AI Brain & Real-Time Pipeline Upgrade (20-12-2026)
+
+### Added
+- **Secure `.env` & Startup Validation (`ultron/config.py`, `.env.example`, `.gitignore`)**: Added stdlib `load_dotenv_file()` (never overwrites existing environment variables), `is_placeholder_secret()`, and `validate_startup_ai_config()` plus DPAPI protection for `groq_api_key`. Created `.env.example` (placeholders only) and gitignored `.env` / `.env.*` (`!.env.example` tracked).
+- **Groq Provider Integration (`ultron/core/llm_providers.py`, `ultron/core/brain.py`, `ultron/ui/app.py`)**: Added Groq support against `https://api.groq.com/openai/v1/chat/completions` (`llama-3.3-70b-versatile` default), SSE streaming with `cancel_event`, HTTP `429` `Retry-After` backoff, `verify_groq_model()` (`GET /openai/v1/models`) suggesting accessible alternatives instead of silently switching models, startup notice in `UltronWindow` when `.env` key is missing/placeholder, and `"groq"` selector entries in Settings and sidebar combos.
+- **Stage Latency Timestamps (`ultron/core/telemetry.py`, `ultron/core/brain.py`, `ultron/ui/app.py`)**: Added `api_request_start_ms`, `first_text_displayed_ms`, `speech_gen_start_ms`, `first_audio_received_ms`, and `first_audio_played_ms` to `TurnTelemetry`.
+- **Groq & Real-Time Regression Suite (`tests/test_ultron.py`)**: Added `TestGroqProviderAndRealtimePipeline` (6 tests covering `.env`/`.gitignore`, model verification, SSE multi-turn/cancel/429/network failure/no OpenAI leak, placeholder startup guidance, witty-gentleman vs crisis zero-sarcasm directives, and incremental voice streaming + `barge_in()`). Full suite verified **115 / 115 OK**.
+
+### Changed
+- Updated `BEHAVIOUR_MODES["ultron_classic"]` and `build_adaptive_system_prompt()` in `ultron/core/cognition.py` to permanent witty, confident gentleman with light dry sarcasm during casual conversation (immediately dropping sarcasm during serious, distressing, or crisis moments; accuracy always beats wit).
+
+## Previous Upgrade — High-Intelligence & Quality-Control Upgrade (20-12-2026)
 
 ### Added
 - **Centralized Model Registry (`ultron/config.py`)**: Added `DEFAULT_MODEL_TIERS` (`fast`, `smart`, `coding`, `deep` for Gemini, Claude, OpenAI, and Ollama), `AIConfig.model_profiles` JSON overrides, `allow_model_fallback`, and `disclose_model_fallback`.

@@ -356,7 +356,7 @@ class SettingsDialog(QDialog):
         ai_form = QFormLayout(ai_tab)
         ai_form.setSpacing(8)
         self.provider_combo = QComboBox()
-        self.provider_combo.addItems(["auto", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
+        self.provider_combo.addItems(["auto", "groq", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
         self.provider_combo.setCurrentText(cfg.ai.provider)
         self.behaviour_combo = QComboBox()
         self.behaviour_combo.addItems(list(BEHAVIOUR_MODES.keys()))
@@ -757,6 +757,8 @@ class UltronWindow(QMainWindow):
         self._last_stream_render: float = 0.0
         self._hotkey_registered = False
         self._query_started_at: float = 0.0
+        self._ui_first_text_displayed_ms: float = 0.0
+        self._ui_speech_gen_start_ms: float = 0.0
         self._compact_mode = False
         self._sidebar_open = True
         self._inspector_open = False
@@ -805,6 +807,11 @@ class UltronWindow(QMainWindow):
         self._start_ipc_and_hotkey()
         self._start_proactive_monitor()
         self.voice.warmup()
+        ai_status = getattr(self.brain, "startup_ai_status", None) or {}
+        if not ai_status.get("ok", True) and ai_status.get("message"):
+            self._set_status(str(ai_status["message"]), "#f59e0b", state="idle")
+            if hasattr(self, "toast"):
+                self.toast.show_toast(str(ai_status["message"]), kind="info", duration_ms=6500)
 
     def butler_initial_greeting(self) -> None:
         """Retained for compatibility; the chat canvas now provides the empty-state welcome."""
@@ -861,7 +868,7 @@ class UltronWindow(QMainWindow):
         prov_lbl = QLabel("MODEL")
         prov_lbl.setObjectName("SectionLabel")
         self.quick_provider_combo = QComboBox()
-        self.quick_provider_combo.addItems(["auto", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
+        self.quick_provider_combo.addItems(["auto", "groq", "claude", "gemini", "openai", "ollama", "transformers", "offline"])
         self.quick_provider_combo.setCurrentText(self.cfg.ai.provider)
         self.quick_provider_combo.currentTextChanged.connect(self._on_quick_provider_changed)
 
@@ -2188,6 +2195,8 @@ class UltronWindow(QMainWindow):
         if self._cancel_event is not None:
             self._cancel_event.set()
         self._query_started_at = time.monotonic()
+        self._ui_first_text_displayed_ms = 0.0
+        self._ui_speech_gen_start_ms = 0.0
         self._append_message("YOU", text)
         auto_mode = bool(hasattr(self, "goal_mode_btn") and self.goal_mode_btn.isChecked())
         self._set_status(
@@ -2336,6 +2345,8 @@ class UltronWindow(QMainWindow):
                 incremental=True,
             )
             if queued > 0:
+                if self._ui_speech_gen_start_ms == 0.0 and self._query_started_at:
+                    self._ui_speech_gen_start_ms = round((time.monotonic() - self._query_started_at) * 1000.0, 2)
                 if hasattr(self, "voice_bar"):
                     self.voice_bar.set_mode("speaking", "Speaking response…")
                 if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
@@ -2345,6 +2356,8 @@ class UltronWindow(QMainWindow):
             return
         self._last_stream_render = now
         self.chat_view.update_stream(partial)
+        if self._ui_first_text_displayed_ms == 0.0 and self._query_started_at:
+            self._ui_first_text_displayed_ms = round((now - self._query_started_at) * 1000.0, 2)
         self._set_status("Responding…", "#38bdf8", state="responding")
 
     def _on_mic_clicked(self) -> None:
@@ -2384,6 +2397,17 @@ class UltronWindow(QMainWindow):
             self.stop_btn.hide()
             self.send_btn.show()
         elapsed = max(0.01, time.monotonic() - self._query_started_at) if self._query_started_at else 0.0
+        if isinstance(getattr(res, "telemetry", None), dict):
+            if self._ui_first_text_displayed_ms > 0.0:
+                res.telemetry["first_text_displayed_ms"] = self._ui_first_text_displayed_ms
+            if self._ui_speech_gen_start_ms > 0.0:
+                res.telemetry["speech_gen_start_ms"] = self._ui_speech_gen_start_ms
+            tts_m = getattr(self.voice, "last_tts_metrics", None) or {}
+            first_aud = float(tts_m.get("tts_first_audio_ms") or 0.0)
+            if first_aud > 0.0:
+                res.telemetry["tts_first_audio_ms"] = first_aud
+                res.telemetry["first_audio_received_ms"] = round(self._ui_speech_gen_start_ms + first_aud, 2)
+                res.telemetry["first_audio_played_ms"] = round(self._ui_speech_gen_start_ms + first_aud, 2)
         ttft_ms = float((getattr(res, "telemetry", None) or {}).get("llm_ttft_ms") or 0.0)
         if elapsed > 0 and ttft_ms > 0:
             speed_badge = f"{elapsed:.2f}s · TTFT {ttft_ms / 1000.0:.2f}s"

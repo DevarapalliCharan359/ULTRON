@@ -15,6 +15,64 @@ DEFAULT_DB_PATH = CONFIG_DIR / "ultron.db"
 DEFAULT_RAG_DB_PATH = CONFIG_DIR / "rag.db"
 
 
+def is_placeholder_secret(value: str | None) -> bool:
+    """Return True when an API key value is empty or an unedited template placeholder."""
+    clean = (value or "").strip()
+    if not clean:
+        return True
+    low = clean.lower()
+    return (
+        "paste_your_" in low
+        or low.startswith("your_")
+        or low.endswith("_here")
+        or low in {"changeme", "placeholder", "none", "null"}
+    )
+
+
+def load_dotenv_file(dotenv_path: Path) -> int:
+    """Load KEY=VALUE entries from .env into os.environ without overwriting existing variables."""
+    if not dotenv_path.is_file():
+        return 0
+    loaded = 0
+    try:
+        for raw in dotenv_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if not key or key in os.environ:
+                continue
+            os.environ[key] = val
+            loaded += 1
+    except OSError:
+        return loaded
+    return loaded
+
+
+def validate_startup_ai_config(cfg: UltronConfig) -> dict[str, Any]:
+    """Validate active AI provider key presence without exposing secret values."""
+    prov = (cfg.ai.provider or "auto").strip().lower()
+    if prov == "groq":
+        raw_env = os.environ.get("GROQ_API_KEY", "")
+        key = (cfg.ai.groq_api_key or "").strip()
+        if not key or is_placeholder_secret(key):
+            reason = (
+                "GROQ_API_KEY still contains placeholder text in .env. Paste your real Groq API key into .env and restart ULTRON."
+                if raw_env and is_placeholder_secret(raw_env)
+                else "GROQ_API_KEY is missing. Add your Groq API key to .env (AI_PROVIDER=groq) and restart ULTRON."
+            )
+            return {"ok": False, "provider": "groq", "model": cfg.ai.groq_model, "message": reason}
+        return {"ok": True, "provider": "groq", "model": cfg.ai.groq_model, "message": f"Groq configured ({cfg.ai.groq_model})."}
+    if prov == "openai":
+        key = (cfg.ai.openai_api_key or "").strip()
+        if not key or is_placeholder_secret(key):
+            return {"ok": False, "provider": "openai", "model": cfg.ai.openai_model, "message": "OPENAI_API_KEY is missing or placeholder."}
+        return {"ok": True, "provider": "openai", "model": cfg.ai.openai_model, "message": f"OpenAI configured ({cfg.ai.openai_model})."}
+    return {"ok": True, "provider": prov, "model": "", "message": f"Active provider: {prov}."}
+
+
 @dataclass
 class EmailConfig:
     """SMTP/IMAP configuration for the Email skill."""
@@ -51,6 +109,12 @@ class VoiceConfig:
 
 
 DEFAULT_MODEL_TIERS: dict[str, dict[str, str]] = {
+    "groq": {
+        "fast": "llama-3.3-70b-versatile",
+        "smart": "llama-3.3-70b-versatile",
+        "coding": "llama-3.3-70b-versatile",
+        "deep": "llama-3.3-70b-versatile",
+    },
     "gemini": {
         "fast": "gemini-3.5-flash-lite",
         "smart": "gemini-3.5-flash-lite",
@@ -82,7 +146,10 @@ DEFAULT_MODEL_TIERS: dict[str, dict[str, str]] = {
 class AIConfig:
     """Centralized LLM, Transformers, and RAG backend configuration."""
 
-    provider: str = "auto"  # auto | claude | gemini | openai | ollama | transformers | offline
+    provider: str = "auto"  # auto | groq | claude | gemini | openai | ollama | transformers | offline
+    groq_api_key: str = ""
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_model: str = "llama-3.3-70b-versatile"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     anthropic_api_key: str = ""
@@ -229,21 +296,44 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
     # Decrypt DPAPI-protected credentials cleanly into memory
     from ultron.core.secrets import unprotect_secret
 
+    cfg.ai.groq_api_key = unprotect_secret(cfg.ai.groq_api_key)
     cfg.ai.gemini_api_key = unprotect_secret(cfg.ai.gemini_api_key)
     cfg.ai.anthropic_api_key = unprotect_secret(cfg.ai.anthropic_api_key)
     cfg.ai.openai_api_key = unprotect_secret(cfg.ai.openai_api_key)
     cfg.email.app_password = unprotect_secret(cfg.email.app_password)
 
-    # Environment overrides
+    # Load project-root .env securely without overwriting already-set environment variables
+    load_dotenv_file(Path(__file__).resolve().parent.parent / ".env")
+
+    # Environment overrides (AI_PROVIDER / AI_MODEL / API keys)
+    env_provider = (os.environ.get("AI_PROVIDER") or "").strip().lower()
+    if env_provider in {"auto", "groq", "claude", "gemini", "openai", "ollama", "transformers", "offline"}:
+        cfg.ai.provider = env_provider
+    env_model = (os.environ.get("AI_MODEL") or "").strip()
+    env_groq = (os.environ.get("GROQ_API_KEY") or "").strip()
+    if env_groq and not is_placeholder_secret(env_groq):
+        cfg.ai.groq_api_key = env_groq
+    if env_model:
+        if cfg.ai.provider == "groq":
+            cfg.ai.groq_model = env_model
+        elif cfg.ai.provider == "openai":
+            cfg.ai.openai_model = env_model
+        elif cfg.ai.provider == "gemini":
+            cfg.ai.gemini_model = env_model
+        elif cfg.ai.provider == "claude":
+            cfg.ai.claude_model = env_model
     env_gemini = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if env_gemini and not cfg.ai.gemini_api_key:
+    if env_gemini and not cfg.ai.gemini_api_key and not is_placeholder_secret(env_gemini):
         cfg.ai.gemini_api_key = env_gemini
     env_claude = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_API_KEY")
-    if env_claude and not cfg.ai.anthropic_api_key:
+    if env_claude and not cfg.ai.anthropic_api_key and not is_placeholder_secret(env_claude):
         cfg.ai.anthropic_api_key = env_claude
     env_openai = os.environ.get("OPENAI_API_KEY")
-    if env_openai and not cfg.ai.openai_api_key:
+    if env_openai and not cfg.ai.openai_api_key and not is_placeholder_secret(env_openai):
         cfg.ai.openai_api_key = env_openai
+    env_openai_model = (os.environ.get("OPENAI_MODEL") or "").strip()
+    if env_openai_model and cfg.ai.provider == "openai":
+        cfg.ai.openai_model = env_openai_model
     if os.environ.get("ULTRON_EMAIL") and not cfg.email.email_address:
         cfg.email.email_address = os.environ["ULTRON_EMAIL"]
     if os.environ.get("ULTRON_EMAIL_PASSWORD") and not cfg.email.app_password:
@@ -264,7 +354,7 @@ def save_config(cfg: UltronConfig, path: Path = CONFIG_PATH) -> None:
     payload = asdict(cfg)
     ai_sec = payload.get("ai")
     if isinstance(ai_sec, dict):
-        for k in ("gemini_api_key", "anthropic_api_key", "openai_api_key"):
+        for k in ("groq_api_key", "gemini_api_key", "anthropic_api_key", "openai_api_key"):
             if ai_sec.get(k):
                 ai_sec[k] = protect_secret(str(ai_sec[k]))
     email_sec = payload.get("email")

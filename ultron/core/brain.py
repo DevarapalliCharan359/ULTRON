@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ultron.config import UltronConfig, save_config
+from ultron.config import UltronConfig, save_config, validate_startup_ai_config
 from ultron.core.agent_builder import AgentBuilder
 from ultron.core.butler import AIButler
 from ultron.core.llm_providers import extract_json_object
@@ -120,6 +120,7 @@ class UltronBrain:
         self._bg_threads: list[threading.Thread] = []
         self.perf = PerformanceTracker(Path(config.butler.db_path).parent / "performance.jsonl")
         self.last_telemetry: TurnTelemetry | None = None
+        self.startup_ai_status: dict[str, Any] = validate_startup_ai_config(config)
         orig_butler_close = self.butler.close
 
         def _close_all() -> None:
@@ -520,15 +521,37 @@ class UltronBrain:
         # 4. Honest diagnostic fallback (never hide LLM / coding errors behind generic welcome text)
         active_prov = (self.config.ai.provider or "auto").lower().strip()
         if not self.butler.llm.has_fast_llm() and (len(text.split()) >= 5 or "\n" in text):
+            if active_prov == "groq":
+                prov_note = (
+                    str(self.startup_ai_status.get("message") or "")
+                    or "Active AI provider **`groq`** is missing a valid `GROQ_API_KEY` in `.env`"
+                )
+                reply = (
+                    f"I couldn't reach Groq yet because {prov_note}\n\n"
+                    "**Setup steps:**\n"
+                    "- Open `.env` in the ULTRON project root folder.\n"
+                    "- Replace `PASTE_YOUR_NEW_GROQ_KEY_HERE` with your real Groq API key (`GROQ_API_KEY=...`).\n"
+                    "- Keep `AI_PROVIDER=groq` and `AI_MODEL=llama-3.3-70b-versatile`, then restart ULTRON.\n"
+                    "- To switch to OpenAI later, set `AI_PROVIDER=openai`, `OPENAI_API_KEY=...`, and `OPENAI_MODEL=gpt-4o-mini`."
+                )
+                return self._finalize(
+                    BrainResponse(
+                        reply=reply,
+                        speak_text="Please add your Groq API key to the dot env file and restart Ultron so I can answer directly.",
+                    ),
+                    user_text=text,
+                    action_name="unconfigured_llm",
+                    ok=False,
+                )
             prov_note = (
                 f"Active AI provider **`{active_prov}`** does not have an API key or local backend ready right now"
-                if active_prov in {"gemini", "claude", "openai", "ollama"}
-                else "No cloud API key (Gemini/Claude/OpenAI) or running Ollama backend is currently active"
+                if active_prov in {"groq", "gemini", "claude", "openai", "ollama"}
+                else "No cloud API key (Groq/Gemini/Claude/OpenAI) or running Ollama backend is currently active"
             )
             reply = (
                 f"I couldn't solve this request yet because {prov_note}, and offline web lookup didn't find a direct solution.\n\n"
                 "**To enable full coding & reasoning answers:**\n"
-                "- Paste your API key in **Settings → AI & RAG** (Gemini, Claude, or OpenAI) and click **Save**, **or**\n"
+                "- Configure `GROQ_API_KEY` in `.env` (with `AI_PROVIDER=groq`), or paste an API key in **Settings → AI Models** (Groq, Gemini, Claude, or OpenAI) and click **Save**, **or**\n"
                 "- Switch Brain to `ollama` (if running locally) or run `use transformers` for local offline HuggingFace generation."
             )
             return self._finalize(
@@ -763,7 +786,12 @@ class UltronBrain:
         chunks: list[str] = []
         stopped = False
         t_llm_start = time.perf_counter()
+        api_request_start_ms = round((t_llm_start - t_turn_start) * 1000.0, 2) if t_turn_start else 0.0
         llm_ttft_ms = 0.0
+        first_text_ms = 0.0
+        active_prov = (self.config.ai.provider or "auto").strip().lower()
+        tier_models = self.butler.llm.select_model_for_tier(active_prov, route_tier) if active_prov in {"groq", "claude", "gemini", "openai", "ollama"} else []
+        stream_model_used = tier_models[0] if tier_models else ""
         for ch in self.butler.llm.generate_stream(
             text,
             system_prompt=sys_prompt,
@@ -778,6 +806,7 @@ class UltronBrain:
                 break
             if llm_ttft_ms == 0.0:
                 llm_ttft_ms = round((time.perf_counter() - t_llm_start) * 1000.0, 2)
+                first_text_ms = round((time.perf_counter() - t_turn_start) * 1000.0, 2) if t_turn_start else llm_ttft_ms
             chunks.append(ch)
             on_stream_chunk(ch)
             if cancel_event is not None and cancel_event.is_set():
@@ -795,8 +824,11 @@ class UltronBrain:
                 route_tier=route_tier,
                 intent_ms=intent_ms,
                 memory_ms=memory_ms,
+                api_request_start_ms=api_request_start_ms,
                 llm_ttft_ms=llm_ttft_ms,
+                first_text_displayed_ms=first_text_ms,
                 llm_total_ms=llm_total_ms,
+                model_used=stream_model_used,
                 interrupted=True,
                 t_turn_start=t_turn_start,
             )
@@ -811,8 +843,11 @@ class UltronBrain:
             route_tier=route_tier,
             intent_ms=intent_ms,
             memory_ms=memory_ms,
+            api_request_start_ms=api_request_start_ms,
             llm_ttft_ms=llm_ttft_ms,
+            first_text_displayed_ms=first_text_ms,
             llm_total_ms=llm_total_ms,
+            model_used=stream_model_used,
             t_turn_start=t_turn_start,
         )
 
@@ -826,8 +861,13 @@ class UltronBrain:
         route_tier: str = "normal",
         intent_ms: float = 0.0,
         memory_ms: float = 0.0,
+        api_request_start_ms: float = 0.0,
         llm_ttft_ms: float = 0.0,
+        first_text_displayed_ms: float = 0.0,
         llm_total_ms: float = 0.0,
+        speech_gen_start_ms: float = 0.0,
+        first_audio_received_ms: float = 0.0,
+        first_audio_played_ms: float = 0.0,
         model_used: str = "",
         fallback_from: str = "",
         interrupted: bool = False,
@@ -904,8 +944,13 @@ class UltronBrain:
             prompt_preview=(user_text or "")[:80],
             intent_ms=intent_ms,
             memory_ms=memory_ms,
+            api_request_start_ms=api_request_start_ms,
             llm_ttft_ms=llm_ttft_ms,
+            first_text_displayed_ms=first_text_displayed_ms,
             llm_total_ms=llm_total_ms,
+            speech_gen_start_ms=speech_gen_start_ms,
+            first_audio_received_ms=first_audio_received_ms,
+            first_audio_played_ms=first_audio_played_ms,
             total_ms=total_ms,
             quality_score=qc_score,
             quality_flags=qc_flags,
