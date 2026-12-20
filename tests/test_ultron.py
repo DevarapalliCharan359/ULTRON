@@ -4690,5 +4690,162 @@ class TestGroqProviderAndRealtimePipeline(unittest.TestCase):
             self.assertFalse(v.is_speaking)
 
 
+class TestAIProviderVerificationSystem(unittest.TestCase):
+    """Verify active provider badge, exact model ID, status states, diagnostic endpoint, secret-free logs, and no silent switching."""
+
+    def test_sanitize_and_classify_provider_errors(self) -> None:
+        from ultron.core.provider_verify import classify_provider_error, sanitize_log_text
+
+        fake_gsk = "gsk_" + ("TEST" * 6)
+        fake_sk = "sk-" + ("test" * 7)
+        raw = f"Authorization: Bearer {fake_gsk} api_key={fake_sk}"
+        clean = sanitize_log_text(raw)
+        self.assertNotIn(fake_gsk, clean)
+        self.assertNotIn(fake_sk, clean)
+        self.assertIn("[REDACTED]", clean)
+
+        self.assertEqual(classify_provider_error(401, "Unauthorized")["error_kind"], "auth")
+        self.assertEqual(classify_provider_error(403, "Forbidden")["error_kind"], "auth")
+        self.assertEqual(classify_provider_error(402, "insufficient_quota")["error_kind"], "quota")
+        self.assertEqual(classify_provider_error(429, "Rate limit exceeded")["error_kind"], "rate_limit")
+        self.assertEqual(classify_provider_error(404, "model not found")["error_kind"], "model_unavailable")
+        self.assertEqual(classify_provider_error(0, "Connection timed out")["error_kind"], "network")
+
+    def test_no_silent_switch_single_error_hit_and_diagnostic_endpoint(self) -> None:
+        import json
+        import urllib.request
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.core.provider_verify import ProviderDiagnosticServer, STATUS_CONNECTED, STATUS_ERROR
+
+        class _FakeSSE:
+            def __init__(self, lines: list[str], status_code: int = 200, text: str = "") -> None:
+                self._lines = lines
+                self.status_code = status_code
+                self.ok = 200 <= status_code < 300
+                self.text = text
+                self.headers = {}
+                self.encoding = None
+
+            def __enter__(self) -> _FakeSSE:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def iter_lines(self, decode_unicode: bool = True) -> list[str]:
+                return list(self._lines)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "u.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "r.db")
+            cfg.web.enabled = True
+            cfg.ai.provider = "auto"
+            cfg.ai.groq_api_key = "gsk_" + "VERIFY_DUMMY_999"
+            cfg.ai.groq_model = "openai/gpt-oss-120b"
+            cfg.ai.openai_api_key = "sk-" + "NEVER_OPENAI_999"
+            brain = UltronBrain(cfg)
+            srv = ProviderDiagnosticServer(brain.get_provider_diagnostics, brain.get_provider_request_logs, port=0)
+            try:
+                self.assertTrue(srv.start())
+                # 1. Success stream updates status -> CONNECTED and records exact handler & latency
+                ok_sse = _FakeSSE(
+                    [
+                        f"data: {json.dumps({'choices': [{'delta': {'content': 'Verified Groq ok.'}}]})}",
+                        "data: [DONE]",
+                    ],
+                    status_code=200,
+                )
+                calls: list[str] = []
+
+                def _ok_post(url: str, **kwargs: object) -> _FakeSSE:
+                    calls.append(url)
+                    return ok_sse
+
+                with patch("ultron.core.llm_providers.requests.post", side_effect=_ok_post):
+                    res_ok = brain.process("Explain what DNS does in one line", on_stream_chunk=lambda _c: None)
+                self.assertEqual(len(calls), 1)
+                self.assertIn("api.groq.com", calls[0])
+                self.assertEqual(res_ok.provider, "groq")
+                self.assertEqual(res_ok.model, "openai/gpt-oss-120b")
+                self.assertEqual(res_ok.connection_status, STATUS_CONNECTED)
+
+                # 2. Auth failure (401) makes ONE call, never switches to OpenAI or web search, sets ERROR
+                calls.clear()
+                r401 = _FakeSSE([], status_code=401, text="invalid api key " + cfg.ai.groq_api_key)
+                with patch("ultron.core.llm_providers.requests.post", side_effect=lambda u, **k: (calls.append(u), r401)[1]), patch(
+                    "ultron.skills.web_agent.answer_with_web_surf"
+                ) as m_web:
+                    res_err = brain.process("Explain TCP three way handshake", on_stream_chunk=lambda _c: None)
+                self.assertEqual(len(calls), 1, "Must not double-call or silently switch provider on 401")
+                self.assertIn("api.groq.com", calls[0])
+                m_web.assert_not_called()
+                self.assertEqual(res_err.connection_status, STATUS_ERROR)
+                self.assertEqual(res_err.error_kind, "auth")
+                self.assertNotIn(cfg.ai.groq_api_key, res_err.reply)
+
+                # 3. Diagnostic HTTP endpoint returns exact metadata & sanitized logs with zero secrets
+                with urllib.request.urlopen(srv.url, timeout=5) as r:
+                    diag = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(diag["active_provider"], "groq")
+                self.assertEqual(diag["configured_model"], "openai/gpt-oss-120b")
+                self.assertEqual(diag["status"], STATUS_ERROR)
+                self.assertEqual(diag["total_requests"], 2)
+                self.assertEqual(diag["successful_requests"], 1)
+                self.assertEqual(diag["failed_requests"], 1)
+                self.assertFalse(diag["credentials_exposed"])
+                self.assertNotIn(cfg.ai.groq_api_key, json.dumps(diag))
+                self.assertNotIn(cfg.ai.openai_api_key, json.dumps(diag))
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/api/provider/logs?limit=10", timeout=5) as r:
+                    logs_payload = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(len(logs_payload["requests"]), 2)
+                self.assertNotIn(cfg.ai.groq_api_key, json.dumps(logs_payload))
+                self.assertEqual(logs_payload["requests"][0]["provider"], "groq")
+                self.assertEqual(logs_payload["requests"][0]["model"], "openai/gpt-oss-120b")
+                self.assertTrue(logs_payload["requests"][0]["ok"])
+                self.assertFalse(logs_payload["requests"][1]["ok"])
+                self.assertEqual(logs_payload["requests"][1]["error_kind"], "auth")
+
+                # 4. In-chat diagnostic command
+                r_stat = brain.process("provider status")
+                self.assertIn("groq", r_stat.reply.lower())
+                self.assertIn("openai/gpt-oss-120b", r_stat.reply)
+                self.assertIn("ERROR", r_stat.reply)
+                self.assertNotIn(cfg.ai.groq_api_key, r_stat.reply)
+            finally:
+                srv.stop()
+                brain.butler.close()
+
+    def test_ui_provider_indicator_displays_exact_provider_and_model(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ultron.config import UltronConfig
+        from ultron.ui import app as ui_app
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "u.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "r.db")
+            cfg.butler.ipc_port = 52789
+            cfg.ai.provider = "groq"
+            cfg.ai.groq_api_key = "gsk_ui_indicator_dummy"
+            cfg.ai.groq_model = "openai/gpt-oss-120b"
+            with patch.object(ui_app, "load_config", return_value=cfg), patch.object(ui_app, "save_config"):
+                win = ui_app.UltronWindow()
+                try:
+                    app.processEvents()
+                    txt = win.provider_badge.text()
+                    self.assertIn("groq", txt)
+                    self.assertIn("openai/gpt-oss-120b", txt)
+                    self.assertIn("DISCONNECTED", txt)
+                    win._refresh_provider_indicator(status_override="CONNECTED", provider_override="groq", model_override="openai/gpt-oss-120b")
+                    self.assertIn("CONNECTED", win.provider_badge.text())
+                finally:
+                    win._force_quit = True
+                    win.close()
+
+
 if __name__ == "__main__":
     unittest.main()

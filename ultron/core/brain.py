@@ -103,6 +103,10 @@ class BrainResponse:
     quality_score: float = 1.0
     quality_flags: list[str] = field(default_factory=list)
     telemetry: dict[str, Any] = field(default_factory=dict)
+    provider: str = ""
+    model: str = ""
+    connection_status: str = ""
+    error_kind: str = ""
 
 
 class UltronBrain:
@@ -121,6 +125,8 @@ class UltronBrain:
         self.perf = PerformanceTracker(Path(config.butler.db_path).parent / "performance.jsonl")
         self.last_telemetry: TurnTelemetry | None = None
         self.startup_ai_status: dict[str, Any] = validate_startup_ai_config(config)
+        self._last_stream_failure: dict[str, Any] | None = None
+        self.butler.llm.set_request_log_path(Path(config.butler.db_path).parent / "ai_requests.jsonl")
         orig_butler_close = self.butler.close
 
         def _close_all() -> None:
@@ -132,6 +138,17 @@ class UltronBrain:
             orig_butler_close()
 
         self.butler.close = _close_all  # type: ignore[method-assign]
+
+    def get_provider_diagnostics(self) -> dict[str, Any]:
+        """Return credential-free verification diagnostics for the active AI provider."""
+        diag = self.butler.llm.get_diagnostics()
+        diag["startup_validation_ok"] = bool(self.startup_ai_status.get("ok", True))
+        diag["startup_validation_message"] = str(self.startup_ai_status.get("message") or "")
+        return diag
+
+    def get_provider_request_logs(self, limit: int = 25) -> list[dict[str, Any]]:
+        """Return sanitized recent AI request log records with zero credentials."""
+        return self.butler.llm.request_logger.recent(limit=limit)
 
     def new_session(self, title: str = "New Chat") -> dict[str, Any]:
         sess = self.butler.memory.create_session(title)
@@ -427,7 +444,11 @@ class UltronBrain:
                 )
 
         llm_err = ""
+        llm_err_kind = ""
+        llm_err_provider = ""
+        llm_err_model = ""
         if has_fast:
+            self._last_stream_failure = None
             if on_stream_chunk is not None:
                 streamed = self._try_stream_chat(
                     text,
@@ -441,31 +462,48 @@ class UltronBrain:
                 )
                 if streamed is not None:
                     return streamed
-            chat_res = self.butler.chat_with_context(
-                text,
-                session_id=self.session_id,
-                extra_history=self.history[:-1],
-                fast_mode=(route_tier == "fast"),
-                max_tokens=450 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 1100),
-                route_tier=route_tier,
-            )
-            if chat_res.get("ok"):
-                reply = str(chat_res["message"])
-                speak = compose_spoken_response(reply, user_name=self.config.user_name)
-                return self._finalize(
-                    BrainResponse(reply=reply, speak_text=speak),
-                    user_text=text,
-                    action_name="llm_chat",
-                    cog=cog,
+                if self._last_stream_failure is not None:
+                    sf = self._last_stream_failure
+                    llm_err = str(sf.get("error") or "").strip()
+                    llm_err_kind = str(sf.get("error_kind") or "")
+                    llm_err_provider = str(sf.get("provider") or "")
+                    llm_err_model = str(sf.get("model") or "")
+            if not llm_err:
+                chat_res = self.butler.chat_with_context(
+                    text,
+                    session_id=self.session_id,
+                    extra_history=self.history[:-1],
+                    fast_mode=(route_tier == "fast"),
+                    max_tokens=450 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 1100),
                     route_tier=route_tier,
-                    model_used=str(chat_res.get("model") or ""),
-                    fallback_from=str(chat_res.get("fallback_from") or ""),
-                    intent_ms=_intent_elapsed(),
-                    t_turn_start=t_turn_start,
                 )
-            llm_err = str(chat_res.get("error") or "").strip()
+                if chat_res.get("ok"):
+                    reply = str(chat_res["message"])
+                    speak = compose_spoken_response(reply, user_name=self.config.user_name)
+                    return self._finalize(
+                        BrainResponse(
+                            reply=reply,
+                            speak_text=speak,
+                            provider=str(chat_res.get("provider") or ""),
+                            model=str(chat_res.get("model") or ""),
+                            connection_status="CONNECTED",
+                        ),
+                        user_text=text,
+                        action_name="llm_chat",
+                        cog=cog,
+                        route_tier=route_tier,
+                        model_used=str(chat_res.get("model") or ""),
+                        provider_used=str(chat_res.get("provider") or ""),
+                        fallback_from=str(chat_res.get("fallback_from") or ""),
+                        intent_ms=_intent_elapsed(),
+                        t_turn_start=t_turn_start,
+                    )
+                llm_err = str(chat_res.get("error") or "").strip()
+                llm_err_kind = str(chat_res.get("error_kind") or "")
+                llm_err_provider = str(chat_res.get("provider") or "")
+                llm_err_model = str(chat_res.get("model") or "")
 
-        if self.config.web.enabled and not use_web_first and not (is_coding_spec and not wants_live_web) and not (cog.suppress_web_search and not wants_live_web):
+        if not llm_err and self.config.web.enabled and not use_web_first and not (is_coding_spec and not wants_live_web) and not (cog.suppress_web_search and not wants_live_web):
             web_res = web_agent.answer_with_web_surf(
                 text,
                 self.config.web,
@@ -502,16 +540,27 @@ class UltronBrain:
                 )
 
         if llm_err:
-            prov_name = (self.config.ai.provider or "auto").strip()
+            prov_name = llm_err_provider or (self.config.ai.provider or "auto").strip()
+            model_note = f" / `{llm_err_model}`" if llm_err_model else ""
+            kind_note = f" [{llm_err_kind}]" if llm_err_kind else ""
             err_reply = (
-                f"**Configured AI Provider Error (`{prov_name}`):** `{llm_err}`\n"
-                "Verify your API key/model identifier in **Preferences → AI Models** (or `.env`) or switch providers."
+                f"**Configured AI Provider Error (`{prov_name}`{model_note}{kind_note}):** {llm_err}\n"
+                "ULTRON did not silently switch providers. Verify your API key/model ID in **Preferences → AI Models** (or `.env`)."
             )
             return self._finalize(
-                BrainResponse(reply=err_reply, speak_text=f"AI provider error: {llm_err}"),
+                BrainResponse(
+                    reply=err_reply,
+                    speak_text=f"AI provider error from {prov_name}: {llm_err}",
+                    provider=prov_name,
+                    model=llm_err_model,
+                    connection_status="ERROR",
+                    error_kind=llm_err_kind or "provider_error",
+                ),
                 user_text=text,
                 action_name="llm_error",
                 ok=False,
+                provider_used=prov_name,
+                model_used=llm_err_model,
             )
 
         if llm_intent is not None and llm_intent.get("action") == "chat":
@@ -741,6 +790,31 @@ class UltronBrain:
             out = "\n".join(lines)
             return BrainResponse(reply=out, speak_text="Performance report ready on screen.")
 
+        if re.match(r"^(?:provider\s+status|provider\s+diagnostics|verify\s+provider|ai\s+provider\s+status)$", low):
+            d = self.get_provider_diagnostics()
+            lines = [
+                "**AI Provider Verification Status**",
+                f"- **Configured Provider:** `{d['configured_provider']}` | **Active Target:** `{d['active_provider']}`",
+                f"- **Model ID:** `{d['configured_model'] or 'none'}`",
+                f"- **Connection Status:** `{d['status']}`",
+                f"- **Last Actual Handler:** `{d['last_actual_provider'] or 'none'}` / `{d['last_actual_model'] or 'none'}`",
+                f"- **Silent Provider Switching:** `{'ENABLED' if d['allow_silent_provider_switch'] else 'DISABLED'}`",
+                f"- **Logged Requests:** `{d['total_requests']}` total (`{d['successful_requests']}` ok, `{d['failed_requests']}` failed)",
+            ]
+            if d.get("last_first_token_ms") or d.get("last_total_ms"):
+                lines.append(
+                    f"- **Last Latency:** TTFT `{d['last_first_token_ms']} ms` | Total `{d['last_total_ms']} ms`"
+                )
+            if d.get("last_error"):
+                lines.append(f"- **Last Error ({d.get('last_error_kind') or 'error'}):** {d['last_error']}")
+            return BrainResponse(
+                reply="\n".join(lines),
+                speak_text=f"Active provider is {d['active_provider']}, status {d['status']}.",
+                provider=str(d["active_provider"]),
+                model=str(d["configured_model"]),
+                connection_status=str(d["status"]),
+            )
+
         if re.match(r"^(?:model\s+audit|audit\s+models)$", low):
             rows = self.butler.llm.audit_models()
             lines = ["**ULTRON Model Architecture & Tier Routing Audit:**"]
@@ -833,10 +907,22 @@ class UltronBrain:
                 t_turn_start=t_turn_start,
             )
         if not chunks:
+            meta = dict(getattr(self.butler.llm, "last_request_meta", None) or {})
+            if meta and not meta.get("ok", True):
+                self._last_stream_failure = meta
             return None
+        meta = dict(getattr(self.butler.llm, "last_request_meta", None) or {})
+        actual_provider = str(meta.get("provider") or active_prov)
+        actual_model = str(meta.get("model") or stream_model_used)
         reply = "".join(chunks).strip()
         return self._finalize(
-            BrainResponse(reply=reply, speak_text=compose_spoken_response(reply, user_name=self.config.user_name)),
+            BrainResponse(
+                reply=reply,
+                speak_text=compose_spoken_response(reply, user_name=self.config.user_name),
+                provider=actual_provider,
+                model=actual_model,
+                connection_status="CONNECTED",
+            ),
             user_text=text,
             action_name=action_name,
             cog=cog,
@@ -844,10 +930,11 @@ class UltronBrain:
             intent_ms=intent_ms,
             memory_ms=memory_ms,
             api_request_start_ms=api_request_start_ms,
-            llm_ttft_ms=llm_ttft_ms,
+            llm_ttft_ms=float(meta.get("first_token_ms") or llm_ttft_ms),
             first_text_displayed_ms=first_text_ms,
-            llm_total_ms=llm_total_ms,
-            model_used=stream_model_used,
+            llm_total_ms=float(meta.get("total_ms") or llm_total_ms),
+            provider_used=actual_provider,
+            model_used=actual_model,
             t_turn_start=t_turn_start,
         )
 
@@ -868,6 +955,7 @@ class UltronBrain:
         speech_gen_start_ms: float = 0.0,
         first_audio_received_ms: float = 0.0,
         first_audio_played_ms: float = 0.0,
+        provider_used: str = "",
         model_used: str = "",
         fallback_from: str = "",
         interrupted: bool = False,
@@ -935,11 +1023,22 @@ class UltronBrain:
                     t_sum.start()
 
         total_ms = round((time.perf_counter() - t_turn_start) * 1000.0, 2) if t_turn_start else 0.0
+        resolved_provider = provider_used or res.provider or (
+            "web_surf" if action_name == "web_surf"
+            else ("local" if action_name not in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "llm_error"} else str(getattr(self.config.ai, "provider", "auto")))
+        )
+        resolved_model = model_used or res.model
+        if not res.provider:
+            res.provider = resolved_provider
+        if not res.model and resolved_model:
+            res.model = resolved_model
+        if not res.connection_status:
+            res.connection_status = str(self.butler.llm.get_diagnostics().get("status") or "DISCONNECTED")
         tel = TurnTelemetry(
             route_tier=route_tier,
             action_name=action_name,
-            provider=str(getattr(self.config.ai, "provider", "auto")),
-            model_used=model_used,
+            provider=resolved_provider,
+            model_used=resolved_model,
             fallback_from=fallback_from,
             prompt_preview=(user_text or "")[:80],
             intent_ms=intent_ms,

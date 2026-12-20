@@ -300,9 +300,19 @@ class AIButler:
                 "model": res.model,
                 "requested_model": getattr(res, "requested_model", ""),
                 "fallback_from": getattr(res, "fallback_from", ""),
+                "status_code": int(getattr(res, "status_code", 200) or 200),
+                "error_kind": "",
                 "message": res.text,
             }
-        return {"ok": False, "error": res.error, "rag_context": rag_ctx}
+        return {
+            "ok": False,
+            "provider": getattr(res, "provider", ""),
+            "model": getattr(res, "model", ""),
+            "status_code": int(getattr(res, "status_code", 0) or 0),
+            "error_kind": str(getattr(res, "error_kind", "") or ""),
+            "error": res.error,
+            "rag_context": rag_ctx,
+        }
 
     def close(self) -> None:
         """Release butler database caches and resources cleanly."""

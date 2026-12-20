@@ -4972,3 +4972,36 @@ FILES MODIFIED:
 - ULTRON_HISTORY.txt
 
 STATUS: COMPLETED
+
+--------------------------------------------------
+
+PROMPT #082
+Title: Implement AI Provider Verification System
+Date: 20-12-2026
+Iteration: 1013
+
+REQUESTED IMPROVEMENTS:
+- Display active AI provider, exact model ID, and connection status (`CONNECTED`, `CONNECTING`, `DISCONNECTED`, `ERROR`) in the existing UI without redesigning it.
+- Add a credential-free backend diagnostic endpoint, log every AI request (provider, model, timestamp, first-token latency, total time, ok/error), classify auth/quota/rate-limit errors, prevent silent provider switching, keep API keys hidden from frontend and logs, and test with a live Groq question.
+
+IMPLEMENTATION UPDATES:
+1. Created `ultron/core/provider_verify.py` (`sanitize_log_text`, `classify_provider_error`, `AIRequestLogger`, `ProviderDiagnosticServer`).
+2. Updated `ultron/core/llm_providers.py` to track exact `last_request_meta`/`connection_status`, log every streaming and non-streaming request (redacting secrets), classify auth/quota/rate-limit/model/network errors, disable silent cross-provider switching (`allow_silent_provider_switch=False`), stop redundant stream fallback calls, and support `background=True` for silent background tasks.
+3. Updated `ultron/core/subconscious.py` (`_distill_with_llm`) to pass `background=True` after live testing caught it flickering `CONNECTED` back to `CONNECTING`.
+4. Updated `ultron/core/butler.py` and `ultron/core/brain.py` to return exact `provider`, `model`, `connection_status`, and `error_kind`, block web-search masking of failed provider errors, and add `get_provider_diagnostics()` + `provider status` chat command.
+5. Updated `ultron/ui/app.py` with compact `provider_badge` status pill in `TopNavBar`, `ProviderDiagnosticServer` lifecycle on `127.0.0.1:51790`, and exact handler badges on replies.
+6. Added `TestAIProviderVerificationSystem` in `tests/test_ultron.py`; verified 18/18 targeted tests + 9/9 post-fix tests + strict live Groq check (`openai/gpt-oss-120b`, `CONNECTED`, `748.69ms` TTFT, `806.76ms` total, `1 ok / 0 err`, zero credential exposure).
+
+FILES MODIFIED / CREATED:
+- ultron/core/provider_verify.py (created)
+- ultron/core/llm_providers.py
+- ultron/core/subconscious.py
+- ultron/core/butler.py
+- ultron/core/brain.py
+- ultron/ui/app.py
+- tests/test_ultron.py
+- ARCHITECTURE.md
+- CHANGELOG.md
+- ULTRON_HISTORY.txt
+
+STATUS: COMPLETED

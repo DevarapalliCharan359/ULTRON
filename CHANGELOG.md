@@ -1,6 +1,18 @@
 # ULTRON Changelog
 
-## [Unreleased] — Groq Temporary AI Brain & Real-Time Pipeline Upgrade (20-12-2026)
+## [Unreleased] — AI Provider Verification System (20-12-2026)
+
+### Added
+- **Provider Verification Module (`ultron/core/provider_verify.py`)**: Status constants (`CONNECTED`, `CONNECTING`, `DISCONNECTED`, `ERROR`), credential redaction (`sanitize_log_text`), error classifier (`auth`, `quota`, `rate_limit`, `model_unavailable`, `network`, `server`), thread-safe `AIRequestLogger` (`~/.ultron/ai_requests.jsonl`), and localhost-only HTTP `ProviderDiagnosticServer` (`http://127.0.0.1:51790/api/provider`, `/health`, `/api/provider/logs` with `credentials_exposed: false`).
+- **UI Provider Indicator & Reply Handler Badges (`ultron/ui/app.py`)**: Added a compact, non-intrusive status pill in the top bar displaying active provider, exact model ID, and live connection state (`CONNECTED` / `CONNECTING` / `DISCONNECTED` / `ERROR`) with diagnostic tooltip, plus exact handler tags on AI replies.
+- **In-Chat Diagnostic Command (`ultron/core/brain.py`)**: Added `provider status` / `verify provider` / `provider diagnostics` reporting exact configured vs actual provider, model, status, request counts, and latency without secrets.
+- **Verification Tests (`tests/test_ultron.py`)**: Added `TestAIProviderVerificationSystem` (3 tests); verified live Groq `openai/gpt-oss-120b` request (`CONNECTED`, `748.69 ms` TTFT, `806.76 ms` total, `1 ok / 0 err`, zero credential exposure).
+
+### Changed
+- Disabled silent cross-provider switching and redundant double-calls on failed streams inside `LLMRouter` (`ultron/core/llm_providers.py`) and prevented failed providers from being disguised behind web search fallbacks (`ultron/core/brain.py`).
+- Passed `background=True` from `SubconsciousEngine._distill_with_llm()` (`ultron/core/subconscious.py`) so background distillation logs accurately without flickering foreground `CONNECTED` status back to `CONNECTING`.
+
+## Previous Upgrade — Groq Temporary AI Brain & Real-Time Pipeline Upgrade (20-12-2026)
 
 ### Added
 - **Secure `.env` & Startup Validation (`ultron/config.py`, `.env.example`, `.gitignore`)**: Added stdlib `load_dotenv_file()` (never overwrites existing environment variables), `is_placeholder_secret()`, and `validate_startup_ai_config()` plus DPAPI protection for `groq_api_key`. Created `.env.example` (placeholders only) and gitignored `.env` / `.env.*` (`!.env.example` tracked).

@@ -14,6 +14,15 @@ from typing import Any, Iterator
 import requests
 
 from ultron.config import AIConfig, DEFAULT_MODEL_TIERS, is_placeholder_secret
+from ultron.core.provider_verify import (
+    STATUS_CONNECTED,
+    STATUS_CONNECTING,
+    STATUS_DISCONNECTED,
+    STATUS_ERROR,
+    AIRequestLogger,
+    classify_provider_error,
+    sanitize_log_text,
+)
 from ultron.core.transformers_engine import TransformersEngine, is_transformers_available
 
 
@@ -28,6 +37,8 @@ class LLMResult:
     error: str = ""
     requested_model: str = ""
     fallback_from: str = ""
+    status_code: int = 0
+    error_kind: str = ""
 
 
 _RETRY_STATUS = {408, 429, 500, 502, 503, 529}
@@ -49,12 +60,136 @@ def _retry_delay_seconds(resp: Any, attempt: int) -> float:
 class LLMRouter:
     """Routes chat, structured planning, and summarization across multiple LLM backends."""
 
-    def __init__(self, config: AIConfig) -> None:
+    def __init__(self, config: AIConfig, request_log_path: Path | str | None = None) -> None:
         self.config = config
         self.transformers = TransformersEngine(config)
         self._ollama_cache_ts: float = 0.0
         self._ollama_cache_up: bool = False
         self._http_session = requests.Session()
+        self.request_logger = AIRequestLogger(log_path=request_log_path)
+        self.connection_status: str = STATUS_DISCONNECTED
+        self.last_request_meta: dict[str, Any] = {}
+        self.allow_silent_provider_switch: bool = False
+
+    def set_request_log_path(self, log_path: Path | str) -> None:
+        """Redirect persistent JSONL AI request logs (e.g. next to butler DB)."""
+        self.request_logger.set_log_path(log_path)
+
+    def _is_provider_configured(self, prov: str) -> bool:
+        p = (prov or "").lower().strip()
+        if p == "groq":
+            k = (getattr(self.config, "groq_api_key", "") or "").strip()
+            return bool(k and not is_placeholder_secret(k))
+        if p == "claude":
+            k = (self.config.anthropic_api_key or "").strip()
+            return bool(k and not is_placeholder_secret(k))
+        if p == "gemini":
+            k = (self.config.gemini_api_key or "").strip()
+            return bool(k and not is_placeholder_secret(k))
+        if p == "openai":
+            k = (self.config.openai_api_key or "").strip()
+            return bool(k and not is_placeholder_secret(k))
+        if p == "ollama":
+            return self._is_ollama_up()
+        if p == "transformers":
+            return is_transformers_available()
+        return False
+
+    def _candidate_order(self, selected: str) -> list[str]:
+        """Return ordered providers without silently switching across providers after an error."""
+        sel = (selected or "auto").lower().strip()
+        if sel == "offline":
+            return []
+        if sel != "auto":
+            return [sel]
+        ready = [p for p in ("groq", "claude", "gemini", "openai", "ollama") if self._is_provider_configured(p)]
+        if self.allow_silent_provider_switch:
+            return ready
+        return ready[:1]
+
+    def active_provider_target(self, route_tier: str = "normal") -> dict[str, Any]:
+        """Return exact configured provider, target provider, model ID, and key readiness (never the key)."""
+        configured = (self.config.provider or "auto").lower().strip()
+        cands = self._candidate_order(configured)
+        target_prov = cands[0] if cands else ("offline" if configured == "offline" else "none")
+        key_ready = self._is_provider_configured(target_prov) if target_prov not in {"offline", "none"} else False
+        if target_prov in {"groq", "claude", "gemini", "openai", "ollama"}:
+            models = self.select_model_for_tier(target_prov, route_tier)
+            target_model = models[0] if models else ""
+        elif target_prov == "transformers":
+            target_model = self.config.transformers_model
+        else:
+            target_model = ""
+        return {
+            "configured_provider": configured,
+            "target_provider": target_prov,
+            "configured_model": target_model,
+            "api_key_configured": key_ready,
+        }
+
+    def get_diagnostics(self) -> dict[str, Any]:
+        """Return credential-free verification snapshot of the active AI provider and request history."""
+        target = self.active_provider_target()
+        status = self.connection_status
+        if not target["api_key_configured"]:
+            status = STATUS_DISCONNECTED
+        elif status == STATUS_DISCONNECTED:
+            status = STATUS_CONNECTED if self.last_request_meta.get("ok") else STATUS_DISCONNECTED
+        summary = self.request_logger.summary()
+        last = dict(self.last_request_meta or {})
+        return {
+            "ok": True,
+            "configured_provider": target["configured_provider"],
+            "active_provider": target["target_provider"],
+            "configured_model": target["configured_model"],
+            "last_actual_provider": str(last.get("provider") or ""),
+            "last_actual_model": str(last.get("model") or ""),
+            "status": status,
+            "api_key_configured": target["api_key_configured"],
+            "allow_silent_provider_switch": bool(self.allow_silent_provider_switch),
+            "last_request_timestamp": str(last.get("timestamp") or ""),
+            "last_first_token_ms": float(last.get("first_token_ms") or 0.0),
+            "last_total_ms": float(last.get("total_ms") or 0.0),
+            "last_status_code": int(last.get("status_code") or 0),
+            "last_error_kind": str(last.get("error_kind") or ""),
+            "last_error": str(last.get("error") or ""),
+            "credentials_exposed": False,
+            **summary,
+        }
+
+    def _record_request(
+        self,
+        *,
+        provider: str,
+        model: str,
+        requested_provider: str = "",
+        requested_model: str = "",
+        stream: bool = False,
+        first_token_ms: float = 0.0,
+        total_ms: float = 0.0,
+        ok: bool = False,
+        status_code: int = 0,
+        error_kind: str = "",
+        error: str = "",
+        update_status: bool = True,
+    ) -> dict[str, Any]:
+        entry = self.request_logger.log_request(
+            provider=provider,
+            model=model,
+            requested_provider=requested_provider,
+            requested_model=requested_model,
+            stream=stream,
+            first_token_ms=first_token_ms,
+            total_ms=total_ms,
+            ok=ok,
+            status_code=status_code,
+            error_kind=error_kind,
+            error=error,
+        )
+        if update_status:
+            self.last_request_meta = dict(entry)
+            self.connection_status = STATUS_CONNECTED if ok else STATUS_ERROR
+        return entry
 
     def _post(self, url: str, **kwargs: Any) -> Any:
         """Use persistent HTTP keep-alive Session unless requests.post is patched by tests."""
@@ -307,29 +442,52 @@ class LLMRouter:
         max_tokens: int = 1200,
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
+        background: bool = False,
     ) -> LLMResult:
         """Generate text from the requested or auto-cascaded LLM provider."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
         if selected == "offline":
+            self.connection_status = STATUS_DISCONNECTED
             return LLMResult(ok=False, provider="offline", model="", error="AI provider is set to offline.")
 
-        # In 'auto' mode, never auto-download/load heavy local Transformers weights unprompted
-        if selected == "auto":
-            order = ["groq", "claude", "gemini", "openai", "ollama"]
-        else:
-            order = [selected]
+        order = self._candidate_order(selected)
+        if not order:
+            self.connection_status = STATUS_DISCONNECTED
+            return LLMResult(ok=False, provider=selected, model="", error="No LLM backend configured or reachable.")
 
         errors: list[str] = []
+        last_res: LLMResult | None = None
         for prov in order:
+            if not self._is_provider_configured(prov) and selected == "auto":
+                continue
+            if not background:
+                self.connection_status = STATUS_CONNECTING
+            t0 = time.perf_counter()
             res = self._call_single(
                 prov,
                 prompt=prompt,
                 system_prompt=system_prompt,
                 temperature=temperature,
                 max_tokens=max_tokens,
-                allow_unconfigured_skip=(selected == "auto"),
+                allow_unconfigured_skip=False,
                 messages=messages,
                 route_tier=route_tier,
+            )
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            last_res = res
+            self._record_request(
+                provider=res.provider,
+                model=res.model,
+                requested_provider=selected,
+                requested_model=res.requested_model or res.model,
+                stream=False,
+                first_token_ms=elapsed_ms if res.ok else 0.0,
+                total_ms=elapsed_ms,
+                ok=res.ok,
+                status_code=res.status_code,
+                error_kind=res.error_kind,
+                error=res.error,
+                update_status=not background,
             )
             if res.ok:
                 return res
@@ -338,9 +496,12 @@ class LLMRouter:
 
         return LLMResult(
             ok=False,
-            provider=selected,
-            model="",
+            provider=last_res.provider if last_res else selected,
+            model=last_res.model if last_res else "",
+            requested_model=last_res.requested_model if last_res else "",
             error=" | ".join(errors) if errors else "No LLM backend available.",
+            status_code=last_res.status_code if last_res else 0,
+            error_kind=last_res.error_kind if last_res else "",
         )
 
     def _call_single(
@@ -353,6 +514,7 @@ class LLMRouter:
         allow_unconfigured_skip: bool,
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
+        background: bool = False,
     ) -> LLMResult:
         if provider == "groq":
             g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
@@ -422,6 +584,7 @@ class LLMRouter:
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
+        background: bool = False,
     ) -> LLMResult:
         """Call Groq's official OpenAI-compatible chat completions endpoint (never OpenAI Responses API)."""
         base = self._validate_http_base(getattr(self.config, "groq_base_url", "https://api.groq.com/openai/v1"))
@@ -449,18 +612,21 @@ class LLMRouter:
                     timeout=30,
                 )
                 status = int(getattr(resp, "status_code", 200 if getattr(resp, "ok", False) else 0) or 0)
-                if status == 401:
-                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error="Invalid GROQ_API_KEY (HTTP 401 Unauthorized).")
+                if status in {401, 403}:
+                    info = classify_provider_error(status, getattr(resp, "text", ""))
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, status_code=status, error_kind=info["error_kind"], error=f"Groq {info['label']} (HTTP {status}): {info['summary']}")
                 if status == 404:
                     check = self.verify_groq_model(g_model)
-                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error=check["message"])
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, status_code=404, error_kind="model_unavailable", error=check["message"])
                 if status in _RETRY_STATUS and attempt == 0:
                     time.sleep(_retry_delay_seconds(resp, attempt))
                     continue
                 if status == 429:
-                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error="Groq free-tier rate limit reached (HTTP 429). Please wait a moment and retry.")
+                    info = classify_provider_error(429, getattr(resp, "text", ""))
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, status_code=429, error_kind=info["error_kind"], error=f"Groq {info['label']} (HTTP 429): {info['summary']}")
                 if not resp.ok:
-                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error=f"HTTP {status}: {resp.text[:300]}")
+                    info = classify_provider_error(status, getattr(resp, "text", ""))
+                    return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, status_code=status, error_kind=info["error_kind"], error=f"HTTP {status}: {sanitize_log_text(resp.text, 240)}")
                 data = resp.json()
                 choices = data.get("choices") or []
                 msg_obj = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
@@ -474,11 +640,12 @@ class LLMRouter:
                     error="" if txt else "Empty response content from Groq.",
                 )
             except Exception as exc:
-                last_err = str(exc)
+                last_err = sanitize_log_text(exc, 240)
                 if attempt == 0:
                     time.sleep(0.4)
                     continue
-        return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error=last_err)
+        info = classify_provider_error(0, last_err)
+        return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error_kind=info["error_kind"], error=last_err)
 
     def _call_claude(
         self,
@@ -488,6 +655,7 @@ class LLMRouter:
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
+        background: bool = False,
     ) -> LLMResult:
         url = "https://api.anthropic.com/v1/messages"
         headers = {
@@ -515,10 +683,12 @@ class LLMRouter:
             try:
                 resp = self._post(url, headers=headers, json=payload, timeout=30)
                 if not resp.ok:
-                    last_err = f"HTTP {resp.status_code}: {resp.text[:300]}"
-                    if has_fallback and resp.status_code == 404:
+                    status = int(getattr(resp, "status_code", 0) or 0)
+                    info = classify_provider_error(status, getattr(resp, "text", ""))
+                    last_err = f"HTTP {status}: {sanitize_log_text(resp.text, 240)}"
+                    if has_fallback and status == 404:
                         continue
-                    return LLMResult(ok=False, provider="claude", model=c_model, requested_model=req_model, error=last_err)
+                    return LLMResult(ok=False, provider="claude", model=c_model, requested_model=req_model, status_code=status, error_kind=info["error_kind"], error=last_err)
                 data = resp.json()
                 blocks = data.get("content", [])
                 text = "\n".join(
@@ -573,6 +743,7 @@ class LLMRouter:
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
+        background: bool = False,
     ) -> LLMResult:
         api_key = self.config.gemini_api_key.strip()
         models_to_try = self.select_model_for_tier("gemini", route_tier)
@@ -642,10 +813,12 @@ class LLMRouter:
                     timeout=30,
                 )
                 if not resp.ok:
-                    last_err = f"HTTP {resp.status_code}: {resp.text[:300]}"
-                    if has_fallback and resp.status_code == 404:
+                    status = int(getattr(resp, "status_code", 0) or 0)
+                    info = classify_provider_error(status, getattr(resp, "text", ""))
+                    last_err = f"HTTP {status}: {sanitize_log_text(resp.text, 240)}"
+                    if has_fallback and status == 404:
                         continue
-                    return LLMResult(ok=False, provider="gemini", model=candidate_model, requested_model=req_model, error=last_err)
+                    return LLMResult(ok=False, provider="gemini", model=candidate_model, requested_model=req_model, status_code=status, error_kind=info["error_kind"], error=last_err)
                 data = resp.json()
                 candidates = data.get("candidates", [])
                 if candidates:
@@ -683,6 +856,7 @@ class LLMRouter:
         max_tokens: int,
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
+        background: bool = False,
     ) -> LLMResult:
         base = self._validate_http_base(self.config.openai_base_url)
         if not base:
@@ -711,10 +885,12 @@ class LLMRouter:
                     timeout=30,
                 )
                 if not resp.ok:
-                    last_err = f"HTTP {resp.status_code}: {resp.text[:300]}"
-                    if has_fallback and resp.status_code == 404:
+                    status = int(getattr(resp, "status_code", 0) or 0)
+                    info = classify_provider_error(status, getattr(resp, "text", ""))
+                    last_err = f"HTTP {status}: {sanitize_log_text(resp.text, 240)}"
+                    if has_fallback and status == 404:
                         continue
-                    return LLMResult(ok=False, provider="openai", model=o_model, requested_model=req_model, error=last_err)
+                    return LLMResult(ok=False, provider="openai", model=o_model, requested_model=req_model, status_code=status, error_kind=info["error_kind"], error=last_err)
                 data = resp.json()
                 choices = data.get("choices") or []
                 msg_obj = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
@@ -991,67 +1167,143 @@ class LLMRouter:
     ) -> Iterator[str]:
         """Yield streamed text chunks from Groq, Claude, Gemini, OpenAI, or Ollama with full multi-turn support."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
-        order = ["groq", "claude", "gemini", "openai", "ollama"] if selected == "auto" else [selected]
+        order = self._candidate_order(selected)
+        if not order:
+            self.connection_status = STATUS_DISCONNECTED
+            return
         clean_msgs = [
             {"role": "assistant" if str(m.get("role", "user")).lower() == "assistant" else "user", "content": str(m.get("content", ""))}
             for m in (messages or [{"role": "user", "content": prompt}])
             if str(m.get("content", "")).strip()
         ] or [{"role": "user", "content": prompt}]
 
+        t_req_start = time.perf_counter()
+        first_token_ms = 0.0
+        stream_status = 0
+        stream_err = ""
+        stream_error_kind = ""
+        active_prov_used = order[0]
+        active_model_used = (self.select_model_for_tier(active_prov_used, route_tier) or [""])[0]
+        self.connection_status = STATUS_CONNECTING
+
         for prov in order:
+            active_prov_used = prov
             if prov == "groq":
                 g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
-                if g_key and not is_placeholder_secret(g_key):
-                    base = self._validate_http_base(getattr(self.config, "groq_base_url", "https://api.groq.com/openai/v1"))
-                    if base:
-                        g_model = self.select_model_for_tier("groq", route_tier)[0]
-                        for attempt in range(2):
-                            yielded = False
-                            try:
-                                msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + clean_msgs
-                                with self._post(
-                                    f"{base}/chat/completions",
-                                    headers={"Authorization": f"Bearer {g_key}", "Content-Type": "application/json"},
-                                    json={"model": g_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
-                                    stream=True,
-                                    timeout=30,
-                                ) as r:
-                                    status = int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)
-                                    if status in {401, 404}:
-                                        break
-                                    if status in _RETRY_STATUS and attempt == 0:
-                                        time.sleep(_retry_delay_seconds(r, attempt))
-                                        continue
-                                    if r.ok:
+                if not g_key or is_placeholder_secret(g_key):
+                    stream_err = "GROQ_API_KEY is missing or still set to placeholder text in .env."
+                    stream_error_kind = "auth"
+                    break
+                base = self._validate_http_base(getattr(self.config, "groq_base_url", "https://api.groq.com/openai/v1"))
+                if not base:
+                    stream_err = "Invalid Groq base URL scheme."
+                    stream_error_kind = "provider_error"
+                    break
+                g_model = self.select_model_for_tier("groq", route_tier)[0]
+                active_model_used = g_model
+                for attempt in range(2):
+                    yielded = False
+                    try:
+                        msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + clean_msgs
+                        with self._post(
+                            f"{base}/chat/completions",
+                            headers={"Authorization": f"Bearer {g_key}", "Content-Type": "application/json"},
+                            json={"model": g_model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens, "stream": True},
+                            stream=True,
+                            timeout=30,
+                        ) as r:
+                            status = int(getattr(r, "status_code", 200 if getattr(r, "ok", False) else 0) or 0)
+                            stream_status = status
+                            if status in {401, 403}:
+                                info = classify_provider_error(status, getattr(r, "text", ""))
+                                stream_err = f"Groq {info['label']} (HTTP {status}): {info['summary']}"
+                                stream_error_kind = info["error_kind"]
+                                break
+                            if status == 404:
+                                stream_err = self.verify_groq_model(g_model)["message"]
+                                stream_error_kind = "model_unavailable"
+                                break
+                            if status in _RETRY_STATUS and attempt == 0:
+                                time.sleep(_retry_delay_seconds(r, attempt))
+                                continue
+                            if r.ok:
+                                try:
+                                    r.encoding = "utf-8"
+                                except Exception:
+                                    pass
+                                for raw in r.iter_lines(decode_unicode=True):
+                                    if cancel_event is not None and cancel_event.is_set():
+                                        self._record_request(
+                                            provider="groq",
+                                            model=g_model,
+                                            requested_provider=selected,
+                                            requested_model=g_model,
+                                            stream=True,
+                                            first_token_ms=first_token_ms,
+                                            total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                            ok=bool(yielded),
+                                            status_code=status,
+                                            error_kind="" if yielded else "cancelled",
+                                        )
+                                        return
+                                    if raw and raw.startswith("data: ") and raw != "data: [DONE]":
                                         try:
-                                            r.encoding = "utf-8"
-                                        except Exception:
-                                            pass
-                                        for raw in r.iter_lines(decode_unicode=True):
-                                            if cancel_event is not None and cancel_event.is_set():
-                                                return
-                                            if raw and raw.startswith("data: ") and raw != "data: [DONE]":
-                                                try:
-                                                    ev = json.loads(raw[6:])
-                                                    if not isinstance(ev, dict):
-                                                        continue
-                                                    choices = ev.get("choices") or []
-                                                    if choices and isinstance(choices[0], dict):
-                                                        delta = choices[0].get("delta")
-                                                        if isinstance(delta, dict):
-                                                            txt = str(delta.get("content") or "")
-                                                            if txt:
-                                                                yielded = True
-                                                                yield txt
-                                                except (ValueError, KeyError, IndexError):
-                                                    continue
-                                        if yielded:
-                                            return
-                                    break
-                            except Exception:
-                                if yielded or attempt >= 1:
-                                    break
-                                time.sleep(0.4)
+                                            ev = json.loads(raw[6:])
+                                            if not isinstance(ev, dict):
+                                                continue
+                                            choices = ev.get("choices") or []
+                                            if choices and isinstance(choices[0], dict):
+                                                delta = choices[0].get("delta")
+                                                if isinstance(delta, dict):
+                                                    txt = str(delta.get("content") or "")
+                                                    if txt:
+                                                        if first_token_ms == 0.0:
+                                                            first_token_ms = (time.perf_counter() - t_req_start) * 1000.0
+                                                            self.connection_status = STATUS_CONNECTED
+                                                        yielded = True
+                                                        yield txt
+                                        except (ValueError, KeyError, IndexError):
+                                            continue
+                                if yielded:
+                                    self._record_request(
+                                        provider="groq",
+                                        model=g_model,
+                                        requested_provider=selected,
+                                        requested_model=g_model,
+                                        stream=True,
+                                        first_token_ms=first_token_ms,
+                                        total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                        ok=True,
+                                        status_code=status,
+                                    )
+                                    return
+                                stream_err = "Empty stream response from Groq."
+                                stream_error_kind = "provider_error"
+                            else:
+                                info = classify_provider_error(status, getattr(r, "text", ""))
+                                stream_err = f"Groq {info['label']} (HTTP {status}): {info['summary']}"
+                                stream_error_kind = info["error_kind"]
+                            break
+                    except Exception as exc:
+                        stream_err = sanitize_log_text(exc, 240)
+                        stream_error_kind = classify_provider_error(0, stream_err)["error_kind"]
+                        if yielded or attempt >= 1:
+                            break
+                        time.sleep(0.4)
+                self._record_request(
+                    provider="groq",
+                    model=g_model,
+                    requested_provider=selected,
+                    requested_model=g_model,
+                    stream=True,
+                    first_token_ms=first_token_ms,
+                    total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                    ok=False,
+                    status_code=stream_status,
+                    error_kind=stream_error_kind,
+                    error=stream_err,
+                )
+                return
 
             if prov == "claude" and self.config.anthropic_api_key.strip():
                 claude_models = self.select_model_for_tier("claude", route_tier)
@@ -1083,27 +1335,74 @@ class LLMRouter:
                                 if status in _RETRY_STATUS and attempt == 0:
                                     time.sleep(_retry_delay_seconds(r, attempt))
                                     continue
-                                if r.ok:
-                                    for raw in r.iter_lines(decode_unicode=True):
-                                        if cancel_event is not None and cancel_event.is_set():
+                                    if r.ok:
+                                        for raw in r.iter_lines(decode_unicode=True):
+                                            if cancel_event is not None and cancel_event.is_set():
+                                                self._record_request(
+                                                    provider="claude",
+                                                    model=c_model,
+                                                    requested_provider=selected,
+                                                    requested_model=claude_models[0],
+                                                    stream=True,
+                                                    first_token_ms=first_token_ms,
+                                                    total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                                    ok=bool(yielded),
+                                                    status_code=status,
+                                                    error_kind="" if yielded else "cancelled",
+                                                )
+                                                return
+                                            if raw and raw.startswith("data: "):
+                                                try:
+                                                    ev = json.loads(raw[6:])
+                                                    if ev.get("type") == "content_block_delta":
+                                                        txt = str((ev.get("delta") or {}).get("text") or "")
+                                                        if txt:
+                                                            if first_token_ms == 0.0:
+                                                                first_token_ms = (time.perf_counter() - t_req_start) * 1000.0
+                                                                self.connection_status = STATUS_CONNECTED
+                                                            yielded = True
+                                                            yield txt
+                                                except ValueError:
+                                                    continue
+                                        if yielded:
+                                            self._record_request(
+                                                provider="claude",
+                                                model=c_model,
+                                                requested_provider=selected,
+                                                requested_model=claude_models[0],
+                                                stream=True,
+                                                first_token_ms=first_token_ms,
+                                                total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                                ok=True,
+                                                status_code=status,
+                                            )
                                             return
-                                        if raw and raw.startswith("data: "):
-                                            try:
-                                                ev = json.loads(raw[6:])
-                                                if ev.get("type") == "content_block_delta":
-                                                    txt = str((ev.get("delta") or {}).get("text") or "")
-                                                    if txt:
-                                                        yielded = True
-                                                        yield txt
-                                            except ValueError:
-                                                continue
-                                    if yielded:
-                                        return
-                                break
-                        except Exception:
+                                    else:
+                                        stream_status = status
+                                        info = classify_provider_error(status, getattr(r, "text", ""))
+                                        stream_err = f"Claude {info['label']} (HTTP {status}): {info['summary']}"
+                                        stream_error_kind = info["error_kind"]
+                                    break
+                        except Exception as exc:
+                            stream_err = sanitize_log_text(exc, 240)
+                            stream_error_kind = classify_provider_error(0, stream_err)["error_kind"]
                             if yielded or attempt >= 1:
                                 break
                             time.sleep(0.5)
+                self._record_request(
+                    provider="claude",
+                    model=active_model_used,
+                    requested_provider=selected,
+                    requested_model=claude_models[0],
+                    stream=True,
+                    first_token_ms=first_token_ms,
+                    total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                    ok=False,
+                    status_code=stream_status,
+                    error_kind=stream_error_kind or "provider_error",
+                    error=stream_err or "Claude stream failed.",
+                )
+                return
 
             if prov == "gemini" and self.config.gemini_api_key.strip():
                 g_key = self.config.gemini_api_key.strip()
@@ -1132,6 +1431,18 @@ class LLMRouter:
                                 if r.ok:
                                     for raw in r.iter_lines(decode_unicode=True):
                                         if cancel_event is not None and cancel_event.is_set():
+                                            self._record_request(
+                                                provider="gemini",
+                                                model=candidate_model,
+                                                requested_provider=selected,
+                                                requested_model=models_to_try[0],
+                                                stream=True,
+                                                first_token_ms=first_token_ms,
+                                                total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                                ok=bool(yielded),
+                                                status_code=status,
+                                                error_kind="" if yielded else "cancelled",
+                                            )
                                             return
                                         if raw and raw.startswith("data: "):
                                             try:
@@ -1141,17 +1452,52 @@ class LLMRouter:
                                                     parts = (cands[0].get("content") or {}).get("parts") or []
                                                     txt = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
                                                     if txt:
+                                                        if first_token_ms == 0.0:
+                                                            first_token_ms = (time.perf_counter() - t_req_start) * 1000.0
+                                                            self.connection_status = STATUS_CONNECTED
                                                         yielded = True
                                                         yield txt
                                             except ValueError:
                                                 continue
                                     if yielded:
+                                        self._record_request(
+                                            provider="gemini",
+                                            model=candidate_model,
+                                            requested_provider=selected,
+                                            requested_model=models_to_try[0],
+                                            stream=True,
+                                            first_token_ms=first_token_ms,
+                                            total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                            ok=True,
+                                            status_code=status,
+                                        )
                                         return
+                                else:
+                                    stream_status = status
+                                    info = classify_provider_error(status, getattr(r, "text", ""))
+                                    stream_err = f"Gemini {info['label']} (HTTP {status}): {info['summary']}"
+                                    stream_error_kind = info["error_kind"]
                                 break
-                        except Exception:
+                        except Exception as exc:
+                            stream_err = sanitize_log_text(exc, 240)
+                            stream_error_kind = classify_provider_error(0, stream_err)["error_kind"]
                             if yielded or attempt >= 1:
                                 break
                             time.sleep(0.5)
+                self._record_request(
+                    provider="gemini",
+                    model=active_model_used,
+                    requested_provider=selected,
+                    requested_model=models_to_try[0],
+                    stream=True,
+                    first_token_ms=first_token_ms,
+                    total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                    ok=False,
+                    status_code=stream_status,
+                    error_kind=stream_error_kind or "provider_error",
+                    error=stream_err or "Gemini stream failed.",
+                )
+                return
 
             if prov == "openai" and self.config.openai_api_key.strip():
                 base = self._validate_http_base(self.config.openai_base_url)
@@ -1182,6 +1528,18 @@ class LLMRouter:
                                             pass
                                         for raw in r.iter_lines(decode_unicode=True):
                                             if cancel_event is not None and cancel_event.is_set():
+                                                self._record_request(
+                                                    provider="openai",
+                                                    model=o_model,
+                                                    requested_provider=selected,
+                                                    requested_model=openai_models[0],
+                                                    stream=True,
+                                                    first_token_ms=first_token_ms,
+                                                    total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                                    ok=bool(yielded),
+                                                    status_code=status,
+                                                    error_kind="" if yielded else "cancelled",
+                                                )
                                                 return
                                             if raw and raw.startswith("data: ") and raw != "data: [DONE]":
                                                 try:
@@ -1194,17 +1552,52 @@ class LLMRouter:
                                                         if isinstance(delta, dict):
                                                             txt = str(delta.get("content") or "")
                                                             if txt:
+                                                                if first_token_ms == 0.0:
+                                                                    first_token_ms = (time.perf_counter() - t_req_start) * 1000.0
+                                                                    self.connection_status = STATUS_CONNECTED
                                                                 yielded = True
                                                                 yield txt
                                                 except (ValueError, KeyError, IndexError):
                                                     continue
                                         if yielded:
+                                            self._record_request(
+                                                provider="openai",
+                                                model=o_model,
+                                                requested_provider=selected,
+                                                requested_model=openai_models[0],
+                                                stream=True,
+                                                first_token_ms=first_token_ms,
+                                                total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                                ok=True,
+                                                status_code=status,
+                                            )
                                             return
+                                    else:
+                                        stream_status = status
+                                        info = classify_provider_error(status, getattr(r, "text", ""))
+                                        stream_err = f"OpenAI {info['label']} (HTTP {status}): {info['summary']}"
+                                        stream_error_kind = info["error_kind"]
                                     break
-                            except Exception:
+                            except Exception as exc:
+                                stream_err = sanitize_log_text(exc, 240)
+                                stream_error_kind = classify_provider_error(0, stream_err)["error_kind"]
                                 if yielded or attempt >= 1:
                                     break
                                 time.sleep(0.5)
+                    self._record_request(
+                        provider="openai",
+                        model=active_model_used,
+                        requested_provider=selected,
+                        requested_model=openai_models[0],
+                        stream=True,
+                        first_token_ms=first_token_ms,
+                        total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                        ok=False,
+                        status_code=stream_status,
+                        error_kind=stream_error_kind or "provider_error",
+                        error=stream_err or "OpenAI stream failed.",
+                    )
+                    return
 
             if prov == "ollama" and self._is_ollama_up():
                 o_base = self._validate_http_base(self.config.ollama_url)
@@ -1228,6 +1621,18 @@ class LLMRouter:
                             if r.ok:
                                 for raw in r.iter_lines(decode_unicode=True):
                                     if cancel_event is not None and cancel_event.is_set():
+                                        self._record_request(
+                                            provider="ollama",
+                                            model=self.config.ollama_model,
+                                            requested_provider=selected,
+                                            requested_model=self.config.ollama_model,
+                                            stream=True,
+                                            first_token_ms=first_token_ms,
+                                            total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                            ok=bool(yielded),
+                                            status_code=int(getattr(r, "status_code", 200) or 200),
+                                            error_kind="" if yielded else "cancelled",
+                                        )
                                         return
                                     if raw:
                                         try:
@@ -1236,25 +1641,55 @@ class LLMRouter:
                                                 continue
                                             txt = str(obj.get("response") or "")
                                             if txt:
+                                                if first_token_ms == 0.0:
+                                                    first_token_ms = (time.perf_counter() - t_req_start) * 1000.0
+                                                    self.connection_status = STATUS_CONNECTED
                                                 yielded = True
                                                 yield txt
                                         except ValueError:
                                             continue
                                 if yielded:
+                                    self._record_request(
+                                        provider="ollama",
+                                        model=self.config.ollama_model,
+                                        requested_provider=selected,
+                                        requested_model=self.config.ollama_model,
+                                        stream=True,
+                                        first_token_ms=first_token_ms,
+                                        total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                                        ok=True,
+                                        status_code=int(getattr(r, "status_code", 200) or 200),
+                                    )
                                     return
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        stream_err = sanitize_log_text(exc, 240)
+                        stream_error_kind = classify_provider_error(0, stream_err)["error_kind"]
+                self._record_request(
+                    provider="ollama",
+                    model=self.config.ollama_model,
+                    requested_provider=selected,
+                    requested_model=self.config.ollama_model,
+                    stream=True,
+                    first_token_ms=first_token_ms,
+                    total_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                    ok=False,
+                    status_code=stream_status,
+                    error_kind=stream_error_kind or "provider_error",
+                    error=stream_err or "Ollama stream failed.",
+                )
+                return
 
-        res = self.generate(
-            prompt,
-            system_prompt=system_prompt,
-            provider_override=provider_override,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            messages=clean_msgs if messages else None,
-        )
-        if res.ok and res.text:
-            yield res.text
+        if active_prov_used == "transformers":
+            res = self.generate(
+                prompt,
+                system_prompt=system_prompt,
+                provider_override=provider_override,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                messages=clean_msgs if messages else None,
+            )
+            if res.ok and res.text:
+                yield res.text
 
 
 def extract_json_object(raw: str) -> dict[str, Any] | None:
