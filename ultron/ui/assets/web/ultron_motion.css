@@ -34,8 +34,73 @@ body[data-state="success"] { --identity-color: #72b99a; }
 body[data-state="error"] { --identity-color: #e28d95; }
 
 body { font-family: "Segoe UI Variable", "Segoe UI", sans-serif; }
-#viewport { max-width: 900px; }
+#viewport { position: relative; z-index: 1; max-width: 900px; }
 .icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }
+#ambient-face {
+  position: fixed;
+  z-index: 0;
+  top: 51%;
+  left: 50%;
+  width: min(49vw, 500px);
+  height: min(70vh, 570px);
+  overflow: visible;
+  pointer-events: none;
+  color: var(--identity-color);
+  opacity: .135;
+  filter: drop-shadow(0 0 18px rgba(155, 138, 251, .12));
+  transform: translate(-50%, -50%);
+  animation: face-drift 17s ease-in-out infinite alternate;
+  transition: color .32s ease, opacity .32s ease, filter .32s ease;
+}
+body[data-state="listening"] #ambient-face { opacity: .17; }
+body[data-state="thinking"] #ambient-face { opacity: .18; }
+body[data-state="responding"] #ambient-face,
+body[data-state="speaking"] #ambient-face {
+  opacity: .235;
+  filter: drop-shadow(0 0 26px rgba(155, 138, 251, .2));
+}
+.face-shell { transform-box: view-box; transform-origin: 180px 210px; }
+.face-head { fill: url(#face-glass); stroke: currentColor; stroke-width: 1.5; opacity: .72; }
+.face-inner { fill: none; stroke: currentColor; stroke-width: .65; opacity: .32; }
+.face-brow, .face-eye, .face-nose, .face-cheek, .face-mouth-line, .face-mouth-lower, .face-jaw, .face-temple, .face-crown, .face-scan {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.face-brow { stroke-width: 1.2; opacity: .7; }
+.face-eye { stroke-width: 1.15; opacity: .85; }
+.face-pupil { fill: currentColor; opacity: .9; animation: face-eye-pulse 5.5s ease-in-out infinite; }
+.face-eye-light { fill: #eeeaff; opacity: .9; }
+.face-nose { stroke-width: .95; opacity: .52; }
+.face-cheek { stroke-width: .8; opacity: .38; }
+.face-mouth { transform-box: view-box; transform-origin: 180px 273px; }
+.face-mouth-cavity {
+  fill: currentColor;
+  opacity: .12;
+  transition: opacity .08s linear;
+}
+.face-mouth-line { stroke-width: 1.45; opacity: .92; }
+.face-mouth-lower { stroke-width: .85; opacity: .46; }
+.face-jaw { stroke-width: 1; opacity: .4; }
+.face-temple { stroke-width: 1; opacity: .47; }
+.face-crown { stroke-width: 1.2; opacity: .82; }
+.face-orbit { transform-box: view-box; transform-origin: 180px 210px; animation: face-orbit 58s linear infinite; }
+.face-scan { stroke-width: .75; stroke-dasharray: 14 16; opacity: .23; animation: face-scan 12s ease-in-out infinite alternate; }
+@keyframes face-drift {
+  from { transform: translate(-50%, -51%) scale(.985); }
+  to { transform: translate(-50%, -49%) scale(1.008); }
+}
+@keyframes face-orbit { to { transform: rotate(360deg); } }
+@keyframes face-scan {
+  from { transform: translateY(-100px); opacity: .08; }
+  to { transform: translateY(100px); opacity: .28; }
+}
+@keyframes face-eye-pulse {
+  0%, 86%, 100% { opacity: .72; }
+  90% { opacity: .22; }
+  94% { opacity: .9; }
+}
 #welcome-hero { width: min(100%, 720px); padding: 16px 4px; }
 .hero-intro {
   display: flex;
@@ -182,6 +247,7 @@ body[data-state="speaking"] .identity-outer { animation-duration: 12s; }
   .hero-intro { gap: 10px; margin-bottom: 18px; }
   .identity-art { flex-basis: 100px; }
   .hero-card { min-height: 92px; padding: 10px 11px; }
+  #ambient-face { width: min(78vw, 390px); height: min(62vh, 470px); opacity: .11; }
 }
 @media (max-width: 420px) {
   .identity-art { flex-basis: 74px; }
