@@ -1,6 +1,18 @@
 # ULTRON Changelog
 
-## [Unreleased] — AI Provider Verification System (20-12-2026)
+## [Unreleased] — Text-First Intelligent Speech Behaviour (22-12-2026)
+
+### Added
+- **Speech Policy & Separate Spoken Summary Engine (`ultron/core/speech_policy.py`)**: Added `SPEECH_MODES` (`silent_by_default`, `voice_chat_only`, `speak_all`, `explicit_only`), `SPEECH_LENGTHS` (`very_short`, `short`, `conversational`), `classify_content_for_speech()` (code/table/log/long-technical detection), `is_explicit_speech_request()`, `is_explicit_silence_request()`, `is_replay_aloud_command()`, `decide_speech_permission()`, and `generate_spoken_summary()` (separate concise gentleman-style spoken response with `background=True` LLM calls and reasoning-model `max_tokens` headroom).
+- **Preferences → Voice Settings (`ultron/config.py`, `ultron/ui/app.py`)**: Added `VoiceConfig.speech_mode` (default `silent_by_default`) and `VoiceConfig.speech_length` (default `short`) plus matching dropdowns in Settings.
+- **Regression Suite (`tests/test_ultron.py`, `tests/test_ui_motion.py`)**: Added `TestIntelligentSpeechBehaviour` (4 tests) and updated `test_desktop_navigation_and_streaming` to assert silent text chat and active voice-chat playback (**33 / 33 OK**, 1 skipped; live Groq verification passed).
+
+### Changed
+- `UltronBrain.process()` and `_finalize()` (`ultron/core/brain.py`) now accept `interaction_mode` (`text` | `voice`) and `is_alert`, compute `should_speak` / `speech_reason` / `speech_mode`, handle `"read that aloud"` replay cleanly, and provide `build_spoken_response()`.
+- `UltronWindow` (`ultron/ui/app.py`) and `run_cli()` (`ultron/cli.py`) stay silent on typed text chat by default, route mic/wake inputs as `interaction_mode="voice"`, synthesize spoken summaries asynchronously in the background after text display, guard `_on_action_executed()` via speech policy, and invalidate stale speech workers via `_speech_turn_id` on interruption.
+- `compose_spoken_response()` (`ultron/core/voice.py`) now delegates to `generate_spoken_summary()`.
+
+## Previous Upgrade — AI Provider Verification System (20-12-2026)
 
 ### Added
 - **Provider Verification Module (`ultron/core/provider_verify.py`)**: Status constants (`CONNECTED`, `CONNECTING`, `DISCONNECTED`, `ERROR`), credential redaction (`sanitize_log_text`), error classifier (`auth`, `quota`, `rate_limit`, `model_unavailable`, `network`, `server`), thread-safe `AIRequestLogger` (`~/.ultron/ai_requests.jsonl`), and localhost-only HTTP `ProviderDiagnosticServer` (`http://127.0.0.1:51790/api/provider`, `/health`, `/api/provider/logs` with `credentials_exposed: false`).

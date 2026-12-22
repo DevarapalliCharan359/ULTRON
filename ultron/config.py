@@ -90,6 +90,8 @@ class VoiceConfig:
     """Voice synthesis and recognition settings."""
 
     tts_enabled: bool = True
+    speech_mode: str = "silent_by_default"  # silent_by_default | voice_chat_only | speak_all | explicit_only
+    speech_length: str = "short"  # very_short | short | conversational
     tts_backend: str = "auto"  # auto | system_speech | edge_tts
     edge_tts_voice: str = "en-GB-RyanNeural"
     tts_rate: int = 1  # -10 to 10 for System.Speech
@@ -273,6 +275,19 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
                 cfg.voice = _merge_dataclass(VoiceConfig, raw.get("voice"))
                 if cfg.voice.edge_tts_voice == "en-US-AndrewMultilingualNeural":
                     cfg.voice.edge_tts_voice = "en-GB-RyanNeural"
+                if (cfg.voice.speech_mode or "").strip().lower() not in {
+                    "silent_by_default",
+                    "voice_chat_only",
+                    "speak_all",
+                    "explicit_only",
+                }:
+                    cfg.voice.speech_mode = "silent_by_default"
+                if (cfg.voice.speech_length or "").strip().lower() not in {
+                    "very_short",
+                    "short",
+                    "conversational",
+                }:
+                    cfg.voice.speech_length = "short"
                 cfg.email = _merge_dataclass(EmailConfig, raw.get("email"))
                 cfg.web = _merge_dataclass(WebConfig, raw.get("web"))
                 cfg.butler = _merge_dataclass(ButlerConfig, raw.get("butler"))

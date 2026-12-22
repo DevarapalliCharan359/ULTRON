@@ -4847,5 +4847,169 @@ class TestAIProviderVerificationSystem(unittest.TestCase):
                     win.close()
 
 
+class TestIntelligentSpeechBehaviour(unittest.TestCase):
+    """Verify text-first default, all 4 speech modes, 3 speech lengths, separate summaries, content filtering, and UI interruption."""
+
+    def test_defaults_and_all_four_speech_modes(self) -> None:
+        from ultron.config import VoiceConfig
+        from ultron.core.speech_policy import decide_speech_permission
+
+        vc = VoiceConfig()
+        self.assertEqual(vc.speech_mode, "silent_by_default")
+        self.assertEqual(vc.speech_length, "short")
+
+        # 1. silent_by_default (default)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="Explain AI", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="voice", user_text="Explain AI", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="Explain AI and read it aloud", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="", reply_text="Reminder: stretch.", is_alert=True).should_speak)
+
+        # 2. voice_chat_only
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="text", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="text", user_text="", reply_text="Reminder.", is_alert=True).should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="voice", user_text="Hello", reply_text="Hello there.").should_speak)
+
+        # 3. speak_all
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="speak_all", interaction_mode="text", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="speak_all", interaction_mode="text", user_text="Explain AI, text only", reply_text="AI learns patterns.").should_speak)
+
+        # 4. explicit_only
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="explicit_only", interaction_mode="voice", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="explicit_only", interaction_mode="text", user_text="Say that out loud", reply_text="Sure thing.").should_speak)
+
+        # Disabled TTS always silent
+        self.assertFalse(decide_speech_permission(tts_enabled=False, speech_mode="speak_all", interaction_mode="voice", user_text="Read aloud", reply_text="Hi.").should_speak)
+
+    def test_content_classification_and_separate_spoken_summary(self) -> None:
+        from ultron.core.speech_policy import classify_content_for_speech, generate_spoken_summary
+
+        code_reply = (
+            "Here is a binary search helper in Python.\n\n"
+            "```python\n"
+            "def binary_search(nums, target):\n"
+            "    lo, hi = 0, len(nums) - 1\n"
+            "    while lo <= hi:\n"
+            "        mid = (lo + hi) // 2\n"
+            "        if nums[mid] == target:\n"
+            "            return mid\n"
+            "        if nums[mid] < target:\n"
+            "            lo = mid + 1\n"
+            "        else:\n"
+            "            hi = mid - 1\n"
+            "    return -1\n"
+            "```\n"
+        )
+        self.assertTrue(classify_content_for_speech(code_reply)["code_heavy"])
+        spoken_code = generate_spoken_summary(code_reply, "Write binary search", speech_length="short")
+        self.assertNotIn("def binary_search", spoken_code)
+        self.assertNotIn("while lo", spoken_code)
+        self.assertIn("on screen", spoken_code.lower())
+
+        table_reply = "| Engine | Speed | Accuracy |\n| --- | --- | --- |\n| A | Fast | High |\n| B | Slow | Very High |"
+        self.assertTrue(classify_content_for_speech(table_reply)["table_heavy"])
+        spoken_tbl = generate_spoken_summary(table_reply, "Compare engines", speech_length="short")
+        self.assertNotIn("| --- |", spoken_tbl)
+        self.assertIn("on screen", spoken_tbl.lower())
+
+        log_reply = "2026-12-22 21:00:01 ERROR auth failed\n2026-12-22 21:00:02 WARN retrying\n2026-12-22 21:00:03 CRITICAL stopped"
+        self.assertTrue(classify_content_for_speech(log_reply)["log_heavy"])
+        self.assertIn("screen", generate_spoken_summary(log_reply, "Show logs", speech_length="short").lower())
+
+        long_reply = (
+            "Artificial intelligence enables software systems to perform tasks that usually require human judgment.\n\n"
+            "Modern machine learning trains statistical models across large datasets to recognize patterns.\n\n"
+            "• Supervised learning uses labeled examples.\n• Unsupervised learning groups unlabeled data.\n\n"
+            "The key takeaway is that AI improves prediction accuracy as it sees better data and feedback."
+        )
+        v_short = generate_spoken_summary(long_reply, "Explain AI", speech_length="very_short")
+        short = generate_spoken_summary(long_reply, "Explain AI", speech_length="short")
+        conv = generate_spoken_summary(long_reply, "Explain AI", speech_length="conversational")
+        self.assertLessEqual(len(v_short.split()), 22)
+        self.assertLessEqual(len(short.split()), 40)
+        self.assertNotEqual(short.strip(), long_reply.strip())
+        self.assertGreaterEqual(len(conv), len(v_short))
+
+        # LLM separate summary uses background=True so provider status stays untouched
+        seen_kw = {}
+
+        class _FakeLLM:
+            def has_fast_llm(self) -> bool:
+                return True
+
+            def generate(self, prompt: str, **kwargs: object) -> object:
+                seen_kw.update(kwargs)
+                return type("R", (), {"ok": True, "text": "Essentially, AI spots patterns in data and gets sharper with experience."})()
+
+        spoken_llm = generate_spoken_summary(long_reply, "Explain AI", speech_length="short", llm_router=_FakeLLM())
+        self.assertTrue(seen_kw.get("background"), "Spoken summary LLM call must pass background=True")
+        self.assertEqual(seen_kw.get("route_tier"), "fast")
+        self.assertIn("patterns in data", spoken_llm)
+
+    def test_brain_text_vs_voice_and_replay_aloud(self) -> None:
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "s.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "sr.db")
+            cfg.web.enabled = False
+            cfg.ai.provider = "offline"
+            cfg.voice.tts_enabled = True
+            cfg.voice.speech_mode = "silent_by_default"
+            brain = UltronBrain(cfg)
+            try:
+                r_text = brain.process("what is 12 * 12", interaction_mode="text")
+                self.assertFalse(r_text.should_speak)
+                self.assertEqual(r_text.speak_text, "")
+                self.assertIn("144", r_text.reply)
+
+                r_voice = brain.process("what is 12 * 12", interaction_mode="voice")
+                self.assertTrue(r_voice.should_speak)
+                self.assertTrue(bool(r_voice.speak_text))
+
+                # Explicit "read that aloud" summarizes last reply even in text mode
+                r_replay = brain.process("read that aloud", interaction_mode="text")
+                self.assertTrue(r_replay.should_speak)
+                self.assertIn("144", r_replay.speak_text)
+            finally:
+                brain.butler.close()
+
+    def test_ui_speech_settings_and_interruption(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ultron.config import UltronConfig
+        from ultron.ui import app as ui_app
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "u.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "ur.db")
+            cfg.butler.ipc_port = 52889
+            cfg.ai.provider = "offline"
+            with patch.object(ui_app, "load_config", return_value=cfg), patch.object(ui_app, "save_config"):
+                dlg = ui_app.SettingsDialog(cfg)
+                self.assertEqual(dlg.speech_mode_combo.count(), 4)
+                self.assertEqual(dlg.speech_length_combo.count(), 3)
+                dlg.speech_mode_combo.setCurrentIndex(dlg.speech_mode_combo.findData("voice_chat_only"))
+                dlg.speech_length_combo.setCurrentIndex(dlg.speech_length_combo.findData("very_short"))
+                dlg.apply_to_config()
+                self.assertEqual(cfg.voice.speech_mode, "voice_chat_only")
+                self.assertEqual(cfg.voice.speech_length, "very_short")
+                dlg._stop_voice_preview()
+
+                win = ui_app.UltronWindow()
+                try:
+                    prev_id = win._speech_turn_id
+                    with patch.object(win.voice, "barge_in") as m_barge:
+                        win._on_stop_clicked()
+                        m_barge.assert_called_once()
+                    self.assertGreater(win._speech_turn_id, prev_id)
+                    self.assertTrue(win._speech_suppressed_for_turn)
+                finally:
+                    win._force_quit = True
+                    win.close()
+
+
 if __name__ == "__main__":
     unittest.main()

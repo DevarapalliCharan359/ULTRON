@@ -33,6 +33,13 @@ from ultron.core.cognition import (
     synthesize_cognitive_response,
 )
 from ultron.core.quality import run_quality_control
+from ultron.core.speech_policy import (
+    decide_speech_permission,
+    generate_spoken_summary,
+    is_replay_aloud_command,
+    normalize_speech_length,
+    normalize_speech_mode,
+)
 from ultron.core.telemetry import PerformanceTracker, TurnTelemetry
 from ultron.core.voice import compose_spoken_response
 from ultron.skills import (
@@ -107,6 +114,9 @@ class BrainResponse:
     model: str = ""
     connection_status: str = ""
     error_kind: str = ""
+    should_speak: bool = False
+    speech_reason: str = ""
+    speech_mode: str = "silent_by_default"
 
 
 class UltronBrain:
@@ -126,6 +136,8 @@ class UltronBrain:
         self.last_telemetry: TurnTelemetry | None = None
         self.startup_ai_status: dict[str, Any] = validate_startup_ai_config(config)
         self._last_stream_failure: dict[str, Any] | None = None
+        self._active_interaction_mode: str = "text"
+        self._active_is_alert: bool = False
         self.butler.llm.set_request_log_path(Path(config.butler.db_path).parent / "ai_requests.jsonl")
         orig_butler_close = self.butler.close
 
@@ -138,6 +150,23 @@ class UltronBrain:
             orig_butler_close()
 
         self.butler.close = _close_all  # type: ignore[method-assign]
+
+    def build_spoken_response(
+        self,
+        reply_text: str,
+        user_text: str = "",
+        speak_hint: str = "",
+        llm_summarize: bool = True,
+    ) -> str:
+        """Build a separate, concise, natural spoken version of a written reply."""
+        return generate_spoken_summary(
+            reply_text,
+            user_text=user_text,
+            speech_length=normalize_speech_length(getattr(self.config.voice, "speech_length", "short")),
+            llm_router=self.butler.llm if llm_summarize else None,
+            user_name=self.config.user_name,
+            speak_hint=speak_hint,
+        )
 
     def get_provider_diagnostics(self) -> dict[str, Any]:
         """Return credential-free verification diagnostics for the active AI provider."""
@@ -182,15 +211,43 @@ class UltronBrain:
         on_progress: Any = None,
         autonomous: bool = False,
         cancel_event: Any = None,
+        interaction_mode: str = "text",
+        is_alert: bool = False,
     ) -> BrainResponse:
         """Process a user query and execute, autonomously plan, or stage the appropriate skill."""
         t_turn_start = time.perf_counter()
+        self._active_interaction_mode = "voice" if (interaction_mode or "text").strip().lower() == "voice" else "text"
+        self._active_is_alert = bool(is_alert)
         text = user_text.strip() if isinstance(user_text, str) else ""
         if not text:
             return BrainResponse(
                 reply="I didn't catch that. Please say or type a command.",
-                speak_text="I didn't catch that.",
+                speak_text="I didn't catch that." if self._active_interaction_mode == "voice" else "",
+                should_speak=(self._active_interaction_mode == "voice" and bool(self.config.voice.tts_enabled)),
+                speech_reason="empty_input",
+                speech_mode=normalize_speech_mode(getattr(self.config.voice, "speech_mode", "silent_by_default")),
             )
+
+        # Explicit replay request ("read that aloud", "say that out loud") summarizes the last reply cleanly
+        if is_replay_aloud_command(text):
+            prev_reply = next(
+                (str(m.get("content") or "").strip() for m in reversed(self.history) if m.get("role") == "assistant" and str(m.get("content") or "").strip()),
+                "",
+            )
+            if prev_reply:
+                spoken = self.build_spoken_response(prev_reply, user_text=text, llm_summarize=False)
+                self.history.append({"role": "user", "content": text})
+                self.butler.memory.log_message("user", text, session_id=self.session_id)
+                return self._finalize(
+                    BrainResponse(
+                        reply="Reading a brief summary of my last response aloud.",
+                        speak_text=spoken,
+                    ),
+                    user_text=text,
+                    action_name="read_aloud",
+                    route_tier="fast",
+                    t_turn_start=t_turn_start,
+                )
 
         self.history.append({"role": "user", "content": text})
         self.butler.memory.log_message("user", text, session_id=self.session_id)
@@ -987,10 +1044,30 @@ class UltronBrain:
             qc_flags = qc.flags
         res.quality_score = qc_score
         res.quality_flags = qc_flags
-        if not res.speak_text and res.reply and not interrupted:
-            res.speak_text = compose_spoken_response(
-                res.reply, user_name=self.config.user_name
+        # Decide speech permission and prepare fast non-blocking spoken summary (no extra LLM wait inside process())
+        decision = decide_speech_permission(
+            tts_enabled=bool(getattr(self.config.voice, "tts_enabled", True)),
+            speech_mode=getattr(self.config.voice, "speech_mode", "silent_by_default"),
+            interaction_mode=self._active_interaction_mode,
+            user_text=user_text,
+            reply_text=res.reply,
+            is_alert=self._active_is_alert,
+        )
+        res.should_speak = decision.should_speak and not interrupted
+        res.speech_reason = "interrupted" if interrupted else decision.reason
+        res.speech_mode = decision.mode
+        if res.should_speak:
+            # Always keep a separate, concise, non-verbatim spoken version ready immediately (UI may refine via background LLM call)
+            res.speak_text = generate_spoken_summary(
+                res.reply,
+                user_text=user_text,
+                speech_length=getattr(self.config.voice, "speech_length", "short"),
+                llm_router=None,
+                user_name=self.config.user_name,
+                speak_hint=res.speak_text,
             )
+        else:
+            res.speak_text = ""
         self.history.append({"role": "assistant", "content": res.reply})
         self.butler.memory.log_message("assistant", res.reply, session_id=self.session_id)
         if user_text:

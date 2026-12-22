@@ -23,8 +23,10 @@ def run_cli(voice_mode: bool = False, wake_mode: bool = False) -> int:
 
     try:
         while True:
+            turn_mode = "text"
             try:
                 if wake_mode:
+                    turn_mode = "voice"
                     heard = voice.listen_once(timeout_sec=4)
                     if not heard.ok:
                         continue
@@ -41,6 +43,7 @@ def run_cli(voice_mode: bool = False, wake_mode: bool = False) -> int:
                         user_text = cmd
                     print(f"\nYou (wake voice): {user_text}")
                 elif voice_mode:
+                    turn_mode = "voice"
                     print("\n[Listening...]")
                     heard = voice.listen_once()
                     if not heard.ok:
@@ -66,17 +69,25 @@ def run_cli(voice_mode: bool = False, wake_mode: bool = False) -> int:
                 if not heard.ok:
                     print(f"[Voice] {heard.error}")
                     continue
+                turn_mode = "voice"
                 user_text = heard.text
                 print(f"You (voice): {user_text}")
 
             try:
-                resp = brain.process(user_text)
+                resp = brain.process(user_text, interaction_mode=turn_mode)
             except Exception as exc:
                 print(f"\nULTRON [Error]: {exc}")
                 continue
             print(f"\nULTRON:\n{resp.reply}")
-            if resp.speak_text and cfg.voice.tts_enabled:
-                voice.speak(resp.speak_text)
+            if resp.should_speak and cfg.voice.tts_enabled:
+                spoken = brain.build_spoken_response(
+                    resp.reply,
+                    user_text=user_text,
+                    speak_hint=resp.speak_text,
+                    llm_summarize=True,
+                )
+                if spoken:
+                    voice.speak(spoken)
 
             if resp.pending_action is not None:
                 try:

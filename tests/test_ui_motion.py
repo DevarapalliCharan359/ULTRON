@@ -208,7 +208,12 @@ class TestDesktopMotion(unittest.TestCase):
                 for part in ("A ", "streamed ", "answer."):
                     kwargs["on_stream_chunk"](part)
                     time.sleep(0.06)
-                return BrainResponse(reply="A streamed answer.", speak_text="A streamed answer.")
+                is_voice = kwargs.get("interaction_mode") == "voice"
+                return BrainResponse(
+                    reply="A streamed answer.",
+                    speak_text="A streamed answer." if is_voice else "",
+                    should_speak=is_voice,
+                )
 
             stack.enter_context(patch("ultron.ui.app.load_config", return_value=cfg))
             stack.enter_context(patch("ultron.ui.app.save_config"))
@@ -235,20 +240,16 @@ class TestDesktopMotion(unittest.TestCase):
             self.assertIn("\n", window.input_box.toPlainText())
             window.input_box.clear()
             window.input_box.setPlainText("Hello")
-            voice_submissions = []
-            def queue_voice(text, **kwargs):
-                voice_submissions.append((text, kwargs))
-                return 1
-            with patch.object(window.voice, "feed_stream", side_effect=queue_voice), \
-                 patch.object(type(window.voice), "is_speaking", new_callable=PropertyMock,
-                              side_effect=lambda: bool(voice_submissions)):
+            spoken_calls = []
+            with patch.object(window, "_speak_async", side_effect=lambda txt, **kw: spoken_calls.append(txt)):
                 window.send_btn.click()
                 self.wait_until(lambda: window._cancel_event is None)
-            self.assertGreaterEqual(len(voice_submissions), 1)
-            self.assertEqual(voice_submissions[-1][0], "A streamed answer.")
-            self.assertTrue(voice_submissions[-1][1]["final"])
-            self.assertEqual(window.core_orb.state, "speaking")
+            self.assertEqual(spoken_calls, [], "Default typed text chat must remain silent")
             self.assertEqual(window.chat_view.message_count(), 2)
+            with patch.object(window, "_speak_async", side_effect=lambda txt, **kw: spoken_calls.append(txt)):
+                window._submit_text("Hello by voice", interaction_mode="voice")
+                self.wait_until(lambda: window._cancel_event is None)
+            self.assertEqual(spoken_calls, ["A streamed answer."])
             original = window.brain.session_id
             window.brain.butler.memory.log_message("user", "Find this conversation", original)
             window._new_chat()
