@@ -8413,3 +8413,723 @@ ultron/ui/widgets.py; ultron/ui/motion.py; tests/test_animation_system.py;
 tests/test_ui_motion.py; this activity log.
 STATUS  Complete in the main checkout. No commit or push was made.
 ============================================================
+
+
+[PROMPT #085]
+DATE  2026-12-22 22:53:22 +05:30
+SOURCE  User-supplied attachment, copied in full. No separate prose followed 'My request'.
+STATUS  In progress. Assigned worktree is feature/voice-ui. Fetch was blocked by DNS; local origin/main is c454df5 and merge preview showed four resolvable UI conflicts.
+ORIGINAL ATTACHED PROMPT
+# PROJECT: ULTRON — COMPLETE VISUAL IDENTITY AND ANIMATION UPGRADE
+
+You are responsible for the frontend, visual experience, animated avatar and interactive presentation of my ULTRON AI project.
+
+Your objective is to make ULTRON look and feel like a living artificial intelligence inspired by Marvel's original ULTRON.
+
+The avatar must be recognisable, expressive, responsive and connected to the actual application's state.
+
+This is not merely a UI redesign. It is a complete visual and animation upgrade.
+
+Another developer is responsible for LLM intelligence, backend reasoning, memory, research, autonomous execution and integrations.
+
+Do not modify those systems.
+
+## 1. AUDIT THE EXISTING FRONTEND
+
+Before implementing changes:
+
+- Inspect the complete frontend architecture.
+- Identify the current humanoid avatar.
+- Examine existing animation components.
+- Inspect CSS, transitions and animation libraries.
+- Examine state management.
+- Identify why existing animations are not visible or functioning.
+- Check whether animation events are connected to actual application events.
+- Identify performance problems.
+
+Do not create duplicate systems without first examining what already exists.
+
+## 2. ULTRON'S PHYSICAL IDENTITY
+
+Replace the existing generic humanoid agent with a distinctive ULTRON-inspired robotic face.
+
+Visual requirements:
+
+- Metallic silver and dark chrome surfaces.
+- Angular mechanical facial structure.
+- Glowing red eyes.
+- Detailed robotic facial features.
+- Realistic metallic reflections.
+- Cinematic lighting.
+- Premium 3D rendering.
+- Consistent facial proportions.
+
+The avatar should resemble the original Marvel ULTRON character while using original or appropriately licensed assets.
+
+Avoid generic robot designs.
+
+## 3. ADVANCED 3D AVATAR
+
+Implement a genuinely animated 3D avatar wherever the existing architecture permits.
+
+Support:
+
+- Real-time facial animation.
+- Jaw and mouth movement.
+- Eye illumination.
+- Eye direction changes.
+- Head rotation.
+- Subtle idle movement.
+- Facial expressions.
+- Audio-reactive animation.
+
+The avatar must not be a static image with simple scaling effects.
+
+Use a suitable technology such as Three.js or the project's existing 3D framework if appropriate.
+
+## 4. VISUAL AWARENESS AND ATTENTION
+
+Implement visual attention behaviour.
+
+ULTRON should appear aware of the interaction.
+
+Examples:
+
+- Eyes subtly react when the user starts speaking.
+- Head turns towards the user during interaction.
+- Eye movements change during thinking.
+- Facial expressions reflect conversational context.
+- Avatar reacts naturally to application events.
+
+If webcam-based face tracking is available and explicitly enabled, support it through an appropriate interface.
+
+Never activate the webcam without user permission.
+
+Provide a graceful fallback when tracking is unavailable.
+
+## 5. AVATAR ANIMATION STATES
+
+Implement distinct states connected to the real application.
+
+### IDLE
+- Subtle head movement.
+- Minimal eye movement.
+- Gentle red eye illumination.
+- Natural mechanical idle animation.
+
+### LISTENING
+- Eyes respond to listening state.
+- Slight forward attention.
+- Subtle facial movement.
+- Clear indication that ULTRON is listening.
+
+### THINKING
+- Distinct thinking animation.
+- Changes in eye illumination.
+- Controlled head movement.
+- Smooth transitions.
+
+### SPEAKING
+- Realistic lip-sync.
+- Jaw movement synchronised with generated audio.
+- Subtle facial movement.
+- Natural eye and head movement.
+
+### INTERRUPTED
+- Immediately stop speaking animation.
+- Return to listening or idle.
+- Do not allow animation to continue after audio stops.
+
+### RESEARCHING
+- Visually indicate research activity.
+- Use subtle eye and lighting effects.
+
+### EXECUTING TASKS
+- Provide a distinct visual state when ULTRON is performing a computer task.
+- Display meaningful progress where available.
+
+### ERROR
+- Display a clear visual indication of an error.
+- Avoid confusing error states with normal thinking.
+
+## 6. REAL AUDIO SYNCHRONISATION
+
+Integrate the avatar with the voice system.
+
+Requirements:
+
+- Lip-sync must follow actual audio playback.
+- Speaking animation must begin when audio begins.
+- Speaking animation must stop when audio ends.
+- Interruption must immediately cancel the speaking animation.
+- Support streamed audio where available.
+- Use audio amplitude or appropriate phoneme/viseme data when available.
+
+Do not simulate speaking continuously when ULTRON is silent.
+
+## 7. ADVANCED UI ANIMATIONS
+
+Implement polished interactions throughout the application.
+
+Include:
+
+- Smooth message appearance.
+- Streaming text effects.
+- Typing indicators.
+- Thinking animations.
+- Voice input animations.
+- Real-time audio visualisation.
+- Sidebar transitions.
+- Settings and modal transitions.
+- Button feedback.
+- Smooth navigation.
+- Loading transitions.
+- State changes.
+- Task progress indicators.
+
+Animations should feel deliberate and premium.
+
+Avoid excessive motion, distracting effects and unnecessary visual clutter.
+
+## 8. ADVANCED VOICE VISUALISATION
+
+Create a sophisticated visual audio system.
+
+During voice input:
+- Show that ULTRON is listening.
+- Reflect microphone activity.
+- Animate according to detected voice activity.
+
+During ULTRON's speech:
+- Display an audio-reactive visualiser.
+- Synchronise with actual audio.
+- Coordinate with the avatar's facial movement.
+- Stop when playback ends.
+
+During silence:
+- Return to the idle visual state.
+
+## 9. PREMIUM INTERFACE DESIGN
+
+The interface should feel like a professionally designed AI product.
+
+Design direction:
+
+- Elegant dark interface.
+- Metallic surfaces.
+- Controlled red accents.
+- Subtle lighting.
+- Clean typography.
+- Balanced spacing.
+- Smooth transitions.
+- Refined buttons and controls.
+- Minimal clutter.
+
+The chat interface must remain easy to use.
+
+The avatar must not obstruct messages or important controls.
+
+Do not turn the application into an excessively neon futuristic dashboard.
+
+## 10. PERSONALITY MODE VISUALS
+
+Support visual presentation for different behavioural modes where the backend exposes them.
+
+Default:
+Marvel-inspired ULTRON.
+
+Additional modes may include:
+- Professional.
+- Analytical.
+- Friendly.
+- Playful.
+
+The visual presentation should remain consistent with the selected mode without changing ULTRON's underlying identity.
+
+Do not implement the personality or LLM logic yourself.
+
+## 11. SETTINGS AND INTERACTION CONTROLS
+
+Provide clear frontend controls for supported features.
+
+Where the backend supports them, allow users to configure:
+
+- Avatar visibility.
+- Animation intensity.
+- Voice visualisation.
+- Speaking behaviour.
+- Avatar interaction.
+- Webcam-based attention tracking.
+- Reduced-motion mode.
+- Visual quality.
+
+Do not create settings that appear functional but do nothing.
+
+## 12. PERFORMANCE OPTIMISATION
+
+The application runs on an HP Victus laptop with 16 GB RAM.
+
+Optimise:
+
+- 3D rendering.
+- Polygon counts.
+- Texture sizes.
+- Animation loops.
+- Component rendering.
+- Memory consumption.
+- Event listeners.
+- Audio visualisation.
+- Background processing.
+
+Pause or reduce unnecessary rendering when the application is hidden.
+
+Support reduced-motion preferences.
+
+Provide a fallback if WebGL or advanced 3D rendering is unavailable.
+
+The application must remain responsive during long conversations and streamed responses.
+
+## 13. BACKEND INTEGRATION CONTRACT
+
+The other developer is responsible for backend intelligence.
+
+Coordinate through clearly defined application events or state interfaces.
+
+Support these states:
+
+- idle
+- listening
+- thinking
+- speaking
+- interrupted
+- researching
+- executing
+- error
+
+Use the actual application state.
+
+If a required event does not exist, document the missing interface and coordinate its implementation rather than inventing a fake event.
+
+Do not modify the LLM provider architecture or memory system.
+
+## 14. TEST THE ACTUAL APPLICATION
+
+Launch the application and verify:
+
+- The avatar renders correctly.
+- The face is visually consistent.
+- Idle animation works.
+- Listening animation works.
+- Thinking animation works.
+- Speaking animation works.
+- Lip-sync follows actual audio.
+- Interruption works immediately.
+- Audio visualisation responds correctly.
+- UI transitions work.
+- No animation becomes permanently stuck.
+- No memory leaks or excessive rendering occur.
+- No console errors are present.
+
+Do not claim completion merely because the code compiles.
+
+## 15. GIT AND PROJECT PROTECTION
+
+- Work in the assigned ChatGPT/Codex worktree.
+- Work on the assigned voice/UI branch.
+- Do not modify the other developer's assigned backend files.
+- Do not overwrite uncommitted work.
+- Preserve existing functionality.
+- Do not perform destructive Git operations.
+- Commit only verified changes.
+- Never expose or commit API keys or `.env`.
+
+## 16. FINAL REPORT
+
+When finished, provide:
+
+1. Existing problems discovered.
+2. Components modified.
+3. Avatar implementation details.
+4. Animation states implemented.
+5. Voice synchronisation results.
+6. UI improvements.
+7. Performance optimisations.
+8. Tests performed.
+9. Known limitations.
+10. Git commit details.
+
+Clearly distinguish between fully working features, partial implementations and features requiring backend support.
+
+FINAL OBJECTIVE:
+
+Make ULTRON visually recognisable, interactive and alive.
+
+When the user speaks, ULTRON should appear attentive.
+
+When ULTRON thinks, its face should reflect that state.
+
+When ULTRON speaks, its mouth should move naturally.
+
+When interrupted, it should immediately stop.
+
+The interface should feel like interacting with an advanced artificial intelligence rather than using an ordinary chatbot.
+
+
+[PROMPT #085]
+DATE  2026-12-22 22:55:19 +05:30
+SOURCE  User-supplied attachment, copied in full. No separate prose followed 'My request'.
+STATUS  In progress. Scope is frontend, avatar, animation, voice visualization, and UI controls only; no LLM, reasoning, memory, or integration changes. Fetch failed because github.com DNS did not resolve. Local origin/main c454df5 is merged into feature/voice-ui; four UI conflicts were resolved by retaining both states/tests and the face/audio behavior.
+ORIGINAL ATTACHED PROMPT
+# PROJECT: ULTRON — COMPLETE VISUAL IDENTITY AND ANIMATION UPGRADE
+
+You are responsible for the frontend, visual experience, animated avatar and interactive presentation of my ULTRON AI project.
+
+Your objective is to make ULTRON look and feel like a living artificial intelligence inspired by Marvel's original ULTRON.
+
+The avatar must be recognisable, expressive, responsive and connected to the actual application's state.
+
+This is not merely a UI redesign. It is a complete visual and animation upgrade.
+
+Another developer is responsible for LLM intelligence, backend reasoning, memory, research, autonomous execution and integrations.
+
+Do not modify those systems.
+
+## 1. AUDIT THE EXISTING FRONTEND
+
+Before implementing changes:
+
+- Inspect the complete frontend architecture.
+- Identify the current humanoid avatar.
+- Examine existing animation components.
+- Inspect CSS, transitions and animation libraries.
+- Examine state management.
+- Identify why existing animations are not visible or functioning.
+- Check whether animation events are connected to actual application events.
+- Identify performance problems.
+
+Do not create duplicate systems without first examining what already exists.
+
+## 2. ULTRON'S PHYSICAL IDENTITY
+
+Replace the existing generic humanoid agent with a distinctive ULTRON-inspired robotic face.
+
+Visual requirements:
+
+- Metallic silver and dark chrome surfaces.
+- Angular mechanical facial structure.
+- Glowing red eyes.
+- Detailed robotic facial features.
+- Realistic metallic reflections.
+- Cinematic lighting.
+- Premium 3D rendering.
+- Consistent facial proportions.
+
+The avatar should resemble the original Marvel ULTRON character while using original or appropriately licensed assets.
+
+Avoid generic robot designs.
+
+## 3. ADVANCED 3D AVATAR
+
+Implement a genuinely animated 3D avatar wherever the existing architecture permits.
+
+Support:
+
+- Real-time facial animation.
+- Jaw and mouth movement.
+- Eye illumination.
+- Eye direction changes.
+- Head rotation.
+- Subtle idle movement.
+- Facial expressions.
+- Audio-reactive animation.
+
+The avatar must not be a static image with simple scaling effects.
+
+Use a suitable technology such as Three.js or the project's existing 3D framework if appropriate.
+
+## 4. VISUAL AWARENESS AND ATTENTION
+
+Implement visual attention behaviour.
+
+ULTRON should appear aware of the interaction.
+
+Examples:
+
+- Eyes subtly react when the user starts speaking.
+- Head turns towards the user during interaction.
+- Eye movements change during thinking.
+- Facial expressions reflect conversational context.
+- Avatar reacts naturally to application events.
+
+If webcam-based face tracking is available and explicitly enabled, support it through an appropriate interface.
+
+Never activate the webcam without user permission.
+
+Provide a graceful fallback when tracking is unavailable.
+
+## 5. AVATAR ANIMATION STATES
+
+Implement distinct states connected to the real application.
+
+### IDLE
+- Subtle head movement.
+- Minimal eye movement.
+- Gentle red eye illumination.
+- Natural mechanical idle animation.
+
+### LISTENING
+- Eyes respond to listening state.
+- Slight forward attention.
+- Subtle facial movement.
+- Clear indication that ULTRON is listening.
+
+### THINKING
+- Distinct thinking animation.
+- Changes in eye illumination.
+- Controlled head movement.
+- Smooth transitions.
+
+### SPEAKING
+- Realistic lip-sync.
+- Jaw movement synchronised with generated audio.
+- Subtle facial movement.
+- Natural eye and head movement.
+
+### INTERRUPTED
+- Immediately stop speaking animation.
+- Return to listening or idle.
+- Do not allow animation to continue after audio stops.
+
+### RESEARCHING
+- Visually indicate research activity.
+- Use subtle eye and lighting effects.
+
+### EXECUTING TASKS
+- Provide a distinct visual state when ULTRON is performing a computer task.
+- Display meaningful progress where available.
+
+### ERROR
+- Display a clear visual indication of an error.
+- Avoid confusing error states with normal thinking.
+
+## 6. REAL AUDIO SYNCHRONISATION
+
+Integrate the avatar with the voice system.
+
+Requirements:
+
+- Lip-sync must follow actual audio playback.
+- Speaking animation must begin when audio begins.
+- Speaking animation must stop when audio ends.
+- Interruption must immediately cancel the speaking animation.
+- Support streamed audio where available.
+- Use audio amplitude or appropriate phoneme/viseme data when available.
+
+Do not simulate speaking continuously when ULTRON is silent.
+
+## 7. ADVANCED UI ANIMATIONS
+
+Implement polished interactions throughout the application.
+
+Include:
+
+- Smooth message appearance.
+- Streaming text effects.
+- Typing indicators.
+- Thinking animations.
+- Voice input animations.
+- Real-time audio visualisation.
+- Sidebar transitions.
+- Settings and modal transitions.
+- Button feedback.
+- Smooth navigation.
+- Loading transitions.
+- State changes.
+- Task progress indicators.
+
+Animations should feel deliberate and premium.
+
+Avoid excessive motion, distracting effects and unnecessary visual clutter.
+
+## 8. ADVANCED VOICE VISUALISATION
+
+Create a sophisticated visual audio system.
+
+During voice input:
+- Show that ULTRON is listening.
+- Reflect microphone activity.
+- Animate according to detected voice activity.
+
+During ULTRON's speech:
+- Display an audio-reactive visualiser.
+- Synchronise with actual audio.
+- Coordinate with the avatar's facial movement.
+- Stop when playback ends.
+
+During silence:
+- Return to the idle visual state.
+
+## 9. PREMIUM INTERFACE DESIGN
+
+The interface should feel like a professionally designed AI product.
+
+Design direction:
+
+- Elegant dark interface.
+- Metallic surfaces.
+- Controlled red accents.
+- Subtle lighting.
+- Clean typography.
+- Balanced spacing.
+- Smooth transitions.
+- Refined buttons and controls.
+- Minimal clutter.
+
+The chat interface must remain easy to use.
+
+The avatar must not obstruct messages or important controls.
+
+Do not turn the application into an excessively neon futuristic dashboard.
+
+## 10. PERSONALITY MODE VISUALS
+
+Support visual presentation for different behavioural modes where the backend exposes them.
+
+Default:
+Marvel-inspired ULTRON.
+
+Additional modes may include:
+- Professional.
+- Analytical.
+- Friendly.
+- Playful.
+
+The visual presentation should remain consistent with the selected mode without changing ULTRON's underlying identity.
+
+Do not implement the personality or LLM logic yourself.
+
+## 11. SETTINGS AND INTERACTION CONTROLS
+
+Provide clear frontend controls for supported features.
+
+Where the backend supports them, allow users to configure:
+
+- Avatar visibility.
+- Animation intensity.
+- Voice visualisation.
+- Speaking behaviour.
+- Avatar interaction.
+- Webcam-based attention tracking.
+- Reduced-motion mode.
+- Visual quality.
+
+Do not create settings that appear functional but do nothing.
+
+## 12. PERFORMANCE OPTIMISATION
+
+The application runs on an HP Victus laptop with 16 GB RAM.
+
+Optimise:
+
+- 3D rendering.
+- Polygon counts.
+- Texture sizes.
+- Animation loops.
+- Component rendering.
+- Memory consumption.
+- Event listeners.
+- Audio visualisation.
+- Background processing.
+
+Pause or reduce unnecessary rendering when the application is hidden.
+
+Support reduced-motion preferences.
+
+Provide a fallback if WebGL or advanced 3D rendering is unavailable.
+
+The application must remain responsive during long conversations and streamed responses.
+
+## 13. BACKEND INTEGRATION CONTRACT
+
+The other developer is responsible for backend intelligence.
+
+Coordinate through clearly defined application events or state interfaces.
+
+Support these states:
+
+- idle
+- listening
+- thinking
+- speaking
+- interrupted
+- researching
+- executing
+- error
+
+Use the actual application state.
+
+If a required event does not exist, document the missing interface and coordinate its implementation rather than inventing a fake event.
+
+Do not modify the LLM provider architecture or memory system.
+
+## 14. TEST THE ACTUAL APPLICATION
+
+Launch the application and verify:
+
+- The avatar renders correctly.
+- The face is visually consistent.
+- Idle animation works.
+- Listening animation works.
+- Thinking animation works.
+- Speaking animation works.
+- Lip-sync follows actual audio.
+- Interruption works immediately.
+- Audio visualisation responds correctly.
+- UI transitions work.
+- No animation becomes permanently stuck.
+- No memory leaks or excessive rendering occur.
+- No console errors are present.
+
+Do not claim completion merely because the code compiles.
+
+## 15. GIT AND PROJECT PROTECTION
+
+- Work in the assigned ChatGPT/Codex worktree.
+- Work on the assigned voice/UI branch.
+- Do not modify the other developer's assigned backend files.
+- Do not overwrite uncommitted work.
+- Preserve existing functionality.
+- Do not perform destructive Git operations.
+- Commit only verified changes.
+- Never expose or commit API keys or `.env`.
+
+## 16. FINAL REPORT
+
+When finished, provide:
+
+1. Existing problems discovered.
+2. Components modified.
+3. Avatar implementation details.
+4. Animation states implemented.
+5. Voice synchronisation results.
+6. UI improvements.
+7. Performance optimisations.
+8. Tests performed.
+9. Known limitations.
+10. Git commit details.
+
+Clearly distinguish between fully working features, partial implementations and features requiring backend support.
+
+FINAL OBJECTIVE:
+
+Make ULTRON visually recognisable, interactive and alive.
+
+When the user speaks, ULTRON should appear attentive.
+
+When ULTRON thinks, its face should reflect that state.
+
+When ULTRON speaks, its mouth should move naturally.
+
+When interrupted, it should immediately stop.
+
+The interface should feel like interacting with an advanced artificial intelligence rather than using an ordinary chatbot.
