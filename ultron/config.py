@@ -92,6 +92,7 @@ class VoiceConfig:
     tts_enabled: bool = True
     speech_mode: str = "silent_by_default"  # silent_by_default | voice_chat_only | speak_all | explicit_only
     speech_length: str = "short"  # very_short | short | conversational
+    voice_profile: str = "commanding_baritone"  # deep mature masculine licensed voice profile (no voice cloning)
     tts_backend: str = "auto"  # auto | system_speech | edge_tts
     edge_tts_voice: str = "en-GB-RyanNeural"
     tts_rate: int = 1  # -10 to 10 for System.Speech
@@ -109,6 +110,16 @@ class VoiceConfig:
     output_device_id: int = -1  # -1 = Windows default speaker
     output_device_name: str = ""
 
+
+MODEL_ROLES: tuple[str, ...] = (
+    "general",
+    "reasoning",
+    "programming",
+    "research",
+    "math",
+    "vision",
+    "creative",
+)
 
 DEFAULT_MODEL_TIERS: dict[str, dict[str, str]] = {
     "groq": {
@@ -164,7 +175,10 @@ class AIConfig:
     transformers_model: str = "Qwen/Qwen2.5-0.5B-Instruct"
     transformers_embed_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     model_profiles: dict[str, dict[str, str]] = field(default_factory=dict)
+    role_models: dict[str, str] = field(default_factory=dict)
     allow_model_fallback: bool = True
+    allow_provider_fallback: bool = False
+    fallback_provider: str = ""
     disclose_model_fallback: bool = True
     use_rag_by_default: bool = True
     rag_top_k: int = 4
@@ -222,6 +236,19 @@ class AppearanceConfig:
 
 
 @dataclass
+class AwarenessConfig:
+    """Configurable environment awareness, proactive alerts, and visual permission flags."""
+
+    enabled: bool = True
+    proactive_enabled: bool = False
+    cpu_warn_pct: float = 90.0
+    ram_warn_pct: float = 88.0
+    disk_min_gb: float = 10.0
+    allow_screen_capture: bool = False
+    allow_webcam_capture: bool = False
+
+
+@dataclass
 class UltronConfig:
     """Root application configuration."""
 
@@ -235,6 +262,7 @@ class UltronConfig:
     butler: ButlerConfig = field(default_factory=ButlerConfig)
     mcp: MCPConfig = field(default_factory=MCPConfig)
     appearance: AppearanceConfig = field(default_factory=AppearanceConfig)
+    awareness: AwarenessConfig = field(default_factory=AwarenessConfig)
 
 
 def _merge_dataclass(cls: type, data: Any) -> Any:
@@ -293,6 +321,7 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
                 cfg.butler = _merge_dataclass(ButlerConfig, raw.get("butler"))
                 cfg.mcp = _merge_dataclass(MCPConfig, raw.get("mcp"))
                 cfg.appearance = _merge_dataclass(AppearanceConfig, raw.get("appearance"))
+                cfg.awareness = _merge_dataclass(AwarenessConfig, raw.get("awareness"))
         except (OSError, ValueError, TypeError):
             pass
 

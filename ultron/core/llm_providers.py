@@ -105,7 +105,38 @@ class LLMRouter:
         ready = [p for p in ("groq", "claude", "gemini", "openai", "ollama") if self._is_provider_configured(p)]
         if self.allow_silent_provider_switch:
             return ready
-        return ready[:1]
+        chosen = ready[:1]
+        if (
+            chosen
+            and getattr(self.config, "allow_provider_fallback", False)
+            and (getattr(self.config, "fallback_provider", "") or "").strip().lower() in ready
+        ):
+            fb = (getattr(self.config, "fallback_provider", "") or "").strip().lower()
+            if fb not in chosen:
+                chosen.append(fb)
+        return chosen
+
+    def select_model_for_role(self, provider: str, role: str = "general") -> list[str]:
+        """Select model IDs by semantic role (general, reasoning, programming, research, math, vision, creative)."""
+        r = (role or "general").strip().lower()
+        role_override = (getattr(self.config, "role_models", None) or {}).get(r, "").strip()
+        if role_override:
+            base_list = self.select_model_for_tier(provider, "normal")
+            out = [role_override]
+            for m in base_list:
+                if m not in out:
+                    out.append(m)
+            return out
+        tier_map = {
+            "general": "fast",
+            "creative": "normal",
+            "research": "normal",
+            "programming": "coding",
+            "math": "deep",
+            "reasoning": "deep",
+            "vision": "normal",
+        }
+        return self.select_model_for_tier(provider, tier_map.get(r, "normal"))
 
     def active_provider_target(self, route_tier: str = "normal") -> dict[str, Any]:
         """Return exact configured provider, target provider, model ID, and key readiness (never the key)."""

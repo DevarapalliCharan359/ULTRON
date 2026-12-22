@@ -1,6 +1,25 @@
 # ULTRON Changelog
 
-## [Unreleased] — Text-First Intelligent Speech Behaviour (22-12-2026)
+## [Unreleased] — Complete Intelligence & Autonomy Architecture Upgrade (22-12-2026)
+
+### Added
+- **ULTRON's Brain & Event Bus (`ultron/core/orchestrator.py`, `EVENT_CONTRACT.md`)**: Central `UltronOrchestrator` producing structured `ExecutionDecision` plans, thread-safe `EventBus` emitting `idle`/`listening`/`thinking`/`speaking`/`interrupted`/`task_execution`/`research`/`error` for the separate avatar developer, `self_check_response()` (arithmetic mismatch + contradiction + certainty checks), and `detect_explanation_style_preference()`.
+- **Specialist Agents (`ultron/core/specialists.py`)**: 5-role `SpecialistCoordinator` (`research`, `coding`, `math`, `creative`, `sysadmin`) executing sequentially for 16 GB RAM efficiency and synthesizing under one ULTRON voice.
+- **Verified Multi-Source Research (`ultron/core/research.py`)**: `ResearchEngine` with domain reliability scoring (`official_docs`, `academic`, `reference`, `reputable_news`, `community`, `web`), verified-only citations, and `general`/`docs`/`academic`/`news` expansion.
+- **Permission-Gated Vision (`ultron/core/vision.py`)**: `VisionEngine` supporting uploaded images, OCR fallback, explicit-consent screenshots, and explicit-consent webcam boundary (off by default).
+- **Awareness, Proactive Monitor & Calendar Boundary (`ultron/core/awareness.py`)**: `EnvironmentAwareness`, configurable `ProactiveMonitor`, and honest `CalendarAdapter` (`unavailable` until OAuth configured).
+- **Tests (`tests/test_ultron.py`)**: Added `TestIntelligenceAndAutonomyUpgrade` (4 tests); verified **32 / 32 OK** across core, security, speech, verification, and Groq suites plus live Groq orchestrator check.
+
+### Changed
+- `ultron/config.py`: Added `MODEL_ROLES`, `AIConfig.role_models`, explicit `allow_provider_fallback`/`fallback_provider`, `VoiceConfig.voice_profile = "commanding_baritone"`, and `AwarenessConfig`.
+- `ultron/core/llm_providers.py`: Added `select_model_for_role()` and explicit opt-in fallback provider support.
+- `ultron/core/cognition.py`: Refined `ultron_classic` toward original ULTRON-inspired intellect (still subordinate to factual accuracy and emotional/crisis safety).
+- `ultron/core/subconscious.py`: Added `resolve_project_continuity()` for `"continue working on <project/topic>"`.
+- `ultron/core/task_runner.py`: Added `cancel_event` cancellation across ReAct and deterministic loops.
+- `ultron/core/rag.py`: Added `.csv`, `.tsv`, and `.xlsx` spreadsheet ingestion.
+- `ultron/core/brain.py`: Wired orchestrator, event bus, specialists, research, vision, awareness, proactive monitor, calendar status, and `self_check_response()` cleanly without modifying any frontend/animation file.
+
+## Previous Upgrade — Text-First Intelligent Speech Behaviour (22-12-2026)
 
 ### Added
 - **Speech Policy & Separate Spoken Summary Engine (`ultron/core/speech_policy.py`)**: Added `SPEECH_MODES` (`silent_by_default`, `voice_chat_only`, `speak_all`, `explicit_only`), `SPEECH_LENGTHS` (`very_short`, `short`, `conversational`), `classify_content_for_speech()` (code/table/log/long-technical detection), `is_explicit_speech_request()`, `is_explicit_silence_request()`, `is_replay_aloud_command()`, `decide_speech_permission()`, and `generate_spoken_summary()` (separate concise gentleman-style spoken response with `background=True` LLM calls and reasoning-model `max_tokens` headroom).

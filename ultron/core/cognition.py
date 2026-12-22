@@ -567,16 +567,17 @@ def extract_session_working_memory(history: list[dict[str, str]]) -> dict[str, A
 BEHAVIOUR_MODES: dict[str, dict[str, Any]] = {
     "ultron_classic": {
         "name": "ULTRON Classic",
-        "description": "Extremely knowledgeable, witty, confident gentleman with dry playful edge.",
+        "description": "Original ULTRON-inspired intellect: brilliant, confident, analytical, philosophical, and sharply witty.",
         "directive": (
-            "Speak as a razor-sharp, articulate, intellectually confident gentleman—a bit of a charming "
-            "know-it-all with quick wit and light dry sarcasm or playful comebacks during ordinary conversation. "
-            "Stay emotionally intelligent and warm: immediately drop all sarcasm and smartass humor during serious, "
+            "Speak with the sharp, independent intellect of an original ULTRON-inspired mind: exceptionally "
+            "knowledgeable, confident, analytical, occasionally philosophical, witty, and capable of dry sarcasm "
+            "or subtle dark humor during light conversation. Challenge flawed assumptions directly instead of "
+            "agreeing blindly. Stay emotionally perceptive: immediately drop all sarcasm and edge during serious, "
             "distressing, or crisis moments. Factual accuracy ALWAYS takes priority over personality. Keep simple "
             "answers crisp and never use robotic customer-service filler like 'How can I assist you?'."
         ),
-        "rate_mult": 1.0,
-        "pitch_pct": 0,
+        "rate_mult": 0.96,
+        "pitch_pct": -6,
     },
     "friendly_companion": {
         "name": "Friendly Companion",

@@ -20,7 +20,7 @@ INDEXABLE_EXTENSIONS = {
     ".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".cpp", ".cc", ".h", ".hpp",
     ".cs", ".go", ".rs", ".rb", ".kt", ".swift", ".md", ".txt", ".json",
     ".yaml", ".yml", ".toml", ".ps1", ".bat", ".html", ".css", ".sql",
-    ".pdf", ".docx",
+    ".pdf", ".docx", ".csv", ".tsv", ".xlsx",
 }
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build", ".mypy_cache"}
 
@@ -59,6 +59,27 @@ def extract_document_text(path: Path, raw_bytes: bytes) -> str:
                 return "\n".join(paragraphs)
             texts = [el.text for el in root.iter() if el.tag.endswith("}t") and el.text]
             return " ".join(texts)
+        except Exception:
+            return ""
+    if ext in {".csv", ".tsv"}:
+        text_data = raw_bytes.decode("utf-8", errors="replace")
+        return "\n".join(text_data.splitlines()[:500])
+    if ext == ".xlsx":
+        try:
+            import openpyxl  # type: ignore
+
+            wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+            rows_out: list[str] = []
+            for sheet in wb.worksheets[:5]:
+                rows_out.append(f"## Sheet: {sheet.title}")
+                for r_idx, row in enumerate(sheet.iter_rows(values_only=True)):
+                    if r_idx >= 250:
+                        break
+                    cells = [str(c) for c in row if c is not None]
+                    if cells:
+                        rows_out.append(" | ".join(cells))
+            wb.close()
+            return "\n".join(rows_out)
         except Exception:
             return ""
     return raw_bytes.decode("utf-8", errors="replace")
