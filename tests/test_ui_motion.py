@@ -59,7 +59,7 @@ class TestDesktopMotion(unittest.TestCase):
         core.show()
         self.app.processEvents()
         frames = set()
-        states = ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error")
+        states = ("idle", "listening", "processing", "thinking", "researching", "responding", "speaking", "interrupted", "executing", "success", "error")
         for state in states:
             core.set_state(state)
             self.app.processEvents()
@@ -131,9 +131,19 @@ class TestDesktopMotion(unittest.TestCase):
             dialog._select_behaviour_card("friendly_companion")
             self.assertTrue(dialog._behaviour_cards["friendly_companion"].property("selected"))
             dialog.rag_top_k.setValue(7)
+            dialog.avatar_visible_chk.setChecked(False)
+            dialog.voice_visualization_chk.setChecked(False)
+            dialog.avatar_attention_chk.setChecked(False)
+            dialog.avatar_intensity_combo.setCurrentIndex(dialog.avatar_intensity_combo.findData("subtle"))
+            dialog.visual_quality_combo.setCurrentIndex(dialog.visual_quality_combo.findData("performance"))
             dialog.apply_to_config()
             self.assertEqual(cfg.ai.behaviour_mode, "friendly_companion")
             self.assertEqual(cfg.ai.rag_top_k, 7)
+            self.assertFalse(cfg.appearance.avatar_visible)
+            self.assertFalse(cfg.appearance.voice_visualization)
+            self.assertFalse(cfg.appearance.avatar_pointer_attention)
+            self.assertEqual(cfg.appearance.avatar_motion_intensity, "subtle")
+            self.assertEqual(cfg.appearance.visual_quality, "performance")
             dialog.show()
             self.assertIsNotNone(dialog._dialog_motion)
             self.assertEqual(dialog._dialog_motion.state(), QAbstractAnimation.State.Running)
@@ -151,7 +161,7 @@ class TestDesktopMotion(unittest.TestCase):
         self.assertTrue(loaded[0])
         observed = self.run_js(view, """
           (() => {
-            const states = ['idle','listening','thinking','responding','speaking','executing','success','error'];
+            const states = ['idle','listening','processing','thinking','researching','responding','speaking','interrupted','executing','success','error'];
             const captions = states.map(s => {
               window.ultronSetCoreState(s);
               return document.querySelector('.identity-caption').textContent;
@@ -256,10 +266,12 @@ class TestDesktopMotion(unittest.TestCase):
                               side_effect=lambda: bool(voice_submissions)):
                 window.send_btn.click()
                 self.wait_until(lambda: window._cancel_event is None)
+                self.assertEqual(window.core_orb.state, "responding", "queued voice is not marked speaking until output audio starts")
+                window._set_audio_level(0.65)
+                self.assertEqual(window.core_orb.state, "speaking", "live output audio should activate the speaking state")
             self.assertGreaterEqual(len(voice_submissions), 1)
             self.assertEqual(voice_submissions[-1][0], "A streamed answer.")
             self.assertTrue(voice_submissions[-1][1]["final"])
-            self.assertEqual(window.core_orb.state, "speaking")
             self.assertEqual(window.chat_view.message_count(), 2)
             original = window.brain.session_id
             window.brain.butler.memory.log_message("user", "Find this conversation", original)

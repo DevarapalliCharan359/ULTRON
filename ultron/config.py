@@ -217,6 +217,11 @@ class AppearanceConfig:
     accent: str = "violet"  # violet | blue | green
     reduced_motion: bool = False
     compact_sidebar: bool = False
+    avatar_visible: bool = True
+    voice_visualization: bool = True
+    avatar_pointer_attention: bool = True
+    avatar_motion_intensity: str = "balanced"  # subtle | balanced | expressive
+    visual_quality: str = "balanced"  # performance | balanced
 
 
 @dataclass

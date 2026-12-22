@@ -99,6 +99,7 @@ class NeuralCoreWidget(QWidget):
             "listening",
             "processing",
             "thinking",
+            "researching",
             "responding",
             "speaking",
             "interrupted",

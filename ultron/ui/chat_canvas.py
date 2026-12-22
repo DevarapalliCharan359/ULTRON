@@ -1133,10 +1133,11 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after { animation: none !important; transition-duration: .01ms !important; }
   @media (max-width: 650px) { .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #viewport { padding: 22px 14px 30px; } }
 </style>
-<link rel="stylesheet" href="ultron_motion.css?v=face-logo-1"/>
+<link rel="stylesheet" href="ultron_motion.css?v=avatar-3d-2"/>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="gsap.min.js"></script>
-<script src="ultron_anim.js?v=face-logo-1"></script>
+<script src="ultron_anim.js?v=avatar-3d-2"></script>
+<script type="module" src="ultron_avatar_3d.js?v=avatar-3d-2"></script>
 </head>
 <body data-state="idle" data-theme="dark">
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -1192,6 +1193,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       <path class="face-scan" d="M82 205h196"/>
     </g>
   </svg>
+  <canvas id="ultron-avatar-canvas" aria-hidden="true"></canvas>
   <div id="viewport">
     <div id="welcome-hero">
       <div class="hero-intro">
@@ -1595,6 +1597,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   window.ultronSetReducedMotion = function(enabled) {
     document.body.classList.toggle("reduced-motion", !!enabled);
     if (window.UltronAnim) window.UltronAnim.setReducedMotion(!!enabled);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setReducedMotion(!!enabled);
   };
 
   window.ultronSetTheme = function(theme, accent) {
@@ -1607,9 +1610,11 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     const active = window.UltronAnim ? window.UltronAnim.setState(requested) : requested;
     document.body.setAttribute("data-state", active);
     syncMotionAvatar();
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setState(active);
     const captions = {
       idle: "Neural lattice synchronized · standing by",
       listening: "Listening · acoustic field open",
+      researching: "Researching · tracing verified sources",
       thinking: "Thinking · tracing neural pathways",
       responding: "Responding · synthesizing answer",
       speaking: "Speaking · voice stream active",
@@ -1624,10 +1629,40 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   window.ultronSetWindowActive = function(active) {
     document.body.classList.toggle("window-inactive", !active);
     if (window.UltronAnim) window.UltronAnim.setWindowActive(!!active);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setWindowActive(!!active);
   };
 
   window.ultronSetAudioLevel = function(level) {
     if (window.UltronAnim) window.UltronAnim.setAudioLevel(level);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setAudioLevel(level);
+  };
+
+  window.ultronSetAvatarVisible = function(enabled) {
+    const visible = !!enabled;
+    document.body.classList.toggle("avatar-hidden", !visible);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setVisible(visible);
+  };
+
+  window.ultronSetVoiceVisualization = function(enabled) {
+    const visible = !!enabled;
+    if (window.UltronAnim) window.UltronAnim.setVoiceVisualization(visible);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setVoiceVisualization(visible);
+  };
+
+  window.ultronSetAvatarMotionIntensity = function(value) {
+    const intensity = ["subtle", "balanced", "expressive"].includes(value) ? value : "balanced";
+    if (window.UltronAnim) window.UltronAnim.setMotionIntensity(intensity);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setMotionIntensity(intensity);
+  };
+
+  window.ultronSetVisualQuality = function(value) {
+    const quality = value === "performance" ? "performance" : "balanced";
+    document.body.classList.toggle("visual-quality-performance", quality === "performance");
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setVisualQuality(quality);
+  };
+
+  window.ultronSetPointerAttention = function(enabled) {
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setPointerAttention(!!enabled);
   };
 
   document.addEventListener("visibilitychange", function() {
@@ -1871,6 +1906,23 @@ class ChatCanvasWidget(QWebEngineView):
     def set_audio_level(self, level: float) -> None:
         val = max(0.0, min(1.0, float(level)))
         self._run_js(f"window.ultronSetAudioLevel && window.ultronSetAudioLevel({val:.3f});")
+
+    def set_avatar_visible(self, visible: bool) -> None:
+        self._run_js(f"window.ultronSetAvatarVisible && window.ultronSetAvatarVisible({json.dumps(bool(visible))});")
+
+    def set_voice_visualization_enabled(self, enabled: bool) -> None:
+        self._run_js(f"window.ultronSetVoiceVisualization && window.ultronSetVoiceVisualization({json.dumps(bool(enabled))});")
+
+    def set_avatar_motion_intensity(self, intensity: str) -> None:
+        value = intensity if intensity in {"subtle", "balanced", "expressive"} else "balanced"
+        self._run_js(f"window.ultronSetAvatarMotionIntensity && window.ultronSetAvatarMotionIntensity({json.dumps(value)});")
+
+    def set_visual_quality(self, quality: str) -> None:
+        value = "performance" if quality == "performance" else "balanced"
+        self._run_js(f"window.ultronSetVisualQuality && window.ultronSetVisualQuality({json.dumps(value)});")
+
+    def set_pointer_attention_enabled(self, enabled: bool) -> None:
+        self._run_js(f"window.ultronSetPointerAttention && window.ultronSetPointerAttention({json.dumps(bool(enabled))});")
 
     def message_count(self) -> int:
         return len(self._messages)

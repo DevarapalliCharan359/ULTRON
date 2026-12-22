@@ -27,6 +27,7 @@ body[data-theme="light"] {
 }
 body[data-state="listening"] { --identity-color: #67c8c1; }
 body[data-state="processing"] { --identity-color: #7db6c9; }
+body[data-state="researching"] { --identity-color: #8f9bef; }
 body[data-state="speaking"] { --identity-color: #7da8f7; }
 body[data-state="thinking"] { --identity-color: #9294ff; }
 body[data-state="responding"] { --identity-color: #9e8df8; }
@@ -69,6 +70,34 @@ body::before {
   transform: translate(-50%, -50%);
   animation: face-drift 17s ease-in-out infinite alternate;
   transition: color .32s ease, opacity .32s ease, filter .32s ease;
+}
+#ultron-avatar-canvas {
+  position: fixed;
+  z-index: 0;
+  top: 51%;
+  left: 50%;
+  width: min(49vw, 500px);
+  height: min(70vh, 570px);
+  pointer-events: none;
+  opacity: .22;
+  transform: translate(-50%, -50%);
+  transition: opacity .32s ease, filter .32s ease;
+}
+body.webgl-avatar-ready #ambient-face .face-shell { opacity: 0; }
+body[data-state="listening"] #ultron-avatar-canvas,
+body[data-state="thinking"] #ultron-avatar-canvas,
+body[data-state="researching"] #ultron-avatar-canvas { opacity: .25; }
+body[data-state="responding"] #ultron-avatar-canvas,
+body[data-state="speaking"] #ultron-avatar-canvas {
+  opacity: .30;
+  filter: drop-shadow(0 0 26px rgba(155, 138, 251, .2));
+}
+body[data-state="error"] #ultron-avatar-canvas { filter: drop-shadow(0 0 20px rgba(225, 123, 99, .24)); }
+body.window-inactive #ultron-avatar-canvas { opacity: .05; }
+body.avatar-hidden #ambient-face,
+body.avatar-hidden #ultron-avatar-canvas { display: none; }
+@media (max-width: 650px) {
+  #ambient-face, #ultron-avatar-canvas { width: min(78vw, 390px); height: min(62vh, 470px); }
 }
 body[data-state="listening"] #ambient-face { opacity: .17; }
 body[data-state="thinking"] #ambient-face { opacity: .18; }

@@ -23,8 +23,8 @@ class TestAnimationSystem(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = QApplication.instance() or QApplication(["ultron-animation-tests"])
 
-    def test_all_ten_core_states_render_distinct_frames(self) -> None:
-        states = ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error")
+    def test_all_eleven_core_states_render_distinct_frames(self) -> None:
+        states = ("idle", "listening", "processing", "thinking", "researching", "responding", "speaking", "interrupted", "executing", "success", "error")
         core = NeuralCoreWidget(size=128)
         core.set_reduced_motion(True)
         core.show()

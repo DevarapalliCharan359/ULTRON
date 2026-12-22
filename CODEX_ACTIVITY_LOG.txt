@@ -9133,3 +9133,37 @@ When ULTRON speaks, its mouth should move naturally.
 When interrupted, it should immediately stop.
 
 The interface should feel like interacting with an advanced artificial intelligence rather than using an ordinary chatbot.
+[CHANGE #092]
+RELATED PROMPT  #085
+DATE  2026-12-22 23:14:46 +05:30
+CHECKOUT  Assigned worktree `workspaces/ultron-codex`, branch `feature/voice-ui`.
+The prior local main merge is committed as 88077e0 (includes merge f03337c).
+FIX  Added an original procedural Three.js metallic ULTRON face behind the chat,
+with restrained idle motion, state-tinted eyes, pointer gaze, audio-level mouth
+and jaw movement, cleanup, context-loss fallback to the existing SVG face, and
+30 FPS/20 FPS quality caps. Wired the existing VoiceEngine PCM callback through
+the existing chat bridge and UI states; the avatar does not invent audio levels.
+Added persistent display, voice visualisation, pointer attention, movement
+intensity, and quality controls under Performance settings. Added processing and
+researching visual state coverage across the native and web layers. No backend,
+model, memory, voice configuration, or secret files were modified.
+TESTS  Eight focused native checks passed: all 11 native states render distinct
+frames; idle pixels move and reduced motion pauses; capture audio callback and
+RMS mapping; app logo; identity/audio/pause; button and voice meter; settings
+controls save into config. Python compilation, JS syntax checks, Three.js r187
+module import, and `git diff --check` passed. Attempted the browser canvas test
+and `python main.py`; both exited 1 before producing output, consistent with the
+existing QWebEngine startup failure seen before these changes. The actual 3D
+render, face proportions, live mouth motion, browser console and GPU usage could
+not be tested in this environment. `researching` is presentation-ready, but no
+current application/backend event emits it. Lip motion tracks PCM amplitude,
+not phoneme/viseme data.
+FILES  ultron/config.py; ultron/ui/app.py; ultron/ui/chat_canvas.py;
+ultron/ui/assets/web/ultron_avatar_3d.js; ultron/ui/assets/web/ultron_anim.js;
+ultron/ui/assets/web/ultron_motion.css; ultron/ui/theme.py; ultron/ui/widgets.py;
+tests/test_animation_system.py; tests/test_ui_motion.py; this activity log.
+STATUS  Implemented for review, not fully runtime-verified. No feature commit
+made because the assigned instructions require commits to contain verified
+changes and the WebEngine-backed visual path could not start. Existing merge
+commits are local; GitHub fetch/push remains unavailable due DNS failure.
+============================================================

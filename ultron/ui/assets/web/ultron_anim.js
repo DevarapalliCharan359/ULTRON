@@ -3,7 +3,7 @@
   "use strict";
 
   const labels = {
-    idle: "Ready", listening: "Listening", processing: "Processing", thinking: "Thinking",
+    idle: "Ready", listening: "Listening", processing: "Processing", thinking: "Thinking", researching: "Researching",
     responding: "Responding", speaking: "Speaking", interrupted: "Interrupted", executing: "Working",
     success: "Complete", error: "Needs attention"
   };
@@ -13,9 +13,11 @@
   let active = true;
   let state = "idle";
   let audio = 0;
+  let voiceVisualization = true;
+  let avatarIntensity = 1;
   const tweens = new Set();
   const faceOpacity = {
-    idle: 0.135, listening: 0.17, processing: 0.16, thinking: 0.18,
+    idle: 0.135, listening: 0.17, processing: 0.16, thinking: 0.18, researching: 0.19,
     responding: 0.235, speaking: 0.235, interrupted: 0.17,
     executing: 0.18, success: 0.18, error: 0.18
   };
@@ -23,7 +25,7 @@
   function syncFace() {
     const face = document.getElementById("ambient-face");
     if (!face) return;
-    face.style.opacity = String(faceOpacity[state] || faceOpacity.idle);
+    face.style.opacity = String((faceOpacity[state] || faceOpacity.idle) * avatarIntensity);
     const mouth = face.querySelector(".face-mouth-cavity");
     const mouthLine = face.querySelector(".face-mouth-lower");
     const jaw = face.querySelector(".face-jaw");
@@ -108,7 +110,8 @@
       return clean;
     },
     setAudioLevel: function (level) {
-      const value = Math.max(0, Math.min(1, Number(level) || 0));
+      const rawValue = Math.max(0, Math.min(1, Number(level) || 0));
+      const value = voiceVisualization ? rawValue : 0;
       if (Math.abs(value - audio) < 0.002 && value !== 0) {
         syncFace();
         return;
@@ -121,6 +124,14 @@
       const jawShift = (value * 3.8).toFixed(2) + "px";
       style.setProperty("--mouth-open", String(mouthOpen));
       style.setProperty("--jaw-shift", jawShift);
+      syncFace();
+    },
+    setVoiceVisualization: function (enabled) {
+      voiceVisualization = !!enabled;
+      if (!voiceVisualization) this.setAudioLevel(0);
+    },
+    setMotionIntensity: function (value) {
+      avatarIntensity = value === "subtle" ? 0.55 : value === "expressive" ? 1.3 : 1;
       syncFace();
     },
     setReducedMotion: function (enabled) {

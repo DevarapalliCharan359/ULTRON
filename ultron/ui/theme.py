@@ -7,6 +7,7 @@ STATE_META: dict[str, dict[str, str]] = {
     "listening": {"label": "Listening", "accent": "#67c8c1", "glow": "#67c8c1", "badge": "LISTENING"},
     "processing": {"label": "Processing", "accent": "#38bdf8", "glow": "#38bdf8", "badge": "PROCESSING"},
     "thinking": {"label": "Thinking", "accent": "#9294ff", "glow": "#9294ff", "badge": "THINKING"},
+    "researching": {"label": "Researching", "accent": "#8f9bef", "glow": "#8f9bef", "badge": "RESEARCHING"},
     "responding": {"label": "Responding", "accent": "#9e8df8", "glow": "#9e8df8", "badge": "RESPONDING"},
     "speaking": {"label": "Speaking", "accent": "#7da8f7", "glow": "#7da8f7", "badge": "SPEAKING"},
     "interrupted": {"label": "Interrupted", "accent": "#f59e0b", "glow": "#f59e0b", "badge": "INTERRUPTED"},
