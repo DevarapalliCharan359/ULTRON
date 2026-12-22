@@ -41,6 +41,18 @@ class TestDesktopMotion(unittest.TestCase):
         self.wait_until(lambda: bool(result))
         return json.loads(result[0])
 
+    def test_humanoid_neural_app_logo_renders(self) -> None:
+        icon = _create_orb_icon()
+        self.assertFalse(icon.isNull())
+        pixmap = icon.pixmap(64, 64)
+        self.assertFalse(pixmap.isNull())
+        image = pixmap.toImage()
+        opaque_pixels = sum(
+            1 for y in range(image.height()) for x in range(image.width())
+            if image.pixelColor(x, y).alpha() > 0
+        )
+        self.assertGreater(opaque_pixels, 1800)
+
     def test_identity_states_audio_and_pause(self) -> None:
         core = IdentityCoreWidget(110)
         core.set_reduced_motion(True)
@@ -101,18 +113,6 @@ class TestDesktopMotion(unittest.TestCase):
         bar.set_window_active(True)
         self.assertFalse(bar._timer.isActive())
         bar.close()
-
-    def test_humanoid_neural_app_logo_renders(self) -> None:
-        icon = _create_orb_icon()
-        self.assertFalse(icon.isNull())
-        pixmap = icon.pixmap(64, 64)
-        self.assertFalse(pixmap.isNull())
-        image = pixmap.toImage()
-        opaque_pixels = sum(
-            1 for y in range(image.height()) for x in range(image.width())
-            if image.pixelColor(x, y).alpha() > 0
-        )
-        self.assertGreater(opaque_pixels, 1800)
 
     def test_settings_preserve_personality_and_memory(self) -> None:
         cfg = UltronConfig()

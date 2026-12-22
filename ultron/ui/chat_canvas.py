@@ -1133,10 +1133,10 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after { animation: none !important; transition-duration: .01ms !important; }
   @media (max-width: 650px) { .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #viewport { padding: 22px 14px 30px; } }
 </style>
-<link rel="stylesheet" href="ultron_motion.css"/>
+<link rel="stylesheet" href="ultron_motion.css?v=face-logo-1"/>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="gsap.min.js"></script>
-<script src="ultron_anim.js"></script>
+<script src="ultron_anim.js?v=face-logo-1"></script>
 </head>
 <body data-state="idle" data-theme="dark">
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

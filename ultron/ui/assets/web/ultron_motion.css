@@ -99,7 +99,7 @@ body[data-state="speaking"] #ambient-face {
   transform-box: fill-box;
   transform-origin: center;
   transform: scaleY(.025);
-  transition: transform .045s linear, opacity .045s linear;
+  transition: transform .045s linear, opacity .08s linear;
 }
 .face-mouth-line { stroke-width: 1.45; opacity: .92; }
 .face-mouth-lower { stroke-width: .85; opacity: .46; }
@@ -369,6 +369,7 @@ body[data-state="error"] .motion-avatar .mini-core-core { fill: #e28d95; }
   .hero-intro { gap: 10px; margin-bottom: 18px; }
   .identity-art { flex-basis: 100px; }
   .hero-card { min-height: 92px; padding: 10px 11px; }
+  #ambient-face { width: min(78vw, 390px); height: min(62vh, 470px); opacity: .11; }
 }
 @media (max-width: 420px) {
   .identity-art { flex-basis: 74px; }

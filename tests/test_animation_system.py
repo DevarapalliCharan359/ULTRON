@@ -286,5 +286,67 @@ class TestAnimationSystem(unittest.TestCase):
         self.assertTrue(result["onlyLatestMoves"])
 
 
+    def test_humanoid_background_face_lipsyncs_to_speaking_audio_level(self) -> None:
+        from ultron.ui.chat_canvas import ChatCanvasWidget
+
+        view = ChatCanvasWidget()
+        view.resize(960, 640)
+        view.show()
+        loop = QEventLoop()
+        result: dict[str, object] = {}
+
+        def inspect_page(ok: bool) -> None:
+            if not ok:
+                result["loaded"] = False
+                loop.quit()
+                return
+            script = r"""
+              (() => {
+              try {
+                const face = document.getElementById('ambient-face');
+                if (!face) return JSON.stringify({error:'ambient face missing'});
+                const mouth = face.querySelector('.face-mouth-cavity');
+                if (!mouth) return JSON.stringify({error:'mouth shape missing'});
+                window.ultronSetReducedMotion(false);
+                face.style.transition = 'none';
+                window.ultronSetCoreState('speaking');
+                window.ultronSetAudioLevel(0);
+                const closed = mouth.getAttribute('d');
+                window.ultronSetAudioLevel(.68);
+                const open = mouth.getAttribute('d');
+                return JSON.stringify({
+                  present: true,
+                  faceAnimation: getComputedStyle(face).animationName,
+                  mouthOpen: getComputedStyle(document.body).getPropertyValue('--mouth-open').trim(),
+                  jawShift: getComputedStyle(document.body).getPropertyValue('--jaw-shift').trim(),
+                  jawTransform: face.querySelector('.face-jaw').getAttribute('transform'),
+                  closed, open,
+                  speakingOpacity: getComputedStyle(face).opacity,
+                  hiddenFromInput: getComputedStyle(face).pointerEvents === 'none'
+                });
+              } catch (error) {
+                return JSON.stringify({error:String(error)});
+              }
+              })()
+            """.strip()
+            view.page().runJavaScript(
+                script,
+                lambda value: (result.update(json.loads(value) if value else {"error": "empty JavaScript result"}), loop.quit()),
+            )
+
+        view.loadFinished.connect(inspect_page)
+        QTimer.singleShot(15000, loop.quit)
+        loop.exec()
+        view.close()
+
+        self.assertTrue(result.get("present"), result)
+        self.assertEqual(result["faceAnimation"], "face-drift")
+        self.assertGreater(float(result["mouthOpen"]), .6)
+        self.assertEqual(result["jawShift"], "2.58px")
+        self.assertEqual(result["jawTransform"], "translate(0 2.58)")
+        self.assertNotEqual(result["closed"], result["open"])
+        self.assertGreater(float(result["speakingOpacity"]), .2)
+        self.assertTrue(result["hiddenFromInput"])
+
 if __name__ == "__main__":
     unittest.main()
