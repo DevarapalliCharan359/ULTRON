@@ -32,8 +32,25 @@ from ultron.core.cognition import (
     polish_response_text,
     synthesize_cognitive_response,
 )
+from ultron.core.awareness import CalendarAdapter, EnvironmentAwareness, ProactiveMonitor
+from ultron.core.orchestrator import (
+    EventBus,
+    UltronOrchestrator,
+    detect_explanation_style_preference,
+    self_check_response,
+)
 from ultron.core.quality import run_quality_control
+from ultron.core.research import ResearchEngine
+from ultron.core.specialists import SpecialistCoordinator
+from ultron.core.speech_policy import (
+    decide_speech_permission,
+    generate_spoken_summary,
+    is_replay_aloud_command,
+    normalize_speech_length,
+    normalize_speech_mode,
+)
 from ultron.core.telemetry import PerformanceTracker, TurnTelemetry
+from ultron.core.vision import VisionEngine
 from ultron.core.voice import compose_spoken_response
 from ultron.skills import (
     app_verifier,
@@ -107,6 +124,12 @@ class BrainResponse:
     model: str = ""
     connection_status: str = ""
     error_kind: str = ""
+    should_speak: bool = False
+    speech_reason: str = ""
+    speech_mode: str = "silent_by_default"
+    decision: dict[str, Any] = field(default_factory=dict)
+    certainty: str = "inferred"
+    self_check_issues: list[str] = field(default_factory=list)
 
 
 class UltronBrain:
@@ -126,6 +149,28 @@ class UltronBrain:
         self.last_telemetry: TurnTelemetry | None = None
         self.startup_ai_status: dict[str, Any] = validate_startup_ai_config(config)
         self._last_stream_failure: dict[str, Any] | None = None
+        self._active_interaction_mode: str = "text"
+        self._active_is_alert: bool = False
+        self._last_decision: dict[str, Any] = {}
+        self.events = EventBus()
+        self.orchestrator = UltronOrchestrator()
+        self.specialists = SpecialistCoordinator(self.butler.llm)
+        self.research = ResearchEngine(config.web, llm_router=self.butler.llm, events=self.events)
+        aw_cfg = getattr(config, "awareness", None)
+        self.vision = VisionEngine(
+            self.butler.llm,
+            allow_screen=bool(getattr(aw_cfg, "allow_screen_capture", False)),
+            allow_webcam=bool(getattr(aw_cfg, "allow_webcam_capture", False)),
+        )
+        self.awareness = EnvironmentAwareness(self.butler.memory, self.butler.subconscious)
+        self.proactive = ProactiveMonitor(
+            self.awareness,
+            enabled=bool(getattr(aw_cfg, "proactive_enabled", False)),
+            cpu_warn_pct=float(getattr(aw_cfg, "cpu_warn_pct", 90.0)),
+            ram_warn_pct=float(getattr(aw_cfg, "ram_warn_pct", 88.0)),
+            disk_min_gb=float(getattr(aw_cfg, "disk_min_gb", 10.0)),
+        )
+        self.calendar = CalendarAdapter(credentials_configured=False)
         self.butler.llm.set_request_log_path(Path(config.butler.db_path).parent / "ai_requests.jsonl")
         orig_butler_close = self.butler.close
 
@@ -138,6 +183,23 @@ class UltronBrain:
             orig_butler_close()
 
         self.butler.close = _close_all  # type: ignore[method-assign]
+
+    def build_spoken_response(
+        self,
+        reply_text: str,
+        user_text: str = "",
+        speak_hint: str = "",
+        llm_summarize: bool = True,
+    ) -> str:
+        """Build a separate, concise, natural spoken version of a written reply."""
+        return generate_spoken_summary(
+            reply_text,
+            user_text=user_text,
+            speech_length=normalize_speech_length(getattr(self.config.voice, "speech_length", "short")),
+            llm_router=self.butler.llm if llm_summarize else None,
+            user_name=self.config.user_name,
+            speak_hint=speak_hint,
+        )
 
     def get_provider_diagnostics(self) -> dict[str, Any]:
         """Return credential-free verification diagnostics for the active AI provider."""
@@ -182,15 +244,43 @@ class UltronBrain:
         on_progress: Any = None,
         autonomous: bool = False,
         cancel_event: Any = None,
+        interaction_mode: str = "text",
+        is_alert: bool = False,
     ) -> BrainResponse:
         """Process a user query and execute, autonomously plan, or stage the appropriate skill."""
         t_turn_start = time.perf_counter()
+        self._active_interaction_mode = "voice" if (interaction_mode or "text").strip().lower() == "voice" else "text"
+        self._active_is_alert = bool(is_alert)
         text = user_text.strip() if isinstance(user_text, str) else ""
         if not text:
             return BrainResponse(
                 reply="I didn't catch that. Please say or type a command.",
-                speak_text="I didn't catch that.",
+                speak_text="I didn't catch that." if self._active_interaction_mode == "voice" else "",
+                should_speak=(self._active_interaction_mode == "voice" and bool(self.config.voice.tts_enabled)),
+                speech_reason="empty_input",
+                speech_mode=normalize_speech_mode(getattr(self.config.voice, "speech_mode", "silent_by_default")),
             )
+
+        # Explicit replay request ("read that aloud", "say that out loud") summarizes the last reply cleanly
+        if is_replay_aloud_command(text):
+            prev_reply = next(
+                (str(m.get("content") or "").strip() for m in reversed(self.history) if m.get("role") == "assistant" and str(m.get("content") or "").strip()),
+                "",
+            )
+            if prev_reply:
+                spoken = self.build_spoken_response(prev_reply, user_text=text, llm_summarize=False)
+                self.history.append({"role": "user", "content": text})
+                self.butler.memory.log_message("user", text, session_id=self.session_id)
+                return self._finalize(
+                    BrainResponse(
+                        reply="Reading a brief summary of my last response aloud.",
+                        speak_text=spoken,
+                    ),
+                    user_text=text,
+                    action_name="read_aloud",
+                    route_tier="fast",
+                    t_turn_start=t_turn_start,
+                )
 
         self.history.append({"role": "user", "content": text})
         self.butler.memory.log_message("user", text, session_id=self.session_id)
@@ -217,11 +307,28 @@ class UltronBrain:
         )
         if autonomous or explicit_goal:
             goal_str = explicit_goal.group(1).strip() if explicit_goal else text
-            return self._run_autonomous_goal(goal_str, on_progress=on_progress, source_text=text)
+            self.events.emit("task_execution", source="task_runner", payload={"goal": goal_str[:120]})
+            return self._run_autonomous_goal(goal_str, on_progress=on_progress, source_text=text, cancel_event=cancel_event)
 
         t_intent_start = time.perf_counter()
         cog = analyze_cognition(text, history=self.history[:-1])
         route_tier = classify_response_tier(text, cog, history=self.history[:-1])
+        decision = self.orchestrator.decide(
+            text,
+            cog=cog,
+            history=self.history[:-1],
+            has_active_project=bool(self.config.butler.active_project),
+            autonomous=autonomous,
+        )
+        self._last_decision = decision.to_dict()
+        self.events.emit("thinking", source="orchestrator", payload={"capability": decision.primary_capability, "model_role": decision.model_role})
+        style_pref = detect_explanation_style_preference(text)
+        if style_pref is not None:
+            topic, fact = style_pref
+            try:
+                self.butler.subconscious.learn_fact(fact, kind="preference", topic=topic, session_id=self.session_id)
+            except Exception:
+                pass
 
         def _intent_elapsed() -> float:
             return round((time.perf_counter() - t_intent_start) * 1000.0, 2)
@@ -701,9 +808,9 @@ class UltronBrain:
         )
 
     def _run_autonomous_goal(
-        self, goal: str, on_progress: Any = None, source_text: str = ""
+        self, goal: str, on_progress: Any = None, source_text: str = "", cancel_event: Any = None
     ) -> BrainResponse:
-        res = self.butler.task_runner.run_goal(goal, on_progress=on_progress)
+        res = self.butler.task_runner.run_goal(goal, on_progress=on_progress, cancel_event=cancel_event)
         resp = BrainResponse(
             reply=str(res.get("message", "")),
             speak_text=str(res.get("speak_text", "")),
@@ -789,6 +896,97 @@ class UltronBrain:
                 lines.append("No pipeline bottlenecks detected.")
             out = "\n".join(lines)
             return BrainResponse(reply=out, speak_text="Performance report ready on screen.")
+
+        if re.match(r"^(?:calendar\s+status|check\s+(?:my\s+)?calendar|upcoming\s+events?)$", low):
+            st = self.calendar.status()
+            return BrainResponse(
+                reply=f"**Calendar Integration (`{st['status']}`):** {st['message']}",
+                speak_text="Calendar integration is not connected yet.",
+                connection_status="DISCONNECTED",
+            )
+
+        if re.match(r"^(?:environment\s+awareness|awareness\s+status|system\s+awareness|proactive\s+check)$", low):
+            snap = self.awareness.snapshot()
+            h = snap.get("health") or {}
+            alerts = self.proactive.evaluate(force=True)
+            lines = [
+                "**ULTRON Environment Awareness**",
+                f"- **CPU:** `{h.get('cpu_percent', '--')}%` | **RAM:** `{h.get('ram_percent', '--')}%` | **Disk ({h.get('drive', 'C:')}):** `{h.get('c_free_gb', '--')} GB free`",
+                f"- **Open Windows Tracked:** `{len(snap.get('open_windows') or [])}` | **Pending Tasks:** `{len(snap.get('pending_tasks') or [])}` | **Active Goals:** `{len(snap.get('active_goals') or [])}`",
+                f"- **Proactive Alerts ({len(alerts)}):**",
+            ]
+            for a in alerts[:5]:
+                lines.append(f"  - [{a['severity']}] {a['message']}")
+            if not alerts:
+                lines.append("  - All monitored thresholds look healthy.")
+            return BrainResponse(reply="\n".join(lines), speak_text="Environment awareness summary is on screen.")
+
+        cont_m = re.match(r"^(?:ultron[,\s]+)?continue\s+working\s+on\s+(.+)$", low)
+        if cont_m:
+            ctx = self.butler.subconscious.resolve_project_continuity(cont_m.group(1).strip())
+            if ctx["ok"]:
+                lines = [f"**Resuming Context for:** `{ctx['query']}`"]
+                if ctx.get("project"):
+                    p = ctx["project"]
+                    lines.append(f"- **Project:** `{p.get('name')}` (`{p.get('stack', '')}`) at `{p.get('path', '')}`")
+                if ctx.get("memories"):
+                    lines.append("- **Relevant Memories:** " + "; ".join(str(m.get("fact", "")) for m in ctx["memories"][:3]))
+                if ctx.get("tasks"):
+                    lines.append("- **Pending Tasks:** " + "; ".join(f"#{t.get('id')} {t.get('title')}" for t in ctx["tasks"][:3]))
+                if ctx.get("sessions"):
+                    lines.append("- **Related Sessions:** " + "; ".join(str(s.get("title", "")) for s in ctx["sessions"][:3]))
+                if ctx.get("episodes"):
+                    lines.append("- **Past Episodes:** " + "; ".join(str(e.get("signature", ""))[:80] for e in ctx["episodes"][:2]))
+                return BrainResponse(reply="\n".join(lines), speak_text=f"I've pulled together your previous context for {ctx['query']}.")
+
+        res_m = re.match(
+            r"^(?:ultron[,\s]+)?(?:(academic|docs|news)\s+research|research\s+report\s+(?:on|about)|research\s+(?:on|about)?|search\s+docs\s+for)\s+(.+)$",
+            text.strip(),
+            re.IGNORECASE,
+        )
+        if res_m:
+            raw_mode = (res_m.group(1) or "").lower()
+            if not raw_mode:
+                raw_mode = "docs" if low.startswith("search docs") else "general"
+            r_query = res_m.group(2).strip()
+            rep = self.research.research(r_query, mode=raw_mode, max_sources=5)
+            return BrainResponse(
+                reply=rep.format_markdown(),
+                sources=[s.url for s in rep.sources],
+                certainty="certain" if rep.ok and rep.confidence == "high" else ("inferred" if rep.ok else "uncertain"),
+            )
+
+        spec_m = re.match(
+            r"^(?:ultron[,\s]+)?(?:use\s+specialists?\s+(?:to|for)|specialist\s+analysis\s*:|multi-agent\s*:)\s+(.+)$",
+            text.strip(),
+            re.IGNORECASE,
+        )
+        if spec_m and has_fast_llm:
+            goal_q = spec_m.group(1).strip()
+            dec = self.orchestrator.decide(goal_q, cog=cog, history=self.history[:-1])
+            roles = dec.specialist_roles or ["research", "coding", "math"][:2]
+            if dec.primary_capability == "coding" and "coding" not in roles:
+                roles = ["coding", "sysadmin"]
+            findings = self.specialists.run_specialists(goal_q, roles)
+            merged = self.specialists.synthesize(goal_q, findings, user_name=self.config.user_name)
+            return BrainResponse(reply=merged, decision={**dec.to_dict(), "specialist_roles": roles})
+
+        img_m = re.match(
+            r"^(?:ultron[,\s]+)?(?:analyze|inspect|read)\s+(?:image|photo|picture|diagram|chart|screenshot)\s+[\"']?([^\"'\n]+\.(?:png|jpe?g|webp|bmp|gif))[\"']?(?:\s+[-—:]?\s*(.*))?$",
+            text.strip(),
+            re.IGNORECASE,
+        )
+        if img_m:
+            img_path = img_m.group(1).strip()
+            img_q = (img_m.group(2) or "").strip() or "Analyze this image clearly, read any visible text, and explain any visible code errors or charts."
+            vres = self.vision.analyze_image(img_path, prompt=img_q)
+            if vres.get("ok"):
+                return BrainResponse(
+                    reply=str(vres.get("analysis") or ""),
+                    provider=str(vres.get("provider") or "vision"),
+                    model=str(vres.get("model") or ""),
+                )
+            return BrainResponse(reply=f"**Vision Error:** {vres.get('error', 'Unable to analyze image.')}", connection_status="ERROR")
 
         if re.match(r"^(?:provider\s+status|provider\s+diagnostics|verify\s+provider|ai\s+provider\s+status)$", low):
             d = self.get_provider_diagnostics()
@@ -969,28 +1167,64 @@ class UltronBrain:
         if cog is not None and action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "cognitive"}:
             res.reply = polish_response_text(res.reply, cog)
 
-        # Lightweight zero-extra-LLM-call quality & grounding check
+        # Lightweight zero-extra-LLM-call self-check, grounding & certainty evaluation
         qc_flags: list[str] = []
         qc_score = 1.0
+        sc_issues: list[str] = []
+        certainty = res.certainty or "inferred"
         if action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "cognitive", "fast_chat", "universal_offline"} and not interrupted:
-            qc = run_quality_control(
+            sc = self_check_response(
                 res.reply,
                 user_text=user_text,
                 action_name=action_name,
-                web_used=(action_name == "web_surf"),
+                web_used=(action_name in {"web_surf", "research"}),
                 model_used=model_used,
                 fallback_from=fallback_from,
                 disclose_fallback=bool(getattr(self.config.ai, "disclose_model_fallback", True)),
             )
-            res.reply = qc.sanitized_text
-            qc_score = qc.score
-            qc_flags = qc.flags
+            res.reply = sc.sanitized_text
+            qc_score = sc.quality_score
+            qc_flags = sc.quality_flags
+            sc_issues = sc.issues
+            certainty = sc.certainty
         res.quality_score = qc_score
         res.quality_flags = qc_flags
-        if not res.speak_text and res.reply and not interrupted:
-            res.speak_text = compose_spoken_response(
-                res.reply, user_name=self.config.user_name
+        res.certainty = certainty
+        res.self_check_issues = sc_issues
+        if not res.decision and self._last_decision:
+            res.decision = dict(self._last_decision)
+        # Decide speech permission and prepare fast non-blocking spoken summary (no extra LLM wait inside process())
+        decision = decide_speech_permission(
+            tts_enabled=bool(getattr(self.config.voice, "tts_enabled", True)),
+            speech_mode=getattr(self.config.voice, "speech_mode", "silent_by_default"),
+            interaction_mode=self._active_interaction_mode,
+            user_text=user_text,
+            reply_text=res.reply,
+            is_alert=self._active_is_alert,
+        )
+        res.should_speak = decision.should_speak and not interrupted
+        res.speech_reason = "interrupted" if interrupted else decision.reason
+        res.speech_mode = decision.mode
+        if res.should_speak:
+            # Always keep a separate, concise, non-verbatim spoken version ready immediately (UI may refine via background LLM call)
+            res.speak_text = generate_spoken_summary(
+                res.reply,
+                user_text=user_text,
+                speech_length=getattr(self.config.voice, "speech_length", "short"),
+                llm_router=None,
+                user_name=self.config.user_name,
+                speak_hint=res.speak_text,
             )
+        else:
+            res.speak_text = ""
+        if interrupted:
+            self.events.emit("interrupted", source="brain", payload={"action": action_name})
+        elif not ok:
+            self.events.emit("error", source="brain", payload={"action": action_name, "error_kind": res.error_kind})
+        elif res.should_speak:
+            self.events.emit("speaking", source="speech_policy", payload={"reason": res.speech_reason})
+        else:
+            self.events.emit("idle", source="brain", payload={"action": action_name})
         self.history.append({"role": "assistant", "content": res.reply})
         self.butler.memory.log_message("assistant", res.reply, session_id=self.session_id)
         if user_text:

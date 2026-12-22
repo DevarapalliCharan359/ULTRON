@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 85 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 87 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -12,91 +12,93 @@ HOW TO JUMP TO ANY PROMPT:
 
 PROMPT INDEX
 ------------------------------------------------------------
-[#001] 11-12-2026 | L105  | Initial Folder Access Request
-[#002] 11-12-2026 | L110  | Complete ULTRON Project Folder Listing
-[#003] 11-12-2026 | L116  | Explain ULTRON Project Files
-[#004] 11-12-2026 | L122  | Explain Current ULTRON Features
-[#005] 11-12-2026 | L128  | Major Capability Upgrade (Web, Audio, Windows 11, AI Butler, LLMs/RAG, Voice)
-[#006] 11-12-2026 | L141  | Fix Internet Access & Microsoft Edge Default Profile YouTube Routing
-[#007] 11-12-2026 | L148  | Fix Unit Test Database Lock Errors & RAG Tokenization
-[#008] 11-12-2026 | L157  | Work Like ChatGPT with Live Web Surfing Q&A
-[#009] 11-12-2026 | L165  | Fix Off-Topic Bing/Wikipedia Results and Tracking URLs
-[#010] 11-12-2026 | L175  | Polish Responses and Hide Sources from Reply Text
-[#011] 11-12-2026 | L183  | Add Collapsible Sources Dropdown Box in UI
-[#012] 11-12-2026 | L190  | Suggest Ultimate AI Butler Improvements
-[#013] 11-12-2026 | L196  | Implement All AI Butler Upgrades and Map Ctrl+Alt+U AutoHotkey
-[#014] 11-12-2026 | L203  | Speed Up Response Times and Refresh UI with Custom ULTRON Avatar
-[#015] 11-12-2026 | L211  | Fix Base64 Padding Error in Embedded Avatar Asset
-[#016] 11-12-2026 | L219  | Resolve Git Merge Conflict Markers Across Project Files
-[#017] 13-12-2026 | L225  | Provide Git Commit & Push Commands
-[#018] 13-12-2026 | L231  | Suggest Next-Level AI Assistant Upgrades
-[#019] 13-12-2026 | L237  | Implement Streaming, DPAPI Secrets, Undo, Schedules & MCP Support
-[#020] 13-12-2026 | L244  | Build Autonomous Task Runner, Subconscious Brain & Neural HUD
-[#021] 13-12-2026 | L251  | Restore Missing AutoHotkey v2 Script Failing Unit Test
-[#022] 13-12-2026 | L259  | Fix Provider Switch Command Hijacking User Questions
-[#023] 13-12-2026 | L266  | Explain How to Create a Gemini API Key for ULTRON
-[#024] 13-12-2026 | L272  | Confirm Google AI Studio API Key Screenshot
-[#025] 13-12-2026 | L278  | Troubleshoot Old Tray Process Staying Loaded After Update
-[#026] 13-12-2026 | L286  | Fix Deprecated Gemini Model 404 Error
-[#027] 13-12-2026 | L292  | Audit and Harden Question Routing, JSON Parsing & Task Runner
-[#028] 13-12-2026 | L298  | Advise Which Changed Files to Commit to GitHub
-[#029] 13-12-2026 | L307  | Show How to Verify Local Files Match GitHub
-[#030] 13-12-2026 | L313  | Clarify Where to Run Git Verification Commands
-[#031] 13-12-2026 | L319  | Check Remaining Staged Files in Git Output
-[#032] 13-12-2026 | L328  | Confirm Clean GitHub Sync Status
-[#033] 13-12-2026 | L337  | 58-Prompt Behavioral Probe & Natural Chat/Tool Fixes
-[#034] 13-12-2026 | L342  | Fix Multi-Line Coding Problems (myAtoi) Returning Help Banner
-[#035] 13-12-2026 | L351  | Start 1,000-Iteration Intelligence Mission (Baseline + Iterations 1-5)
-[#036] 13-12-2026 | L361  | Instructions to Launch ULTRON and Run Benchmarks
-[#037] 13-12-2026 | L367  | Continue Mission Iterations (Iterations 6-10 / V2)
-[#038] 13-12-2026 | L374  | Continue Iterations Batch (Iterations 11-15 / V3)
-[#039] 13-12-2026 | L380  | Continue Iterations Batch (Iterations 16-25 / V4)
-[#040] 13-12-2026 | L387  | Continue Iterations Batch Without Pauses (Iterations 26-40 / V5)
-[#041] 13-12-2026 | L394  | Clarify Why 960 Remaining Iterations Cannot Run in One Turn
-[#042] 13-12-2026 | L400  | Autonomous Goal Execution: Iterations 41-70 (V6-V7) + V8 Start
-[#043] 13-12-2026 | L406  | Autonomous Goal Execution: Iterations 71-140 (V8-V11) & V12 Build
-[#044] 13-12-2026 | L414  | Status Check on 1,000-Iteration Mission Progress (V12 Docs)
-[#045] 13-12-2026 | L420  | Confirm Safe Interruption & Resumption Point at Iteration 160
-[#046] 14-12-2026 | L425  | Resume /goal: Iterations 161-200 (200-Iteration Milestone)
-[#047] 14-12-2026 | L431  | Continue /goal: Iterations 201-260 (V15-V17)
-[#048] 14-12-2026 | L438  | Document Full History in README + Iterations 261-320 (V18-V20)
-[#049] 15-12-2026 | L446  | Run Iterations: Commit V21 Verification (Iterations 321-340)
-[#050] 15-12-2026 | L452  | Run Instructions & Iterations 341-360 (V22)
-[#051] 15-12-2026 | L458  | Check Active Mission Iteration Count (360 Complete)
-[#052] 15-12-2026 | L464  | Explain What Is Being Improved in Iterations 361-380
-[#053] 15-12-2026 | L470  | Universal AI Assistant Transformation & Iterations 361-540
-[#054] 15-12-2026 | L480  | Continue Iterations: V32 Hardening & 100-Dataset Milestone (541-560 Start)
-[#055] 15-12-2026 | L486  | Iterations 541-780 (V32-V43) with Continuous Progress Updates
-[#056] 16-12-2026 | L493  | Finish 1,000 / 1,000 Mission Iterations (V44-V54 Final Milestone)
-[#057] 16-12-2026 | L500  | Confirm Whether ULTRON Handles Any Prompt Type
-[#058] 16-12-2026 | L506  | Provide Complex Test Prompts for ULTRON
-[#059] 16-12-2026 | L512  | Explain ULTRON's Basic Conversation Capabilities
-[#060] 16-12-2026 | L518  | Diagnose Why `lru_cache_ttl` Prompt Returned Scraped Webpage Text
-[#061] 16-12-2026 | L527  | Diagnose Slow Latency on Simple Conversations ('who are you')
-[#062] 16-12-2026 | L533  | Optimize Simple Conversation Latency (12x Speedup)
-[#063] 16-12-2026 | L541  | Unfinished / Typo Single-Word Input ('er')
-[#064] 16-12-2026 | L546  | Cognitive, Emotional & Natural Conversational Architecture Upgrade
-[#065] 16-12-2026 | L555  | Complete Dark-Glass UI/UX Redesign & Streaming Chat Canvas
-[#066] 17-12-2026 | L565  | Create ULTRON_HISTORY.txt Development Diary
-[#067] 17-12-2026 | L575  | Chitti AI Reference Analysis & Selective ULTRON Integration
-[#068] 17-12-2026 | L587  | Update All Log, Tracker, Test, Architecture, and Documentation Files
-[#069] 17-12-2026 | L594  | Chitti AI UI, UX & Animation Audit and Selective UI Adoption
-[#070] 17-12-2026 | L602  | ULTRON 8-State Neural Visualizer, Ambient Grid, Tab Transitions & HP Victus 15 Power Optimization
-[#071] 17-12-2026 | L609  | Hybrid PySide6 + Three.js 3D Neural Network, GSAP, Motion & Rive Offline Animation Upgrade
-[#072] 17-12-2026 | L619  | Connect ULTRON animations to real audio samples and verify the eight state visuals
-[#073] 17-12-2026 | L626  | Add an animated standby core to ULTRON's startup canvas
-[#074] 17-12-2026 | L632  | Advanced Persistent 5-Layer Conversational Memory System
-[#075] 18-12-2026 | L637  | Advanced Cognitive, Emotional Intelligence & Critical Safety Upgrade
-[#076] 17-12-2026 | L644  | Cinematic State-Reactive Animation System
-[#077] 18-12-2026 | L652  | ULTRON Product Workspace & Natural Voice Continuity Redesign
-[#078] 19-12-2026 | L660  | Human-Like Conversational Intelligence, Zero-Lag Response & Streaming Speech
-[#079] 20-12-2026 | L670  | Next-Generation AI Intelligence, Tiered Model Routing & Connection Optimization
-[#080] 20-12-2026 | L679  | High-Intelligence Architecture, Centralized Model Config, Quality Control & 14-Category Eval
-[#081] 20-12-2026 | L688  | Groq Temporary AI Brain, .env Security, Witty Personality & Real-Time Telemetry
-[#082] 20-12-2026 | L696  | Add Groq API Key & Model Fields to Preferences UI
-[#083] 20-12-2026 | L703  | Switch Default Groq Model to Live openai/gpt-oss-120b & Fix UTF-8 SSE + Suggestions
-[#084] 20-12-2026 | L710  | Implement AI Provider Verification System
-[#085] 20-12-2026 | L718  | Simplify ULTRON_HISTORY.txt & Add Prompt Navigation
+[#001] 11-12-2026 | L107    | Initial Folder Access Request
+[#002] 11-12-2026 | L112    | Complete ULTRON Project Folder Listing
+[#003] 11-12-2026 | L118    | Explain ULTRON Project Files
+[#004] 11-12-2026 | L124    | Explain Current ULTRON Features
+[#005] 11-12-2026 | L130    | Major Capability Upgrade (Web, Audio, Windows 11, AI Butler, LLMs/RAG, Voice)
+[#006] 11-12-2026 | L143    | Fix Internet Access & Microsoft Edge Default Profile YouTube Routing
+[#007] 11-12-2026 | L150    | Fix Unit Test Database Lock Errors & RAG Tokenization
+[#008] 11-12-2026 | L159    | Work Like ChatGPT with Live Web Surfing Q&A
+[#009] 11-12-2026 | L167    | Fix Off-Topic Bing/Wikipedia Results and Tracking URLs
+[#010] 11-12-2026 | L177    | Polish Responses and Hide Sources from Reply Text
+[#011] 11-12-2026 | L185    | Add Collapsible Sources Dropdown Box in UI
+[#012] 11-12-2026 | L192    | Suggest Ultimate AI Butler Improvements
+[#013] 11-12-2026 | L198    | Implement All AI Butler Upgrades and Map Ctrl+Alt+U AutoHotkey
+[#014] 11-12-2026 | L205    | Speed Up Response Times and Refresh UI with Custom ULTRON Avatar
+[#015] 11-12-2026 | L213    | Fix Base64 Padding Error in Embedded Avatar Asset
+[#016] 11-12-2026 | L221    | Resolve Git Merge Conflict Markers Across Project Files
+[#017] 13-12-2026 | L227    | Provide Git Commit & Push Commands
+[#018] 13-12-2026 | L233    | Suggest Next-Level AI Assistant Upgrades
+[#019] 13-12-2026 | L239    | Implement Streaming, DPAPI Secrets, Undo, Schedules & MCP Support
+[#020] 13-12-2026 | L246    | Build Autonomous Task Runner, Subconscious Brain & Neural HUD
+[#021] 13-12-2026 | L253    | Restore Missing AutoHotkey v2 Script Failing Unit Test
+[#022] 13-12-2026 | L261    | Fix Provider Switch Command Hijacking User Questions
+[#023] 13-12-2026 | L268    | Explain How to Create a Gemini API Key for ULTRON
+[#024] 13-12-2026 | L274    | Confirm Google AI Studio API Key Screenshot
+[#025] 13-12-2026 | L280    | Troubleshoot Old Tray Process Staying Loaded After Update
+[#026] 13-12-2026 | L288    | Fix Deprecated Gemini Model 404 Error
+[#027] 13-12-2026 | L294    | Audit and Harden Question Routing, JSON Parsing & Task Runner
+[#028] 13-12-2026 | L300    | Advise Which Changed Files to Commit to GitHub
+[#029] 13-12-2026 | L309    | Show How to Verify Local Files Match GitHub
+[#030] 13-12-2026 | L315    | Clarify Where to Run Git Verification Commands
+[#031] 13-12-2026 | L321    | Check Remaining Staged Files in Git Output
+[#032] 13-12-2026 | L330    | Confirm Clean GitHub Sync Status
+[#033] 13-12-2026 | L339    | 58-Prompt Behavioral Probe & Natural Chat/Tool Fixes
+[#034] 13-12-2026 | L344    | Fix Multi-Line Coding Problems (myAtoi) Returning Help Banner
+[#035] 13-12-2026 | L353    | Start 1,000-Iteration Intelligence Mission (Baseline + Iterations 1-5)
+[#036] 13-12-2026 | L363    | Instructions to Launch ULTRON and Run Benchmarks
+[#037] 13-12-2026 | L369    | Continue Mission Iterations (Iterations 6-10 / V2)
+[#038] 13-12-2026 | L376    | Continue Iterations Batch (Iterations 11-15 / V3)
+[#039] 13-12-2026 | L382    | Continue Iterations Batch (Iterations 16-25 / V4)
+[#040] 13-12-2026 | L389    | Continue Iterations Batch Without Pauses (Iterations 26-40 / V5)
+[#041] 13-12-2026 | L396    | Clarify Why 960 Remaining Iterations Cannot Run in One Turn
+[#042] 13-12-2026 | L402    | Autonomous Goal Execution: Iterations 41-70 (V6-V7) + V8 Start
+[#043] 13-12-2026 | L408    | Autonomous Goal Execution: Iterations 71-140 (V8-V11) & V12 Build
+[#044] 13-12-2026 | L416    | Status Check on 1,000-Iteration Mission Progress (V12 Docs)
+[#045] 13-12-2026 | L422    | Confirm Safe Interruption & Resumption Point at Iteration 160
+[#046] 14-12-2026 | L427    | Resume /goal: Iterations 161-200 (200-Iteration Milestone)
+[#047] 14-12-2026 | L433    | Continue /goal: Iterations 201-260 (V15-V17)
+[#048] 14-12-2026 | L440    | Document Full History in README + Iterations 261-320 (V18-V20)
+[#049] 15-12-2026 | L448    | Run Iterations: Commit V21 Verification (Iterations 321-340)
+[#050] 15-12-2026 | L454    | Run Instructions & Iterations 341-360 (V22)
+[#051] 15-12-2026 | L460    | Check Active Mission Iteration Count (360 Complete)
+[#052] 15-12-2026 | L466    | Explain What Is Being Improved in Iterations 361-380
+[#053] 15-12-2026 | L472    | Universal AI Assistant Transformation & Iterations 361-540
+[#054] 15-12-2026 | L482    | Continue Iterations: V32 Hardening & 100-Dataset Milestone (541-560 Start)
+[#055] 15-12-2026 | L488    | Iterations 541-780 (V32-V43) with Continuous Progress Updates
+[#056] 16-12-2026 | L495    | Finish 1,000 / 1,000 Mission Iterations (V44-V54 Final Milestone)
+[#057] 16-12-2026 | L502    | Confirm Whether ULTRON Handles Any Prompt Type
+[#058] 16-12-2026 | L508    | Provide Complex Test Prompts for ULTRON
+[#059] 16-12-2026 | L514    | Explain ULTRON's Basic Conversation Capabilities
+[#060] 16-12-2026 | L520    | Diagnose Why `lru_cache_ttl` Prompt Returned Scraped Webpage Text
+[#061] 16-12-2026 | L529    | Diagnose Slow Latency on Simple Conversations ('who are you')
+[#062] 16-12-2026 | L535    | Optimize Simple Conversation Latency (12x Speedup)
+[#063] 16-12-2026 | L543    | Unfinished / Typo Single-Word Input ('er')
+[#064] 16-12-2026 | L548    | Cognitive, Emotional & Natural Conversational Architecture Upgrade
+[#065] 16-12-2026 | L557    | Complete Dark-Glass UI/UX Redesign & Streaming Chat Canvas
+[#066] 17-12-2026 | L567    | Create ULTRON_HISTORY.txt Development Diary
+[#067] 17-12-2026 | L577    | Chitti AI Reference Analysis & Selective ULTRON Integration
+[#068] 17-12-2026 | L589    | Update All Log, Tracker, Test, Architecture, and Documentation Files
+[#069] 17-12-2026 | L596    | Chitti AI UI, UX & Animation Audit and Selective UI Adoption
+[#070] 17-12-2026 | L604    | ULTRON 8-State Neural Visualizer, Ambient Grid, Tab Transitions & HP Victus 15 Power Optimization
+[#071] 17-12-2026 | L611    | Hybrid PySide6 + Three.js 3D Neural Network, GSAP, Motion & Rive Offline Animation Upgrade
+[#072] 17-12-2026 | L621    | Connect ULTRON animations to real audio samples and verify the eight state visuals
+[#073] 17-12-2026 | L628    | Add an animated standby core to ULTRON's startup canvas
+[#074] 17-12-2026 | L634    | Advanced Persistent 5-Layer Conversational Memory System
+[#075] 18-12-2026 | L639    | Advanced Cognitive, Emotional Intelligence & Critical Safety Upgrade
+[#076] 17-12-2026 | L646    | Cinematic State-Reactive Animation System
+[#077] 18-12-2026 | L654    | ULTRON Product Workspace & Natural Voice Continuity Redesign
+[#078] 19-12-2026 | L662    | Human-Like Conversational Intelligence, Zero-Lag Response & Streaming Speech
+[#079] 20-12-2026 | L672    | Next-Generation AI Intelligence, Tiered Model Routing & Connection Optimization
+[#080] 20-12-2026 | L681    | High-Intelligence Architecture, Centralized Model Config, Quality Control & 14-Category Eval
+[#081] 20-12-2026 | L690    | Groq Temporary AI Brain, .env Security, Witty Personality & Real-Time Telemetry
+[#082] 20-12-2026 | L698    | Add Groq API Key & Model Fields to Preferences UI
+[#083] 20-12-2026 | L705    | Switch Default Groq Model to Live openai/gpt-oss-120b & Fix UTF-8 SSE + Suggestions
+[#084] 20-12-2026 | L712    | Implement AI Provider Verification System
+[#085] 20-12-2026 | L720    | Simplify ULTRON_HISTORY.txt & Add Prompt Navigation
+[#086] 22-12-2026 | L726   | Redesign Speech Behaviour (Text-First + Separate Summaries)
+[#087] 22-12-2026 | L733  | Complete Intelligence & Autonomy Architecture Upgrade
 
 ============================================================
 PROMPT LOG
@@ -720,3 +722,17 @@ PROMPT: the ultron history text is too complicated to follow, and read simplify 
 CHANGE:
   - Rebuilt ULTRON_HISTORY.txt into a clean Prompt + Change format with a numbered Jump Index (#001-#085) and exact line numbers (L###).
   - Skipped the 2 quoted template examples and preserved the full verbose archive in Git history (git show 822ead7:ULTRON_HISTORY.txt).
+
+[#086] Redesign Speech Behaviour (Text-First + Separate Summaries) (22-12-2026)
+PROMPT: Redesign ULTRON's speech behaviour: text-first (silent by default), concise separate spoken summaries during voice chat, intelligent speech selection, 4 speech modes, 3 speech lengths, interruption safety, and gentleman tone.
+CHANGE:
+  - Created `ultron/core/speech_policy.py` with 4 speech modes (`silent_by_default` default), 3 lengths (`very_short`, `short`, `conversational`), code/table/log detection, explicit speech/silence detection, and separate `background=True` spoken summary generation (with reasoning-model token headroom).
+  - Updated `ultron/config.py`, `ultron/core/voice.py`, `ultron/core/brain.py`, `ultron/ui/app.py`, and `ultron/cli.py` to stay silent in normal text chat, route mic/wake as voice mode, generate spoken summaries asynchronously after text display, and cancel stale speech cleanly via `_speech_turn_id`.
+  - Added `Speech Behaviour` and `Speech Length` dropdowns to Preferences -> Voice, added `TestIntelligentSpeechBehaviour`, updated `test_ui_motion.py`, and verified live Groq summaries + 33/33 tests OK.
+
+[#087] Complete Intelligence & Autonomy Architecture Upgrade (22-12-2026)
+PROMPT: Transform ULTRON's backend into an intelligent, autonomous AI companion inspired by Marvel's original ULTRON (brain orchestrator, self-correction, role models, memory continuity, specialists, verified research, permission-gated vision, awareness, proactive alerts, avatar event contract, zero UI/animation edits).
+CHANGE:
+  - Added `orchestrator.py` (`UltronOrchestrator`, `EventBus`, `self_check_response`), `specialists.py` (5 roles), `research.py` (reliability scoring + verified citations), `vision.py` (permission-gated screen/webcam + OCR), `awareness.py` (`EnvironmentAwareness`, `ProactiveMonitor`, honest `CalendarAdapter`), and `EVENT_CONTRACT.md`.
+  - Upgraded `config.py`, `llm_providers.py`, `cognition.py`, `subconscious.py`, `task_runner.py`, `rag.py`, and `brain.py` (role-based model selection, explicit fallback toggle, original ULTRON persona, project continuity, `cancel_event` in autonomous tasks, `.csv`/`.tsv`/`.xlsx` RAG ingestion, EventBus hooks).
+  - Zero Codex UI/animation files modified. Added `TestIntelligenceAndAutonomyUpgrade`; verified 32/32 OK + live Groq orchestrator/EventBus check (`thinking` -> `idle`, `SPEAK: False`, `groq/openai/gpt-oss-120b`).

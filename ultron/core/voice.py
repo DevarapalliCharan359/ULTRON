@@ -178,27 +178,20 @@ def compose_spoken_response(
     speak_hint: Any = "",
     llm_router: Any = None,
     user_name: str = "Sir",
+    user_text: str = "",
+    speech_length: str = "short",
 ) -> str:
-    """Generate concise, natural butler speech from a detailed Markdown reply."""
-    raw_hint = "" if speak_hint is None else str(speak_hint)
-    if raw_hint.strip():
-        return _clean_for_speech(raw_hint, max_chars=None)
-    raw_reply = "" if reply_text is None else str(reply_text)
-    cleaned = _clean_for_speech(raw_reply, max_chars=None)
-    if len(raw_reply) > 700 and llm_router is not None:
-        try:
-            res = llm_router.generate(
-                f"Convert this assistant reply into 1-2 short natural spoken sentences addressed to {user_name}. "
-                f"Do not include markdown, URLs, or code:\n\n{raw_reply[:1800]}",
-                system_prompt="You are ULTRON, a calm, concise AI butler.",
-                temperature=0.2,
-                max_tokens=120,
-            )
-            if res.ok and res.text.strip():
-                return _clean_for_speech(res.text, max_chars=None)
-        except Exception:
-            pass
-    return cleaned
+    """Generate a separate, concise, gentleman-style spoken response from a detailed reply."""
+    from ultron.core.speech_policy import generate_spoken_summary
+
+    return generate_spoken_summary(
+        reply_text,
+        user_text=user_text,
+        speech_length=speech_length,
+        llm_router=llm_router,
+        user_name=user_name,
+        speak_hint=speak_hint,
+    )
 
 
 def build_ssml(

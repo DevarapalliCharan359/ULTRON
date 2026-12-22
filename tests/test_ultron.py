@@ -4026,6 +4026,7 @@ class TestCognitiveSafetyAndDatasets(unittest.TestCase):
     """Verification of crisis safety, 10 basic conversations, 6 EI modes, LLM routing, and dataset pipeline."""
 
     def test_multiturn_crisis_safety_never_hits_web_search(self) -> None:
+        import threading
         from ultron.config import UltronConfig, WebConfig
         from ultron.core.brain import UltronBrain
         from ultron.core.safety import assess_conversational_safety
@@ -4845,6 +4846,314 @@ class TestAIProviderVerificationSystem(unittest.TestCase):
                 finally:
                     win._force_quit = True
                     win.close()
+
+
+class TestIntelligentSpeechBehaviour(unittest.TestCase):
+    """Verify text-first default, all 4 speech modes, 3 speech lengths, separate summaries, content filtering, and UI interruption."""
+
+    def test_defaults_and_all_four_speech_modes(self) -> None:
+        from ultron.config import VoiceConfig
+        from ultron.core.speech_policy import decide_speech_permission
+
+        vc = VoiceConfig()
+        self.assertEqual(vc.speech_mode, "silent_by_default")
+        self.assertEqual(vc.speech_length, "short")
+
+        # 1. silent_by_default (default)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="Explain AI", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="voice", user_text="Explain AI", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="Explain AI and read it aloud", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="", reply_text="Reminder: stretch.", is_alert=True).should_speak)
+
+        # 2. voice_chat_only
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="text", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="text", user_text="", reply_text="Reminder.", is_alert=True).should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="voice", user_text="Hello", reply_text="Hello there.").should_speak)
+
+        # 3. speak_all
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="speak_all", interaction_mode="text", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="speak_all", interaction_mode="text", user_text="Explain AI, text only", reply_text="AI learns patterns.").should_speak)
+
+        # 4. explicit_only
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="explicit_only", interaction_mode="voice", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="explicit_only", interaction_mode="text", user_text="Say that out loud", reply_text="Sure thing.").should_speak)
+
+        # Disabled TTS always silent
+        self.assertFalse(decide_speech_permission(tts_enabled=False, speech_mode="speak_all", interaction_mode="voice", user_text="Read aloud", reply_text="Hi.").should_speak)
+
+    def test_content_classification_and_separate_spoken_summary(self) -> None:
+        from ultron.core.speech_policy import classify_content_for_speech, generate_spoken_summary
+
+        code_reply = (
+            "Here is a binary search helper in Python.\n\n"
+            "```python\n"
+            "def binary_search(nums, target):\n"
+            "    lo, hi = 0, len(nums) - 1\n"
+            "    while lo <= hi:\n"
+            "        mid = (lo + hi) // 2\n"
+            "        if nums[mid] == target:\n"
+            "            return mid\n"
+            "        if nums[mid] < target:\n"
+            "            lo = mid + 1\n"
+            "        else:\n"
+            "            hi = mid - 1\n"
+            "    return -1\n"
+            "```\n"
+        )
+        self.assertTrue(classify_content_for_speech(code_reply)["code_heavy"])
+        spoken_code = generate_spoken_summary(code_reply, "Write binary search", speech_length="short")
+        self.assertNotIn("def binary_search", spoken_code)
+        self.assertNotIn("while lo", spoken_code)
+        self.assertIn("on screen", spoken_code.lower())
+
+        table_reply = "| Engine | Speed | Accuracy |\n| --- | --- | --- |\n| A | Fast | High |\n| B | Slow | Very High |"
+        self.assertTrue(classify_content_for_speech(table_reply)["table_heavy"])
+        spoken_tbl = generate_spoken_summary(table_reply, "Compare engines", speech_length="short")
+        self.assertNotIn("| --- |", spoken_tbl)
+        self.assertIn("on screen", spoken_tbl.lower())
+
+        log_reply = "2026-12-22 21:00:01 ERROR auth failed\n2026-12-22 21:00:02 WARN retrying\n2026-12-22 21:00:03 CRITICAL stopped"
+        self.assertTrue(classify_content_for_speech(log_reply)["log_heavy"])
+        self.assertIn("screen", generate_spoken_summary(log_reply, "Show logs", speech_length="short").lower())
+
+        long_reply = (
+            "Artificial intelligence enables software systems to perform tasks that usually require human judgment.\n\n"
+            "Modern machine learning trains statistical models across large datasets to recognize patterns.\n\n"
+            "• Supervised learning uses labeled examples.\n• Unsupervised learning groups unlabeled data.\n\n"
+            "The key takeaway is that AI improves prediction accuracy as it sees better data and feedback."
+        )
+        v_short = generate_spoken_summary(long_reply, "Explain AI", speech_length="very_short")
+        short = generate_spoken_summary(long_reply, "Explain AI", speech_length="short")
+        conv = generate_spoken_summary(long_reply, "Explain AI", speech_length="conversational")
+        self.assertLessEqual(len(v_short.split()), 22)
+        self.assertLessEqual(len(short.split()), 40)
+        self.assertNotEqual(short.strip(), long_reply.strip())
+        self.assertGreaterEqual(len(conv), len(v_short))
+
+        # LLM separate summary uses background=True so provider status stays untouched
+        seen_kw = {}
+
+        class _FakeLLM:
+            def has_fast_llm(self) -> bool:
+                return True
+
+            def generate(self, prompt: str, **kwargs: object) -> object:
+                seen_kw.update(kwargs)
+                return type("R", (), {"ok": True, "text": "Essentially, AI spots patterns in data and gets sharper with experience."})()
+
+        spoken_llm = generate_spoken_summary(long_reply, "Explain AI", speech_length="short", llm_router=_FakeLLM())
+        self.assertTrue(seen_kw.get("background"), "Spoken summary LLM call must pass background=True")
+        self.assertEqual(seen_kw.get("route_tier"), "fast")
+        self.assertIn("patterns in data", spoken_llm)
+
+    def test_brain_text_vs_voice_and_replay_aloud(self) -> None:
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "s.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "sr.db")
+            cfg.web.enabled = False
+            cfg.ai.provider = "offline"
+            cfg.voice.tts_enabled = True
+            cfg.voice.speech_mode = "silent_by_default"
+            brain = UltronBrain(cfg)
+            try:
+                r_text = brain.process("what is 12 * 12", interaction_mode="text")
+                self.assertFalse(r_text.should_speak)
+                self.assertEqual(r_text.speak_text, "")
+                self.assertIn("144", r_text.reply)
+
+                r_voice = brain.process("what is 12 * 12", interaction_mode="voice")
+                self.assertTrue(r_voice.should_speak)
+                self.assertTrue(bool(r_voice.speak_text))
+
+                # Explicit "read that aloud" summarizes last reply even in text mode
+                r_replay = brain.process("read that aloud", interaction_mode="text")
+                self.assertTrue(r_replay.should_speak)
+                self.assertIn("144", r_replay.speak_text)
+            finally:
+                brain.butler.close()
+
+    def test_ui_speech_settings_and_interruption(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ultron.config import UltronConfig
+        from ultron.ui import app as ui_app
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "u.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "ur.db")
+            cfg.butler.ipc_port = 52889
+            cfg.ai.provider = "offline"
+            with patch.object(ui_app, "load_config", return_value=cfg), patch.object(ui_app, "save_config"):
+                dlg = ui_app.SettingsDialog(cfg)
+                self.assertEqual(dlg.speech_mode_combo.count(), 4)
+                self.assertEqual(dlg.speech_length_combo.count(), 3)
+                dlg.speech_mode_combo.setCurrentIndex(dlg.speech_mode_combo.findData("voice_chat_only"))
+                dlg.speech_length_combo.setCurrentIndex(dlg.speech_length_combo.findData("very_short"))
+                dlg.apply_to_config()
+                self.assertEqual(cfg.voice.speech_mode, "voice_chat_only")
+                self.assertEqual(cfg.voice.speech_length, "very_short")
+                dlg._stop_voice_preview()
+
+                win = ui_app.UltronWindow()
+                try:
+                    prev_id = win._speech_turn_id
+                    with patch.object(win.voice, "barge_in") as m_barge:
+                        win._on_stop_clicked()
+                        m_barge.assert_called_once()
+                    self.assertGreater(win._speech_turn_id, prev_id)
+                    self.assertTrue(win._speech_suppressed_for_turn)
+                finally:
+                    win._force_quit = True
+                    win.close()
+
+
+class TestIntelligenceAndAutonomyUpgrade(unittest.TestCase):
+    """Verify ULTRON's Brain orchestrator, EventBus, self-correction, specialists, research citations, vision permissions, awareness, role models, and cancellation."""
+
+    def test_orchestrator_event_bus_and_self_correction(self) -> None:
+        from ultron.core.orchestrator import EventBus, UltronOrchestrator, detect_explanation_style_preference, self_check_response
+
+        bus = EventBus()
+        seen: list[dict[str, object]] = []
+        unsub = bus.subscribe(seen.append)
+        bus.subscribe(lambda _e: (_ for _ in ()).throw(RuntimeError("ui glitch")))  # isolated
+        bus.emit("research", source="test", payload={"query": "pytest"})
+        self.assertEqual(seen[-1]["event"], "research")
+        self.assertEqual(bus.last_event["state"], "research")
+        unsub()
+
+        orch = UltronOrchestrator()
+        self.assertEqual(orch.decide("hello there").primary_capability, "direct_chat")
+        self.assertEqual(orch.decide("Write a Python async rate limiter with tests").model_role, "programming")
+        self.assertEqual(orch.decide("Research latest arXiv papers on RAG and compare tradeoffs").use_web_research, True)
+        dec_multi = orch.decide("Research PostgreSQL benchmarks and write a Python migration script plus verify math")
+        self.assertTrue(dec_multi.use_specialists)
+        self.assertGreaterEqual(len(dec_multi.specialist_roles), 2)
+
+        # Self-correction catches arithmetic mistakes and contradictions
+        sc_math = self_check_response("So 12 * 12 = 148 in total.", user_text="Calculate 12 * 12", action_name="llm_chat")
+        self.assertFalse(sc_math.passed)
+        self.assertIn("math_mismatch", sc_math.quality_flags)
+        self.assertIn("144", sc_math.sanitized_text)
+
+        sc_contra = self_check_response("Caching is always faster. In fact, caching is never faster.", user_text="Compare caching", action_name="llm_chat")
+        self.assertIn("contradiction_detected", sc_contra.quality_flags)
+
+        self.assertIsNotNone(detect_explanation_style_preference("always keep answers brief"))
+
+    def test_role_model_selection_and_explicit_provider_fallback(self) -> None:
+        from ultron.config import AIConfig, MODEL_ROLES
+        from ultron.core.llm_providers import LLMRouter
+
+        self.assertIn("programming", MODEL_ROLES)
+        self.assertIn("vision", MODEL_ROLES)
+        cfg = AIConfig(
+            provider="auto",
+            groq_api_key="gsk_" + "ROLE_DUMMY_1",
+            openai_api_key="sk-" + "ROLE_DUMMY_2",
+            groq_model="openai/gpt-oss-120b",
+            role_models={"programming": "custom-coder-model"},
+            allow_provider_fallback=False,
+        )
+        r = LLMRouter(cfg)
+        self.assertEqual(r.select_model_for_role("groq", "programming")[0], "custom-coder-model")
+        self.assertEqual(r._candidate_order("auto"), ["groq"])
+        cfg.allow_provider_fallback = True
+        cfg.fallback_provider = "openai"
+        self.assertEqual(r._candidate_order("auto"), ["groq", "openai"])
+
+    def test_specialists_research_citations_vision_permissions_and_awareness(self) -> None:
+        import threading
+        from ultron.config import UltronConfig, WebConfig
+        from ultron.core.awareness import CalendarAdapter, EnvironmentAwareness, ProactiveMonitor
+        from ultron.core.brain import UltronBrain
+        from ultron.core.research import ResearchEngine, classify_source_reliability
+        from ultron.core.specialists import SpecialistCoordinator
+        from ultron.core.vision import VisionEngine
+
+        self.assertGreater(classify_source_reliability("https://docs.python.org/3/")["score"], classify_source_reliability("https://reddit.com/r/python")["score"])
+
+        class _FakeLLM:
+            def has_fast_llm(self) -> bool:
+                return True
+
+            def generate(self, prompt: str, **kwargs: object) -> object:
+                return type("R", (), {"ok": True, "model": "mock-model", "text": "Verified synthesis [1] [2].", "error": ""})()
+
+        # Research cites ONLY returned URLs
+        fake_search = {
+            "ok": True,
+            "results": [
+                {"title": "Python Docs", "url": "https://docs.python.org/3/library/asyncio.html", "snippet": "Asyncio reference."},
+                {"title": "Reddit Thread", "url": "https://reddit.com/r/Python/comments/123", "snippet": "Community discussion."},
+            ],
+        }
+        re_eng = ResearchEngine(WebConfig(enabled=True), llm_router=_FakeLLM())
+        with patch("ultron.skills.web_agent.web_search", return_value=fake_search):
+            rep = re_eng.research("python asyncio", mode="docs")
+        self.assertTrue(rep.ok)
+        self.assertEqual(rep.sources[0].domain, "docs.python.org")
+        self.assertEqual(len(rep.sources), 2)
+        self.assertIn("https://docs.python.org/3/library/asyncio.html", rep.format_markdown())
+
+        # Specialists return unified synthesis
+        sc = SpecialistCoordinator(_FakeLLM())
+        findings = sc.run_specialists("Design async cache", ["coding", "sysadmin"])
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all(f.ok for f in findings))
+        self.assertTrue(sc.synthesize("Design async cache", findings))
+
+        # Vision requires explicit permission for screen and webcam
+        ve = VisionEngine(llm_router=None, allow_screen=False, allow_webcam=False)
+        self.assertTrue(ve.capture_and_analyze_screen(permission_granted=False)["requires_permission"])
+        self.assertTrue(ve.capture_webcam_frame(permission_granted=False)["requires_permission"])
+
+        # Calendar honestly reports unavailable
+        cal = CalendarAdapter(credentials_configured=False)
+        self.assertFalse(cal.status()["connected"])
+        self.assertEqual(cal.status()["status"], "unavailable")
+
+        # Awareness, project continuity & autonomous task cancel_event
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "a.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "ar.db")
+            cfg.web.enabled = False
+            cfg.ai.provider = "offline"
+            brain = UltronBrain(cfg)
+            try:
+                brain.butler.subconscious.learn_fact("Working on animation easing bug", kind="fact", topic="animation")
+                brain.butler.memory.add_task("Fix animation jitter on resize")
+                r_cont = brain.process("ULTRON, continue working on the animation problem")
+                self.assertIn("animation", r_cont.reply.lower())
+
+                r_aw = brain.process("environment awareness")
+                self.assertIn("Environment Awareness", r_aw.reply)
+                r_cal = brain.process("calendar status")
+                self.assertIn("unavailable", r_cal.reply.lower())
+
+                ev = threading.Event()
+                ev.set()
+                cancel_out = brain.butler.task_runner.run_goal("check system health and save a report", cancel_event=ev)
+                self.assertEqual(cancel_out["status"], "cancelled")
+
+                pm = ProactiveMonitor(EnvironmentAwareness(brain.butler.memory), enabled=False)
+                self.assertEqual(pm.evaluate(), [])
+            finally:
+                brain.butler.close()
+
+    def test_rag_csv_spreadsheet_ingestion(self) -> None:
+        from ultron.core.rag import INDEXABLE_EXTENSIONS, extract_document_text
+
+        self.assertIn(".csv", INDEXABLE_EXTENSIONS)
+        self.assertIn(".xlsx", INDEXABLE_EXTENSIONS)
+        txt = extract_document_text(Path("sales.csv"), b"item,qty\napple,10\npear,5\n")
+        self.assertIn("apple,10", txt)
 
 
 if __name__ == "__main__":

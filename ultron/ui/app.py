@@ -61,6 +61,13 @@ from ultron.core.provider_verify import (
     ProviderDiagnosticServer,
 )
 from ultron.core.safety import PendingAction
+from ultron.core.speech_policy import (
+    SPEECH_LENGTHS,
+    SPEECH_MODES,
+    decide_speech_permission,
+    normalize_speech_length,
+    normalize_speech_mode,
+)
 from ultron.core.voice import ListenResult, VoiceEngine
 from ultron.skills import app_verifier, audio_devices, edge_browser
 from ultron.ui.avatar_data import ULTRON_AVATAR_B64
@@ -597,8 +604,18 @@ class SettingsDialog(QDialog):
         self.stt_combo.addItems(["auto", "system_speech", "faster_whisper", "transformers_whisper"])
         self.stt_combo.setCurrentText(cfg.voice.stt_backend)
         self.wake_word = QLineEdit(cfg.voice.wake_word)
-        self.tts_enabled = QCheckBox("Enable Voice Output (TTS)")
+        self.tts_enabled = QCheckBox("Enable Voice Output (for voice chat, alerts & manual Speak)")
         self.tts_enabled.setChecked(cfg.voice.tts_enabled)
+        self.speech_mode_combo = QComboBox()
+        for key, label in SPEECH_MODES.items():
+            self.speech_mode_combo.addItem(label, key)
+        cur_sm = normalize_speech_mode(getattr(cfg.voice, "speech_mode", "silent_by_default"))
+        self.speech_mode_combo.setCurrentIndex(max(0, self.speech_mode_combo.findData(cur_sm)))
+        self.speech_length_combo = QComboBox()
+        for key, meta in SPEECH_LENGTHS.items():
+            self.speech_length_combo.addItem(str(meta["label"]), key)
+        cur_sl = normalize_speech_length(getattr(cfg.voice, "speech_length", "short"))
+        self.speech_length_combo.setCurrentIndex(max(0, self.speech_length_combo.findData(cur_sl)))
         self.ssml_enabled = QCheckBox("Use SSML natural phrasing")
         self.ssml_enabled.setChecked(cfg.voice.use_ssml)
         self.tts_rate = QSpinBox()
@@ -608,7 +625,7 @@ class SettingsDialog(QDialog):
         self.tts_pitch.setRange(-20, 20)
         self.tts_pitch.setSuffix(" %")
         self.tts_pitch.setValue(cfg.voice.pitch_bias_pct)
-        self.stream_speech_chk = QCheckBox("Speak assistant replies after generation finishes")
+        self.stream_speech_chk = QCheckBox("Allow concise spoken summary synthesis when speaking")
         self.stream_speech_chk.setChecked(cfg.voice.stream_speech)
         self.voice_preview_btn = QPushButton("Preview current voice")
         self.voice_preview_btn.setObjectName("PrimaryBtn")
@@ -617,6 +634,8 @@ class SettingsDialog(QDialog):
         self.voice_preview_btn.setEnabled(self.tts_enabled.isChecked())
         self.tts_enabled.toggled.connect(self.voice_preview_btn.setEnabled)
 
+        voice_form.addRow("Speech Behaviour:", self.speech_mode_combo)
+        voice_form.addRow("Speech Length:", self.speech_length_combo)
         voice_form.addRow("Connected Microphone:", self.mic_combo)
         voice_form.addRow("Connected Speaker:", self.spk_combo)
         voice_form.addRow("TTS Engine:", self.tts_backend_combo)
@@ -840,6 +859,8 @@ class SettingsDialog(QDialog):
         self.cfg.voice.stt_backend = self.stt_combo.currentText()
         self.cfg.voice.wake_word = self.wake_word.text().strip() or "ultron"
         self.cfg.voice.tts_enabled = self.tts_enabled.isChecked()
+        self.cfg.voice.speech_mode = normalize_speech_mode(str(self.speech_mode_combo.currentData() or "silent_by_default"))
+        self.cfg.voice.speech_length = normalize_speech_length(str(self.speech_length_combo.currentData() or "short"))
         self.cfg.voice.use_ssml = self.ssml_enabled.isChecked()
         self.cfg.voice.tts_rate = self.tts_rate.value()
         self.cfg.voice.pitch_bias_pct = self.tts_pitch.value()
@@ -906,6 +927,10 @@ class UltronWindow(QMainWindow):
         self._cancel_event: threading.Event | None = None
         self._stream_tts_active: bool = False
         self._speech_suppressed_for_turn = False
+        self._speech_turn_id: int = 0
+        self._last_interaction_mode: str = "text"
+        self._last_user_text: str = ""
+        self._voice_chat_active: bool = False
         self._stream_tts_mood: tuple[str, str, int] = ("neutral", "neutral", 0)
         self._current_ui_state: str | None = None
         self._last_visual_audio_level = 0.0
@@ -2356,9 +2381,10 @@ class UltronWindow(QMainWindow):
         self.cfg.voice.tts_enabled = self.tts_btn.isChecked()
         self.tts_btn.setText("Voice on" if self.cfg.voice.tts_enabled else "Voice off")
         if not self.cfg.voice.tts_enabled:
+            self._speech_turn_id += 1
             self._stream_tts_active = False
             self._speech_suppressed_for_turn = True
-            self.voice.stop_speaking()
+            self.voice.barge_in()
             self._voice_poll_timer.stop()
             self.voice_bar.set_mode("off")
             self._set_audio_level(0.0)
@@ -2375,13 +2401,18 @@ class UltronWindow(QMainWindow):
                 if existing.isRunning():
                     self._set_status(f"Wake word active ('{self.cfg.voice.wake_word}')", "#22c55e", state="listening")
                     return
+            self._voice_chat_active = True
             self.wake_btn.setText("Wake: ON")
             self._set_status(f"Wake word active ('{self.cfg.voice.wake_word}')", "#22c55e", state="listening")
             self._wake_worker = WakeWordWorker(self.voice)
-            self._wake_worker.command_heard.connect(self._submit_text)
+            self._wake_worker.command_heard.connect(lambda cmd: self._submit_text(cmd, interaction_mode="voice"))
             self._wake_worker.status_changed.connect(lambda s: self._set_status(s, "#22c55e", state="listening"))
             self._wake_worker.start()
         else:
+            self._voice_chat_active = False
+            self._speech_turn_id += 1
+            self._speech_suppressed_for_turn = True
+            self.voice.barge_in()
             self.wake_btn.setText("Wake")
             self.voice.stop_wake_loop()
             existing = getattr(self, "_wake_worker", None)
@@ -2479,9 +2510,13 @@ class UltronWindow(QMainWindow):
             return
         self._submit_text(text)
 
-    def _submit_text(self, text: str) -> None:
+    def _submit_text(self, text: str, interaction_mode: str = "text") -> None:
         if self._cancel_event is not None:
             self._cancel_event.set()
+        self._speech_turn_id += 1
+        imode = "voice" if (interaction_mode or "text").strip().lower() == "voice" else "text"
+        self._last_interaction_mode = imode
+        self._last_user_text = text
         self._speech_suppressed_for_turn = False
         self._query_started_at = time.monotonic()
         self._ui_first_text_displayed_ms = 0.0
@@ -2503,16 +2538,8 @@ class UltronWindow(QMainWindow):
             self.send_btn.hide()
             self.stop_btn.show()
         self.voice.stop_speaking()
-        self._stream_tts_active = bool(self.cfg.voice.tts_enabled and self.cfg.voice.stream_speech and not auto_mode)
-        if self._stream_tts_active:
-            cog_hint = analyze_cognition(text, history=self.brain.history)
-            mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
-            self._stream_tts_mood = (
-                str(getattr(cog_hint.emotion, "primary_emotion", "neutral") or "neutral"),
-                str(getattr(cog_hint, "tone_mode", "neutral") or "neutral"),
-                int(mode_cfg.get("pitch_pct", 0)),
-            )
-            self.voice.start_stream_speech()
+        # Text-first & separate-summary architecture: never stream raw written text/code directly to TTS during typing.
+        self._stream_tts_active = False
         self.chat_view.start_stream()
         self.goal_progress_card.hide()
 
@@ -2524,6 +2551,7 @@ class UltronWindow(QMainWindow):
                 on_progress=prog,
                 autonomous=auto_mode,
                 cancel_event=cancel_ev,
+                interaction_mode=imode,
             ),
             pass_stream=True,
             pass_progress=True,
@@ -2538,6 +2566,7 @@ class UltronWindow(QMainWindow):
     def _on_stop_clicked(self) -> None:
         if self._cancel_event is not None:
             self._cancel_event.set()
+        self._speech_turn_id += 1
         self._stream_tts_active = False
         self._speech_suppressed_for_turn = True
         self.voice.barge_in()
@@ -2586,9 +2615,11 @@ class UltronWindow(QMainWindow):
             self.toast.show_toast("Loaded prompt into composer for editing", kind="info", duration_ms=2000)
 
     def _on_voice_stop_requested(self) -> None:
+        self._speech_turn_id += 1
+        self._voice_chat_active = False
         self._stream_tts_active = False
         self._speech_suppressed_for_turn = True
-        self.voice.stop_speaking()
+        self.voice.barge_in()
         self._voice_poll_timer.stop()
         self.voice.stop_wake_loop()
         if hasattr(self, "voice_bar"):
@@ -2667,6 +2698,7 @@ class UltronWindow(QMainWindow):
     def _on_mic_clicked(self) -> None:
         if self._cancel_event is not None:
             self._cancel_event.set()
+        self._speech_turn_id += 1
         self._stream_tts_active = False
         self._speech_suppressed_for_turn = True
         self._voice_poll_timer.stop()
@@ -2695,7 +2727,7 @@ class UltronWindow(QMainWindow):
             self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
             self._append_message("ULTRON", f"Voice input: {res.error}", badge="VOICE", is_error=True)
             return
-        self._submit_text(res.text)
+        self._submit_text(res.text, interaction_mode="voice")
 
     def _on_brain_response(self, res: BrainResponse) -> None:
         self.goal_progress_card.hide()
@@ -2757,29 +2789,24 @@ class UltronWindow(QMainWindow):
                     self._set_status(f"Ready • Responded in {speed_badge} • Ctrl+Alt+U", "#38bdf8", state="idle")
 
         self._stream_tts_active = False
-        if res.speak_text and self.cfg.voice.tts_enabled and not self._speech_suppressed_for_turn:
-            mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
-            pitch = int(mode_cfg.get("pitch_pct", 0))
-            if was_stream_tts and self._stream_chunks:
-                queued = self.voice.feed_stream(
-                    "".join(self._stream_chunks) or res.reply,
-                    final=True,
-                    emotion=getattr(res, "speak_emotion", "neutral"),
-                    tone_mode=getattr(res, "speak_tone", "neutral"),
-                    pitch_bias_pct=pitch,
-                    incremental=True,
-                )
-                if queued and self.voice.is_speaking:
-                    self.voice_bar.set_mode("speaking", "Speaking response…")
-                    if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
-                        self._voice_poll_timer.start()
-                    self._set_status("Speaking response…", "#a78bfa", state="speaking")
-            else:
-                self._speak_async(
-                    res.speak_text,
-                    emotion=getattr(res, "speak_emotion", "neutral"),
-                    tone_mode=getattr(res, "speak_tone", "neutral"),
-                )
+        should_speak = bool(getattr(res, "should_speak", False))
+        if should_speak and self.cfg.voice.tts_enabled and not self._speech_suppressed_for_turn:
+            turn_id = self._speech_turn_id
+            user_prompt = self._last_user_text
+            emo = getattr(res, "speak_emotion", "neutral")
+            tone = getattr(res, "speak_tone", "neutral")
+            fast_spoken = str(res.speak_text or "").strip()
+            needs_llm_summary = (
+                bool(self.cfg.voice.stream_speech)
+                and self.brain.butler.llm.has_fast_llm()
+                and (len(res.reply or "") > 150 or "```" in (res.reply or "") or "|" in (res.reply or ""))
+            )
+            if needs_llm_summary:
+                self._speak_summary_async(res.reply, user_prompt, fast_spoken, turn_id, emotion=emo, tone_mode=tone)
+            elif fast_spoken:
+                if self._ui_speech_gen_start_ms == 0.0 and self._query_started_at:
+                    self._ui_speech_gen_start_ms = round((time.monotonic() - self._query_started_at) * 1000.0, 2)
+                self._speak_async(fast_spoken, emotion=emo, tone_mode=tone)
 
     def _confirm_pending(self) -> None:
         action = self.pending_action
@@ -2809,7 +2836,14 @@ class UltronWindow(QMainWindow):
         self._append_message("ULTRON", str(msg), badge="EXECUTED")
         if hasattr(self, "toast"):
             self.toast.show_toast("Action executed successfully", kind="success", duration_ms=2600)
-        if self.cfg.voice.tts_enabled:
+        act_decision = decide_speech_permission(
+            tts_enabled=bool(self.cfg.voice.tts_enabled),
+            speech_mode=getattr(self.cfg.voice, "speech_mode", "silent_by_default"),
+            interaction_mode=self._last_interaction_mode,
+            reply_text="Action completed.",
+            is_alert=False,
+        )
+        if act_decision.should_speak and not self._speech_suppressed_for_turn:
             self._speak_async("Action completed.")
 
     def _on_worker_error(self, err: str) -> None:
@@ -2826,6 +2860,42 @@ class UltronWindow(QMainWindow):
         self._set_status("Error • Check output", "#ef4444", state="error")
         self._refresh_provider_indicator(status_override=STATUS_ERROR)
         self._append_message("ULTRON", f"Error: {err}", badge="ERROR", is_error=True)
+
+    def _speak_summary_async(
+        self,
+        reply_text: str,
+        user_text: str,
+        fallback_spoken: str,
+        turn_id: int,
+        emotion: str = "neutral",
+        tone_mode: str = "neutral",
+    ) -> None:
+        """Generate a separate concise spoken version in the background without delaying text display."""
+        def _build() -> str:
+            if turn_id != self._speech_turn_id or self._speech_suppressed_for_turn:
+                return ""
+            spoken = self.brain.build_spoken_response(
+                reply_text,
+                user_text=user_text,
+                speak_hint="",
+                llm_summarize=True,
+            )
+            return spoken or fallback_spoken
+
+        def _on_ready(spoken: str) -> None:
+            if not spoken or turn_id != self._speech_turn_id or self._speech_suppressed_for_turn or not self.cfg.voice.tts_enabled:
+                return
+            if self._ui_speech_gen_start_ms == 0.0 and self._query_started_at:
+                self._ui_speech_gen_start_ms = round((time.monotonic() - self._query_started_at) * 1000.0, 2)
+            self._speak_async(spoken, emotion=emotion, tone_mode=tone_mode)
+
+        worker = TaskWorker(_build)
+        worker.finished_with_result.connect(_on_ready)
+        worker.failed.connect(
+            lambda _e: _on_ready(fallback_spoken) if fallback_spoken else None
+        )
+        self._track_worker(worker)
+        worker.start()
 
     def _speak_async(self, text: str, emotion: str = "neutral", tone_mode: str = "neutral") -> None:
         mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
