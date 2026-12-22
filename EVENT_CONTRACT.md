@@ -54,4 +54,4 @@ No API keys, credentials, or raw private files are ever included in event payloa
 
 ## Voice Profile Metadata (No Voice Cloning)
 
-`VoiceConfig.voice_profile` defaults to `"commanding_baritone"` (licensed deep mature masculine TTS voices such as `en-GB-RyanNeural` / `en-GB-ThomasNeural` via Edge-TTS or Windows `System.Speech` SSML — never cloning a real actor's voice). Speech output stays silent by default in text chat (`VoiceConfig.speech_mode = "silent_by_default"`).
+`VoiceConfig.voice_profile` defaults to `"commanding_baritone"` (licensed deep mature masculine TTS voices such as default `en-US-GuyNeural`, or selectable `en-US-AndrewNeural` / `en-GB-RyanNeural` / `en-GB-ThomasNeural` via Edge-TTS or Windows `System.Speech` SSML — never cloning a real actor's voice). Speech output stays silent by default in text chat (`VoiceConfig.speech_mode = "silent_by_default"`).

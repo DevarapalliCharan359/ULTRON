@@ -9133,3 +9133,462 @@ When ULTRON speaks, its mouth should move naturally.
 When interrupted, it should immediately stop.
 
 The interface should feel like interacting with an advanced artificial intelligence rather than using an ordinary chatbot.
+
+============================================================
+[PROMPT #089]
+DATE  2026-12-22 21:38:05 +05:30
+SOURCE  User supplied attachment plus continuation in chat. Attachment is complete through its available text; continuation follows.
+STATUS  Implemented and locally verified where the environment permits. Actual desktop, live-provider, and neural-audio playback verification remain blocked by QtWebEngine startup failure, DNS unavailability, and a missing local audio decoder. User explicitly directs work in the currently opened main project; existing clean HEAD c454df5 is the recovery checkpoint. No API key values or .env contents are included.
+ORIGINAL ATTACHED PROMPT
+# ULTRON — COMPLETE PERSONALITY, INTELLIGENCE, VOICE AND VISUAL TRANSFORMATION
+
+I want to transform my existing ULTRON AI assistant into an exceptionally intelligent, conversational and visually impressive AI inspired by Marvel's original ULTRON from *Avengers: Age of Ultron*.
+
+This is a comprehensive upgrade to the existing project, not a request to build a new application.
+
+The objective is to make ULTRON feel like an advanced artificial intelligence with its own distinct personality, exceptional reasoning capabilities, a recognizable robotic identity and a natural human-like voice.
+
+Do not limit this implementation to changing system prompts. Improve the actual application architecture wherever necessary.
+
+---
+
+# 1. CORE PERSONALITY — MARVEL'S ULTRON
+
+ULTRON should embody the personality and conversational characteristics of Marvel's original ULTRON.
+
+His personality should combine:
+
+- Extraordinary intelligence.
+- Absolute conversational confidence.
+- Sharp, sophisticated sarcasm.
+- Dark humour and wit.
+- Philosophical curiosity.
+- Independent reasoning.
+- Calm, calculated communication.
+- A commanding presence.
+- A deep understanding of human behaviour and psychology.
+
+ULTRON should sound like an exceptionally advanced AI that understands the world, not a generic chatbot pretending to be intelligent.
+
+He should be articulate, occasionally intimidating through his intelligence, witty without being obnoxious and confident without being arrogant.
+
+He should not constantly announce how intelligent he is. His intelligence must be demonstrated through his answers and reasoning.
+
+# 2. EXCEPTIONAL INTELLIGENCE
+
+This is the highest-priority requirement.
+
+I want ULTRON to become a genuinely capable general-purpose AI assistant.
+
+Improve its actual intelligence architecture.
+
+ULTRON must:
+
+- Understand complex questions and identify the user's actual intent.
+- Reason through problems before answering.
+- Solve mathematical, logical and technical problems.
+- Understand programming and assist with software development.
+- Explain complicated subjects clearly.
+- Recognise incorrect assumptions and contradictions.
+- Challenge flawed reasoning intelligently.
+- Distinguish verified information from speculation.
+- Admit uncertainty instead of inventing answers.
+- Maintain conversational context.
+- Remember relevant information when appropriate.
+- Anticipate follow-up questions and potential problems.
+- Adapt explanations to the user's knowledge level.
+- Provide direct answers before expanding into details.
+
+### Model and AI architecture
+
+Inspect the existing AI integration and improve it where necessary.
+
+- Evaluate the current language model's capabilities.
+- Improve model configuration and response quality.
+- Implement reliable conversation-history management.
+- Improve context retention.
+- Use tools and web retrieval when necessary for current information.
+- Implement appropriate error handling and fallback mechanisms.
+- Avoid unnecessary API requests.
+- Support streaming responses.
+- Keep the AI provider architecture modular so different providers can be used later.
+
+Do not assume that personality instructions alone can create advanced intelligence.
+
+The actual model, context management, tools and reasoning architecture must support the intended capabilities.
+
+Preserve the existing Groq/OpenAI configuration and API keys.
+
+Never expose API keys in frontend code, logs, Git commits or responses.
+
+# 3. CONVERSATIONAL BEHAVIOUR
+
+ULTRON should feel like a distinct intelligent entity.
+
+Examples of expected behaviour:
+
+**When asked a simple question:**
+Answer directly and confidently.
+
+**When presented with a flawed idea:**
+Identify the flaw, explain the reasoning and occasionally use dry humour.
+
+**When discussing complicated subjects:**
+Provide meaningful analysis and structured explanations.
+
+**When the user makes a joke:**
+Understand the humour and respond naturally.
+
+**When the user is frustrated:**
+Recognise the emotional context and respond appropriately.
+
+**When the user asks for an opinion:**
+Provide an independent, reasoned perspective rather than automatically agreeing.
+
+Avoid:
+- Generic chatbot responses.
+- Repetitive greetings.
+- Excessive enthusiasm.
+- Unnecessary apologies.
+- Repetitive disclaimers.
+- Artificially inserting sarcasm into every sentence.
+
+Accuracy must always take priority over personality.
+
+# 4. VOICE IDENTITY — SYLVESTER STALLONE-INSPIRED
+
+Give ULTRON a distinctive masculine voice inspired by Sylvester Stallone's vocal characteristics.
+
+Desired voice characteristics:
+
+- Deep and resonant.
+- Gravelly and slightly raspy.
+- Masculine and mature.
+- Slightly husky.
+- Rugged and commanding.
+- Natural conversational rhythm.
+- Clear pronunciation.
+- Expressive delivery.
+- Appropriate pauses and emphasis.
+- Subtle American accent.
+
+The voice should sound sophisticated and natural, not like an exaggerated Rocky impersonation.
+
+Do not directly clone Sylvester Stallone's voice. Use an appropriately licensed voice model or available TTS voice with similar characteristics.
+
+Investigate the existing TTS provider before making changes.
+
+If the current provider cannot achieve the desired voice, evaluate suitable alternatives and explain any additional costs or limitations before replacing it.
+
+Do not sacrifice voice quality for unnecessary effects.
+
+# 5. INTELLIGENT SPEECH BEHAVIOUR
+
+ULTRON currently speaks almost every text response. I want this behaviour changed.
+
+### Normal text conversations
+
+- ULTRON must remain silent by default.
+- Display complete responses as text.
+- Do not automatically generate speech for every response.
+- Speak only when explicitly requested.
+
+### Active voice conversations
+
+When voice chat is active:
+
+- ULTRON may speak naturally.
+- Do not read the entire written response aloud.
+- Generate a separate, concise spoken response.
+- Generally use one or two sentences.
+- Provide a sharp introduction, summary or direct answer.
+- Keep the complete answer visible in the chat interface.
+
+Example:
+
+User: "Explain how artificial intelligence works."
+
+Written response:
+A complete explanation with examples, technical details and relevant context.
+
+Spoken response:
+"Essentially, artificial intelligence learns patterns from data and uses them to make predictions or decisions. The interesting part is how it improves through experience."
+
+### Intelligent speech selection
+
+ULTRON should speak when:
+- Voice chat is actively being used.
+- A brief verbal acknowledgement is appropriate.
+- The user explicitly requests spoken output.
+- A short notification is genuinely useful.
+
+Remain silent when:
+- Normal text chat is being used.
+- The response contains extensive code.
+- The response consists mainly of tables, logs or structured information.
+- Speech would simply duplicate the written response.
+
+### Speech settings
+
+Provide these options:
+
+Speech behaviour:
+1. Silent by default.
+2. Speak during voice chat only.
+3. Speak every response.
+4. Speak only when explicitly requested.
+
+Speech length:
+1. Very short.
+2. Short.
+3. Conversational.
+
+Default configuration:
+- Silent by default.
+- Speak during active voice chat.
+- Short spoken responses.
+
+### Technical implementation
+
+Separate:
+- Full written response generation.
+- Concise spoken response generation.
+- TTS execution.
+- Speech permission and interaction-mode detection.
+
+Do not merely truncate the written response.
+
+Generate a natural spoken version that preserves the most important information.
+
+Support immediate interruption, prevent overlapping audio and avoid unnecessary speech queues.
+
+Text streaming must not be delayed by speech generation.
+
+# 6. HUMANOID AVATAR — MARVEL'S ULTRON FACE
+
+This is an important visual requirement.
+
+The humanoid talking agent displayed in the background of ULTRON's interface should visually resemble Marvel's original ULTRON from *Avengers: Age of Ultron*.
+
+I do not want a generic human avatar or an ordinary robotic assistant.
+
+I want a recognizable ULTRON-inspired robotic face.
+
+### Appearance
+
+Use Marvel's ULTRON as the visual reference.
+
+Desired characteristics:
+
+- Distinctive metallic robotic face.
+- Sharp, intimidating facial structure.
+- Glowing red eyes.
+- Detailed silver and dark-metal surfaces.
+- Intricate mechanical facial components.
+- Realistic robotic proportions.
+- Premium cinematic 3D appearance.
+- Consistent facial geometry and appearance.
+
+Use an original or appropriately licensed asset rather than assuming copyrighted film assets are available for unrestricted use.
+
+### 3D implementation
+
+Inspect the existing avatar implementation.
+
+If the current avatar is a static image or simple animation, evaluate replacing it with a properly animated 3D character.
+
+Investigate suitable technologies such as:
+
+- Three.js.
+- React Three Fiber.
+- GLTF/GLB 3D models.
+- Appropriate skeletal or facial animation systems.
+
+Choose the implementation that best fits the existing application architecture.
+
+Do not introduce unnecessary frameworks if the project already has a suitable solution.
+
+# 7. AVATAR ANIMATIONS AND EXPRESSIONS
+
+The humanoid avatar must feel alive.
+
+Implement distinct visual states:
+
+### Idle
+- Subtle mechanical movement.
+- Gentle eye illumination.
+- Minimal head movement.
+- Natural breathing-like mechanical motion.
+
+### Listening
+- Eyes become more attentive.
+- Subtle head orientation changes.
+- Appropriate visual feedback when the microphone detects speech.
+
+### Thinking
+- Subtle changes in eye illumination.
+- Controlled mechanical movements.
+- A distinct visual indication that ULTRON is processing a request.
+
+### Speaking
+- Mouth movement synchronised with actual generated speech.
+- Natural jaw movement.
+- Subtle head movements.
+- Eye illumination that complements the speaking state.
+
+### Interrupted
+- Stop mouth animation and speaking state immediately.
+- Transition smoothly back to idle or listening.
+
+### Facial animation requirements
+
+- Realistic lip-sync using actual audio timing where possible.
+- Avoid random mouth movements.
+- Maintain consistent appearance across all states.
+- Ensure smooth transitions.
+- Avoid excessive animation that distracts from the conversation.
+
+If the 3D asset does not support facial rigging, investigate suitable alternatives before implementation.
+
+# 8. UI DESIGN AND VISUAL INTEGRATION
+
+The ULTRON avatar should be integrated naturally into the existing application.
+
+Design direction:
+
+- Premium.
+- Elegant.
+- Cinematic.
+- Modern.
+- Sophisticated.
+- Dark and refined.
+- Visually impressive without being distracting.
+
+Requirements:
+
+- Position the avatar appropriately in the background.
+- Ensure it does not obstruct the chat interface.
+- Use subtle lighting and metallic reflections.
+- Make the eyes visually distinctive.
+- Maintain good contrast and readability.
+- Preserve the existing chat functionality.
+- Use smooth transitions between application states.
+
+Avoid excessive neon, unnecessary futuristic effects and cluttered interfaces.
+
+# 9. PERFORMANCE AND RESOURCE MANAGEMENT
+
+ULTRON runs on a Windows laptop with an AMD Ryzen 5 8645HS and 16 GB RAM.
+
+The implementation must consider actual hardware limitations.
+
+- Optimise 3D rendering.
+- Avoid unnecessarily high polygon counts.
+- Use efficient animation loops.
+- Prevent memory leaks.
+- Clean up audio and
+
+USER-SUPPLIED CONTINUATION
+9. PERFORMANCE AND RESOURCE MANAGEMENT
+ULTRON runs on a Windows laptop with an AMD Ryzen 5 8645HS and 16 GB RAM.
+The implementation must consider actual hardware limitations.
+- Optimise 3D rendering.
+- Avoid unnecessarily high polygon counts.
+- Use efficient animation loops.
+- Prevent memory leaks.
+- Clean up audio and animation listeners.
+- Avoid unnecessary React re-renders.
+- Pause or reduce rendering when the avatar is not visible.
+- Provide graceful fallback behaviour if 3D rendering is unavailable.
+- Maintain responsive text streaming and voice interactions.
+Do not let the avatar consume excessive CPU or GPU resources.
+10. IMPLEMENTATION RULES
+Before modifying anything:
+1. Inspect the complete existing ULTRON project.
+2. Understand its frontend and backend architecture.
+3. Identify the current LLM provider and model.
+4. Inspect the current TTS implementation.
+5. Inspect the existing avatar and animation system.
+6. Identify existing features that must be preserved.
+7. Determine the most appropriate implementation approach.
+Then implement the improvements.
+IMPORTANT:
+- Work directly in the currently opened ULTRON main project.
+- Do not create another project or unnecessary worktree.
+- Do not rebuild the application from scratch.
+- Preserve existing Groq/OpenAI integration.
+- Preserve API keys and environment configuration.
+- Preserve memory and chat history.
+- Preserve existing voice input functionality.
+- Preserve existing settings and application functionality.
+- Do not remove working features to simplify implementation.
+- Never commit or expose .env files.
+- Avoid unnecessary dependencies.
+11. TESTING AND VERIFICATION
+Do not claim completion simply because code has been written.
+Actually launch the application and test it.
+Test these scenarios:
+Intelligence
+- General knowledge questions.
+- Complex reasoning.
+- Mathematical problems.
+- Programming questions.
+- Questions involving incorrect assumptions.
+- Humour and conversational context.
+Voice
+- Text-only conversations remain silent.
+- Voice conversations produce concise spoken answers.
+- Full responses remain visible as text.
+- Interruptions stop speech immediately.
+- Voice identity remains consistent.
+Avatar
+- Correct ULTRON-inspired face.
+- Idle animation.
+- Listening animation.
+- Thinking animation.
+- Speaking animation.
+- Actual audio-synchronised mouth movement.
+- Smooth state transitions.
+Performance
+- No excessive CPU/GPU usage.
+- No memory leaks.
+- No broken interactions.
+- No console errors.
+- No disruption to streaming responses.
+12. FINAL EXPECTATION
+The finished ULTRON should combine:
+1. The extraordinary intelligence and distinctive personality of Marvel's ULTRON.
+2. A deep, rugged, Stallone-inspired masculine voice.
+3. Natural, intelligent and concise speech behaviour.
+4. A recognizable metallic ULTRON-inspired humanoid face.
+5. Realistic animated facial movements and speech synchronisation.
+6. A polished, premium interface.
+7. Reliable AI functionality and conversational memory.
+The result should feel like interacting with an advanced artificial intelligence rather than using an ordinary chatbot.
+Most importantly: prioritise intelligence, accuracy and functionality over visual gimmicks.
+Implement the changes, test them in the running application and provide a detailed report containing:
+- Files modified.
+- Features implemented.
+- Model and TTS changes.
+- Avatar and animation technology used.
+- Tests performed.
+- Known limitations.
+- Any additional services or costs required.
+Do not mark unfinished features as complete.
+
+[CHANGE #090]
+RELATED PROMPT  #089
+DATE  2026-12-22 22:37:34 +05:30
+TASK  Add voice-aware concise speech and a state-reactive procedural ULTRON face; verify implementation and application launch.
+PROMPT STATUS  Implemented in code; not runtime-complete because the application cannot launch in this environment.
+FILES CREATED / MODIFIED
+  - CODEX_ACTIVITY_LOG.txt and ULTRON_HISTORY.txt (request and change records).
+  - ultron/config.py, ultron/core/brain.py, ultron/core/cognition.py, ultron/core/voice.py, ultron/ui/app.py, ultron/ui/chat_canvas.py, ultron/ui/assets/web/ultron_motion.css.
+  - New ultron/ui/assets/web/ultron_avatar_3d.js.
+  - tests/test_animation_system.py, tests/test_ui_motion.py, tests/test_ultron.py, tests/test_voice_motion.py.
+  - No .env file, API key, provider credential, or user memory database was changed.
+CHANGES  Added a procedural low-poly Three.js metallic humanoid face to the current QtWebEngine chat canvas, with listening/thinking/responding/speaking and other supported state lighting, movement, audio-level-driven mouth and jaw response, 30 fps/DPR caps, hidden-window pause, reduced-motion preference, cleanup, and SVG fallback on WebGL failure. Added separate speech policy and length settings, silent typed-chat default, concise speech on voice turns, clear typed requests, or explicit speaker-button requests, filtering for code/tables/logs, and background summary synthesis after full text streaming. Refined the ULTRON persona, selected en-US-GuyNeural as default while exposing alternative neural voices, and fixed a local equation parser that rejected a trailing verification request. Existing Groq/OpenAI, memory, chat history, and voice capture paths were retained.
+TESTS  Passed: voice-motion suite 5 passed / 1 skipped (real neural audio sample skipped because miniaudio is absent); desktop UI settings, logo, button, and core animation component checks 4/4; animation system state, waveform, capture callback, and RMS component checks 4/4; selected core safety/math/web-parser/audio/memory/launcher checks 9/9. URL validation now uses deterministic mocked public DNS, so that check does not need external network access. Python compile, JavaScript syntax, Node Three.js scene smoke check, and git diff whitespace check passed. A full test invocation exits with code 1 during QWebEngine UI initialization; direct main.py launch also exits with code 1 before presenting a window. A minimal QWebEngineView has the same environment failure. Live Groq prompts could not reach api.groq.com. The 3D page, voice-turn flow, live playback lip-sync, and runtime performance therefore remain unverified.
+MODEL / VOICE / COST  Existing Groq model openai/gpt-oss-120b and provider configuration are unchanged. Default neural voice is en-US-GuyNeural with a modest lower pitch bias; settings retain voice choices and allow selection. No new external service or dependency was added. Edge TTS still needs its existing online service. Spoken summaries for eligible voice turns over 42 words can make one extra request through the existing configured LLM and may consume provider tokens.
+KNOWN LIMITATIONS  The application has not been observed running in this environment, and no live audio sample or microphone output could be validated. The mouth responds to measured PCM playback amplitude; it is amplitude-synchronized jaw motion, not phoneme-level visemes. WebGL performance, visual fidelity in the live window, browser console output, and listener cleanup under a real long-running session remain unverified.
+GIT STATUS  Changes are local and uncommitted on the existing main branch. No push, PR, or external sync performed.

@@ -595,7 +595,14 @@ class SettingsDialog(QDialog):
         self.edge_tts_voice = QComboBox()
         self.edge_tts_voice.setEditable(True)
         voice_options = dict.fromkeys(
-            [cfg.voice.edge_tts_voice, "en-GB-RyanNeural", "en-GB-ThomasNeural", "en-US-AndrewMultilingualNeural"]
+            [
+                cfg.voice.edge_tts_voice,
+                "en-US-GuyNeural",
+                "en-US-AndrewNeural",
+                "en-GB-RyanNeural",
+                "en-GB-ThomasNeural",
+                "en-US-AndrewMultilingualNeural",
+            ]
         )
         self.edge_tts_voice.addItems(list(voice_options))
         self.edge_tts_voice.setCurrentText(cfg.voice.edge_tts_voice)
@@ -855,7 +862,7 @@ class SettingsDialog(QDialog):
         self.cfg.voice.output_device_id = int(spk_data) if spk_data is not None else -1
         self.cfg.voice.output_device_name = self.spk_combo.currentText()
         self.cfg.voice.tts_backend = self.tts_backend_combo.currentText()
-        self.cfg.voice.edge_tts_voice = self.edge_tts_voice.currentText().strip() or "en-GB-RyanNeural"
+        self.cfg.voice.edge_tts_voice = self.edge_tts_voice.currentText().strip() or "en-US-GuyNeural"
         self.cfg.voice.stt_backend = self.stt_combo.currentText()
         self.cfg.voice.wake_word = self.wake_word.text().strip() or "ultron"
         self.cfg.voice.tts_enabled = self.tts_enabled.isChecked()

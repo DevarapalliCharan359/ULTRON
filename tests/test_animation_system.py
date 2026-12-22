@@ -348,5 +348,59 @@ class TestAnimationSystem(unittest.TestCase):
         self.assertGreater(float(result["speakingOpacity"]), .2)
         self.assertTrue(result["hiddenFromInput"])
 
+    def test_procedural_3d_face_uses_playback_level_and_keeps_svg_fallback(self) -> None:
+        from ultron.ui.chat_canvas import ChatCanvasWidget
+
+        view = ChatCanvasWidget()
+        view.resize(960, 640)
+        view.show()
+        loop = QEventLoop()
+        result: dict[str, object] = {}
+
+        def inspect_page(ok: bool) -> None:
+            if not ok:
+                result["loaded"] = False
+                loop.quit()
+                return
+            script = """
+              window.ultronSetCoreState('speaking');
+              window.ultronSetAudioLevel(0.68);
+              setTimeout(() => {
+                const api = window.UltronAvatar3D;
+                const snap = api && api.getSnapshot ? api.getSnapshot() : null;
+                window.__avatarTestResult = {
+                  canvas: !!document.getElementById('ultron-avatar-canvas'),
+                  fallback: !!document.querySelector('#ambient-face .face-shell'),
+                  webgl: document.body.classList.contains('webgl-avatar-ready'),
+                  state: document.body.dataset.state,
+                  snapshot: snap
+                };
+              }, 180);
+            """
+            view.page().runJavaScript(script)
+            QTimer.singleShot(
+                350,
+                lambda: view.page().runJavaScript(
+                    "JSON.stringify(window.__avatarTestResult || {})",
+                    lambda value: (result.update(json.loads(value) if value else {}), loop.quit()),
+                ),
+            )
+
+        view.loadFinished.connect(inspect_page)
+        QTimer.singleShot(15000, loop.quit)
+        loop.exec()
+        view.close()
+
+        self.assertTrue(result.get("canvas"), result)
+        self.assertTrue(result.get("fallback"), result)
+        self.assertEqual(result.get("state"), "speaking")
+        if result.get("webgl"):
+            snapshot = result.get("snapshot") or {}
+            self.assertEqual(snapshot.get("state"), "speaking")
+            self.assertAlmostEqual(snapshot.get("audioLevel"), 0.68, places=2)
+            self.assertGreater(snapshot.get("mouthOpen", 0), 0.02)
+        else:
+            self.assertIn("webgl", result)
+
 if __name__ == "__main__":
     unittest.main()

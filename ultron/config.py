@@ -94,7 +94,7 @@ class VoiceConfig:
     speech_length: str = "short"  # very_short | short | conversational
     voice_profile: str = "commanding_baritone"  # deep mature masculine licensed voice profile (no voice cloning)
     tts_backend: str = "auto"  # auto | system_speech | edge_tts
-    edge_tts_voice: str = "en-GB-RyanNeural"
+    edge_tts_voice: str = "en-US-GuyNeural"
     tts_rate: int = 1  # -10 to 10 for System.Speech
     pitch_bias_pct: int = 0  # -20 to 20, expressed with SSML/Edge TTS prosody
     use_ssml: bool = True
@@ -301,8 +301,12 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
                 }:
                     cfg.ai.gemini_model = "gemini-3.5-flash-lite"
                 cfg.voice = _merge_dataclass(VoiceConfig, raw.get("voice"))
-                if cfg.voice.edge_tts_voice == "en-US-AndrewMultilingualNeural":
-                    cfg.voice.edge_tts_voice = "en-GB-RyanNeural"
+                if cfg.voice.edge_tts_voice in {
+                    "en-US-AndrewMultilingualNeural",
+                    "en-GB-RyanNeural",
+                }:
+                    # Migrate legacy default voices to the US masculine baritone default.
+                    cfg.voice.edge_tts_voice = "en-US-GuyNeural"
                 if (cfg.voice.speech_mode or "").strip().lower() not in {
                     "silent_by_default",
                     "voice_chat_only",

@@ -1133,10 +1133,11 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after { animation: none !important; transition-duration: .01ms !important; }
   @media (max-width: 650px) { .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #viewport { padding: 22px 14px 30px; } }
 </style>
-<link rel="stylesheet" href="ultron_motion.css?v=face-logo-1"/>
+<link rel="stylesheet" href="ultron_motion.css?v=neural-avatar-2"/>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="gsap.min.js"></script>
-<script src="ultron_anim.js?v=face-logo-1"></script>
+<script src="ultron_anim.js?v=neural-avatar-2"></script>
+<script type="module" src="ultron_avatar_3d.js?v=neural-avatar-2"></script>
 </head>
 <body data-state="idle" data-theme="dark">
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -1192,6 +1193,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
       <path class="face-scan" d="M82 205h196"/>
     </g>
   </svg>
+  <canvas id="ultron-avatar-canvas" aria-hidden="true"></canvas>
   <div id="viewport">
     <div id="welcome-hero">
       <div class="hero-intro">
@@ -1595,6 +1597,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   window.ultronSetReducedMotion = function(enabled) {
     document.body.classList.toggle("reduced-motion", !!enabled);
     if (window.UltronAnim) window.UltronAnim.setReducedMotion(!!enabled);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setReducedMotion(!!enabled);
   };
 
   window.ultronSetTheme = function(theme, accent) {
@@ -1606,6 +1609,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     const requested = state || "idle";
     const active = window.UltronAnim ? window.UltronAnim.setState(requested) : requested;
     document.body.setAttribute("data-state", active);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setState(active);
     syncMotionAvatar();
     const captions = {
       idle: "Neural lattice synchronized · standing by",
@@ -1624,10 +1628,12 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   window.ultronSetWindowActive = function(active) {
     document.body.classList.toggle("window-inactive", !active);
     if (window.UltronAnim) window.UltronAnim.setWindowActive(!!active);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setWindowActive(!!active);
   };
 
   window.ultronSetAudioLevel = function(level) {
     if (window.UltronAnim) window.UltronAnim.setAudioLevel(level);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setAudioLevel(level);
   };
 
   document.addEventListener("visibilitychange", function() {
@@ -1749,7 +1755,15 @@ class ChatCanvasWidget(QWebEngineView):
 
         self.loadFinished.connect(self._on_load_finished)
         base_url = QUrl.fromLocalFile(str(_WEB_ASSETS_DIR) + "/") if _WEB_ASSETS_DIR.is_dir() else QUrl("qrc:///")
-        self.setHtml(_CHAT_PAGE_HTML, base_url)
+        page_html = _CHAT_PAGE_HTML
+        # Qt's offscreen test backend cannot provide a stable WebGL surface. Exercise the
+        # vector fallback there; the normal Windows desktop keeps the procedural 3D layer.
+        if QApplication.platformName().strip().lower() == "offscreen":
+            page_html = page_html.replace(
+                '<script type="module" src="ultron_avatar_3d.js?v=neural-avatar-2"></script>',
+                "<script>window.ULTRON_DISABLE_3D = true;</script>",
+            )
+        self.setHtml(page_html, base_url)
 
     def _on_load_finished(self, ok: bool) -> None:
         self._ready = bool(ok)

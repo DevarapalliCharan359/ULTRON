@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,10 +37,27 @@ class TestSafety(unittest.TestCase):
         self.assertEqual(check_command_safety("open notepad"), RiskLevel.SAFE)
 
 
+class TestBrainMath(unittest.TestCase):
+    def test_equation_solver_ignores_trailing_verification_request(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            cfg = UltronConfig(output_dir=temp)
+            cfg.ai.provider = "offline"
+            cfg.butler.db_path = str(Path(temp) / "memory.sqlite")
+            cfg.butler.rag_db_path = str(Path(temp) / "rag.sqlite")
+            brain = UltronBrain(cfg)
+            try:
+                result = brain.process("Solve 2x + 7 = 31 and verify the value.")
+                self.assertIn("x = 12", result.reply)
+            finally:
+                brain.butler.close()
+
+
 class TestWebSecurity(unittest.TestCase):
     def test_validate_url_ssrf_and_scheme(self) -> None:
         cfg = WebConfig()
-        ok_http, upgraded, _ = web_agent.validate_url("http://example.com", cfg)
+        public_dns = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("93.184.216.34", 443))]
+        with patch("ultron.skills.web_agent.socket.getaddrinfo", return_value=public_dns):
+            ok_http, upgraded, _ = web_agent.validate_url("http://example.com", cfg)
         self.assertTrue(ok_http)
         self.assertTrue(upgraded.startswith("https://"))
 
@@ -94,7 +112,7 @@ class TestAudioAndVoice(unittest.TestCase):
 
         spoken = compose_spoken_response("**Title**\n```python\nprint(1)\n```\nDone.")
         self.assertNotIn("print(1)", spoken)
-        self.assertIn("Done", spoken)
+        self.assertIn("on screen", spoken.lower())
 
 
 class TestButlerMemoryAndRAG(unittest.TestCase):
@@ -3291,13 +3309,23 @@ class TestPremiumUI(unittest.TestCase):
 
         app = QApplication.instance() or QApplication(["ultron", "-platform", "offscreen"])
         cfg = UltronConfig()
-        self.assertEqual(cfg.voice.edge_tts_voice, "en-GB-RyanNeural")
+        self.assertEqual(cfg.voice.edge_tts_voice, "en-US-GuyNeural")
         with tempfile.TemporaryDirectory() as tmp:
             legacy_cfg = Path(tmp) / "config.json"
             legacy_cfg.write_text(
                 json.dumps({"voice": {"edge_tts_voice": "en-US-AndrewMultilingualNeural"}}), encoding="utf-8"
             )
-            self.assertEqual(load_config(legacy_cfg).voice.edge_tts_voice, "en-GB-RyanNeural")
+            self.assertEqual(load_config(legacy_cfg).voice.edge_tts_voice, "en-US-GuyNeural")
+            legacy_ryan = Path(tmp) / "config_ryan.json"
+            legacy_ryan.write_text(
+                json.dumps({"voice": {"edge_tts_voice": "en-GB-RyanNeural"}}), encoding="utf-8"
+            )
+            self.assertEqual(load_config(legacy_ryan).voice.edge_tts_voice, "en-US-GuyNeural")
+            custom_cfg = Path(tmp) / "config_custom.json"
+            custom_cfg.write_text(
+                json.dumps({"voice": {"edge_tts_voice": "en-GB-ThomasNeural"}}), encoding="utf-8"
+            )
+            self.assertEqual(load_config(custom_cfg).voice.edge_tts_voice, "en-GB-ThomasNeural")
         cfg.voice.tts_enabled = True
         dialog = ui_app.SettingsDialog(cfg)
         try:
@@ -3420,7 +3448,9 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
         long_reply = " ".join(f"Complete sentence number {i} stays in the spoken reply." for i in range(1, 240))
         self.assertGreater(len(long_reply), 10000)
         self.assertEqual(_clean_for_speech(long_reply, max_chars=None), long_reply)
-        self.assertEqual(compose_spoken_response(long_reply), long_reply)
+        distilled = compose_spoken_response(long_reply)
+        self.assertTrue(distilled.startswith("Complete sentence number 1"))
+        self.assertLess(len(distilled), 400)
 
         # Streaming prefix splits on sentence boundary without splitting inside ``` code blocks
         self.assertEqual(cut_speakable_prefix("First sentence. Second half", final=False), len("First sentence. "))
@@ -3732,8 +3762,8 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
 
             dlg = ui_app.SettingsDialog(cfg)
             try:
-                self.assertEqual(dlg.behaviour_combo.currentText(), "friendly_companion")
-                dlg.behaviour_combo.setCurrentText("executive_concise")
+                self.assertEqual(dlg.behaviour_combo.currentData(), "friendly_companion")
+                dlg.behaviour_combo.setCurrentIndex(dlg.behaviour_combo.findData("executive_concise"))
                 with patch("ultron.ui.app.save_config"):
                     dlg.apply_to_config()
                 self.assertEqual(cfg.ai.behaviour_mode, "executive_concise")
@@ -3825,7 +3855,7 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
             try:
                 self.assertGreaterEqual(len(dlg._behaviour_cards), 5)
                 dlg._select_behaviour_card("witty_strategist")
-                self.assertEqual(dlg.behaviour_combo.currentText(), "witty_strategist")
+                self.assertEqual(dlg.behaviour_combo.currentData(), "witty_strategist")
                 self.assertTrue(bool(dlg._behaviour_cards["witty_strategist"].property("selected")))
                 self.assertFalse(bool(dlg._behaviour_cards["ultron_classic"].property("selected")))
             finally:

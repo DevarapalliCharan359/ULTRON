@@ -14,12 +14,58 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ultron.config import VoiceConfig
+from ultron.config import VoiceConfig, load_config
+from ultron.core.speech_policy import (
+    classify_content_for_speech,
+    decide_speech_permission,
+)
 from ultron.core.voice import VoiceEngine
 from ultron.skills import audio_devices
 
 
 class TestVoiceMotion(unittest.TestCase):
+    def test_voice_config_migrates_legacy_default_and_uses_text_first_policy(self) -> None:
+        import json
+
+        config = VoiceConfig()
+        self.assertEqual(config.edge_tts_voice, "en-US-GuyNeural")
+        self.assertEqual(config.speech_mode, "silent_by_default")
+        self.assertEqual(config.speech_length, "short")
+        self.assertFalse(
+            decide_speech_permission(
+                tts_enabled=config.tts_enabled,
+                speech_mode=config.speech_mode,
+                interaction_mode="text",
+                user_text="Tell me a story",
+                reply_text="Here is a story.",
+            ).should_speak
+        )
+        self.assertTrue(
+            decide_speech_permission(
+                tts_enabled=config.tts_enabled,
+                speech_mode=config.speech_mode,
+                interaction_mode="voice",
+                user_text="Tell me a story",
+                reply_text="Here is a short story.",
+            ).should_speak
+        )
+        self.assertTrue(classify_content_for_speech("```python\nprint('hello')\n```")["code_heavy"])
+        self.assertTrue(classify_content_for_speech("| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |")["table_heavy"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(
+                json.dumps({"voice": {"edge_tts_voice": "en-GB-RyanNeural", "speech_mode": "unknown", "speech_length": "huge"}}),
+                encoding="utf-8",
+            )
+            migrated = load_config(path)
+            self.assertEqual(migrated.voice.edge_tts_voice, "en-US-GuyNeural")
+            self.assertEqual(migrated.voice.speech_mode, "silent_by_default")
+            self.assertEqual(migrated.voice.speech_length, "short")
+
+            path.write_text(json.dumps({"voice": {"edge_tts_voice": "en-GB-ThomasNeural"}}), encoding="utf-8")
+            self.assertEqual(load_config(path).voice.edge_tts_voice, "en-GB-ThomasNeural")
+
     @unittest.skipUnless(
         importlib.util.find_spec("miniaudio") and importlib.util.find_spec("edge_tts"),
         "Audio decoder and neural voice dependencies are required",

@@ -1,0 +1,320 @@
+import * as THREE from "./three.module.js";
+
+(() => {
+  "use strict";
+
+  const STATES = new Set([
+    "idle", "listening", "thinking", "responding", "speaking",
+    "executing", "success", "error", "interrupted"
+  ]);
+  const EYE_TINT = {
+    idle: "#ef5b69",
+    listening: "#d7b477",
+    thinking: "#9b8afb",
+    responding: "#b6a6ff",
+    speaking: "#ed6572",
+    executing: "#dc9861",
+    success: "#78b8a1",
+    error: "#e17b63",
+    interrupted: "#d8a36e"
+  };
+
+  function start() {
+    if (window.ULTRON_DISABLE_3D) return;
+    const canvas = document.getElementById("ultron-avatar-canvas");
+    if (!canvas || !THREE || !THREE.WebGLRenderer) return;
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: "low-power",
+        stencil: false,
+        depth: true
+      });
+    } catch (_) {
+      return; // The existing vector face remains visible as a complete fallback.
+    }
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
+    camera.position.set(0, 0.02, 5.6);
+
+    renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+
+    scene.add(new THREE.HemisphereLight(0xa9b5d6, 0x171925, 1.45));
+    const keyLight = new THREE.DirectionalLight(0xe0e4f3, 2.2);
+    keyLight.position.set(-2.4, 2.7, 4);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x8e7be7, 1.6);
+    rimLight.position.set(2.4, 0.5, -1.8);
+    scene.add(rimLight);
+    const redRim = new THREE.PointLight(0x8b263a, 0.75, 6);
+    redRim.position.set(0, -0.2, 2.1);
+    scene.add(redRim);
+
+    const head = new THREE.Group();
+    head.position.y = 0.02;
+    scene.add(head);
+
+    const darkMetal = new THREE.MeshStandardMaterial({
+      color: "#242a35", metalness: 0.86, roughness: 0.35
+    });
+    const faceMetal = new THREE.MeshStandardMaterial({
+      color: "#8891a2", metalness: 0.88, roughness: 0.29
+    });
+    const bevelMetal = new THREE.MeshStandardMaterial({
+      color: "#bac0cd", metalness: 0.93, roughness: 0.24
+    });
+    const insetMetal = new THREE.MeshStandardMaterial({
+      color: "#444b59", metalness: 0.82, roughness: 0.42
+    });
+
+    function addShape(points, material, z, depth = 0.1, bevel = 0.025) {
+      const shape = new THREE.Shape();
+      shape.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i += 1) shape.lineTo(points[i][0], points[i][1]);
+      shape.closePath();
+      const geometry = new THREE.ExtrudeGeometry(shape, {
+        depth,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        steps: 1,
+        bevelSize: bevel,
+        bevelThickness: bevel,
+        curveSegments: 3
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.z = z;
+      head.add(mesh);
+      return mesh;
+    }
+
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), darkMetal);
+    cranium.scale.set(0.72, 1.12, 0.48);
+    cranium.position.set(0, 0.02, -0.09);
+    head.add(cranium);
+
+    addShape([
+      [-0.48, 0.96], [-0.26, 1.12], [0.26, 1.12], [0.48, 0.96],
+      [0.63, 0.65], [0.65, 0.14], [0.54, -0.49], [0.38, -0.91],
+      [0, -1.12], [-0.38, -0.91], [-0.54, -0.49], [-0.65, 0.14], [-0.63, 0.65]
+    ], faceMetal, 0.32, 0.16, 0.035);
+
+    // Layered cheek plates and a narrow brow give the face a distinct machined silhouette.
+    addShape([[-0.60, 0.33], [-0.44, 0.48], [-0.48, -0.25], [-0.34, -0.57], [-0.55, -0.43]], insetMetal, 0.51, 0.075, 0.016);
+    addShape([[0.60, 0.33], [0.44, 0.48], [0.48, -0.25], [0.34, -0.57], [0.55, -0.43]], insetMetal, 0.51, 0.075, 0.016);
+    addShape([[-0.58, 0.65], [-0.14, 0.57], [-0.02, 0.49], [-0.08, 0.39], [-0.48, 0.45]], darkMetal, 0.62, 0.09, 0.012);
+    addShape([[0.58, 0.65], [0.14, 0.57], [0.02, 0.49], [0.08, 0.39], [0.48, 0.45]], darkMetal, 0.62, 0.09, 0.012);
+
+    const eyeMaterial = new THREE.MeshStandardMaterial({
+      color: "#8d3543", emissive: "#d43a52", emissiveIntensity: 1.4,
+      metalness: 0.22, roughness: 0.32
+    });
+    const eyes = [];
+    for (const sign of [-1, 1]) {
+      const eye = addShape(
+        sign < 0
+          ? [[-0.46, 0.32], [-0.06, 0.27], [-0.14, 0.17], [-0.44, 0.20]]
+          : [[0.46, 0.32], [0.06, 0.27], [0.14, 0.17], [0.44, 0.20]],
+        eyeMaterial,
+        0.72,
+        0.025,
+        0.006
+      );
+      eyes.push(eye);
+    }
+
+    addShape([[-0.12, 0.26], [0, 0.36], [0.12, 0.26], [0.08, -0.10], [0.19, -0.20], [0, -0.26], [-0.19, -0.20], [-0.08, -0.10]], insetMetal, 0.67, 0.12, 0.018);
+    addShape([[-0.13, -0.16], [-0.08, -0.29], [0, -0.36], [0.08, -0.29], [0.13, -0.16], [0, -0.20]], bevelMetal, 0.76, 0.04, 0.008);
+
+    const mouth = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 18, 10),
+      new THREE.MeshBasicMaterial({ color: "#100b11" })
+    );
+    mouth.scale.set(0.245, 0.025, 0.055);
+    mouth.position.set(0, -0.52, 0.735);
+    head.add(mouth);
+
+    const jaw = addShape([
+      [-0.39, -0.65], [-0.30, -0.81], [-0.12, -0.96], [0, -1.02],
+      [0.12, -0.96], [0.30, -0.81], [0.39, -0.65], [0.20, -0.74],
+      [0, -0.79], [-0.20, -0.74]
+    ], faceMetal, 0.59, 0.10, 0.02);
+    const jawAccent = addShape([[-0.23, -0.83], [0, -0.89], [0.23, -0.83], [0.16, -0.91], [-0.16, -0.91]], insetMetal, 0.71, 0.025, 0.005);
+
+    // Small temple vents and a restrained central crown seam complete the original armor design.
+    for (const sign of [-1, 1]) {
+      for (let i = 0; i < 3; i += 1) {
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.022), bevelMetal);
+        vent.position.set(sign * (0.48 + i * 0.025), -0.15 - i * 0.052, 0.64);
+        vent.rotation.z = sign * -0.28;
+        head.add(vent);
+      }
+    }
+    const crownSeam = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.20, 0.018), bevelMetal);
+    crownSeam.position.set(0, 0.92, 0.61);
+    head.add(crownSeam);
+
+    const state = {
+      name: document.body.dataset.state || "idle",
+      audio: 0,
+      mouth: 0,
+      active: !document.hidden,
+      reduced: document.body.classList.contains("reduced-motion") || Boolean(
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ),
+      lastFrame: 0,
+      frame: 0,
+      ready: true
+    };
+
+    function applyState() {
+      const tint = new THREE.Color(EYE_TINT[state.name] || EYE_TINT.idle);
+      for (const eye of eyes) {
+        eye.material.emissive.set(tint);
+        eye.material.color.copy(tint).multiplyScalar(0.58);
+        eye.material.emissiveIntensity = state.name === "listening" ? 1.05 : 1.45;
+      }
+      if (state.name === "interrupted") state.mouth = 0;
+    }
+
+    function resize() {
+      if (!state.ready) return;
+      try {
+        const rect = canvas.getBoundingClientRect();
+        const width = Math.max(1, Math.round(rect.width));
+        const height = Math.max(1, Math.round(rect.height));
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        schedule();
+      } catch (_) {
+        dispose();
+        document.body.classList.remove("webgl-avatar-ready");
+      }
+    }
+
+    function animate(now) {
+      state.frame = 0;
+      if (!state.active || !state.ready) return;
+      if (now - state.lastFrame < (state.reduced ? 1000 / 15 : 1000 / 30)) {
+        schedule();
+        return;
+      }
+      state.lastFrame = now;
+      const seconds = now * 0.001;
+      const audioOpen = state.name === "speaking" ? Math.min(1, state.audio * 1.2) : 0;
+      state.mouth += (audioOpen - state.mouth) * (state.reduced ? 0.42 : 0.28);
+      mouth.scale.y = 0.025 + state.mouth * 0.20;
+      jaw.position.y = -state.mouth * 0.065;
+      jawAccent.position.y = -state.mouth * 0.065;
+
+      if (state.reduced) {
+        head.rotation.set(0, 0, 0);
+      } else {
+        const idle = state.name === "idle" ? 1 : 0;
+        const listening = state.name === "listening" ? 1 : 0;
+        const thinking = state.name === "thinking" ? 1 : 0;
+        const talking = state.name === "speaking" ? 1 : 0;
+        head.rotation.y = Math.sin(seconds * 0.38) * (0.022 * idle + 0.04 * listening + 0.06 * thinking + 0.015 * talking);
+        head.rotation.x = Math.sin(seconds * 0.52) * (0.009 * idle + 0.018 * listening);
+        head.position.y = 0.02 + Math.sin(seconds * 0.62) * (0.012 * idle);
+        head.rotation.z = Math.sin(seconds * 0.23) * (0.008 * idle + 0.01 * thinking);
+      }
+
+      try {
+        renderer.render(scene, camera);
+        schedule();
+      } catch (_) {
+        dispose();
+        document.body.classList.remove("webgl-avatar-ready");
+      }
+    }
+
+    function schedule() {
+      if (state.active && state.ready && !state.frame) state.frame = window.requestAnimationFrame(animate);
+    }
+
+    function setState(value) {
+      const next = String(value || "idle").toLowerCase();
+      state.name = STATES.has(next) ? next : "idle";
+      applyState();
+      schedule();
+    }
+
+    function setAudioLevel(value) {
+      state.audio = Math.max(0, Math.min(1, Number(value) || 0));
+      schedule();
+    }
+
+    function setWindowActive(value) {
+      state.active = Boolean(value) && !document.hidden;
+      if (!state.active && state.frame) {
+        window.cancelAnimationFrame(state.frame);
+        state.frame = 0;
+      } else {
+        schedule();
+      }
+    }
+
+    function setReducedMotion(value) {
+      state.reduced = Boolean(value);
+      schedule();
+    }
+
+    function onVisibility() { setWindowActive(!document.hidden); }
+    function onContextLost(event) {
+      event.preventDefault();
+      dispose();
+      document.body.classList.remove("webgl-avatar-ready");
+    }
+    function dispose() {
+      if (!state.ready) return;
+      state.ready = false;
+      if (state.frame) window.cancelAnimationFrame(state.frame);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("pagehide", dispose);
+      document.removeEventListener("visibilitychange", onVisibility);
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      scene.traverse((object) => {
+        if (object.geometry) object.geometry.dispose();
+        if (object.material) {
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach((material) => material.dispose());
+        }
+      });
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+
+    window.addEventListener("resize", resize, { passive: true });
+    window.addEventListener("pagehide", dispose, { once: true });
+    document.addEventListener("visibilitychange", onVisibility);
+    canvas.addEventListener("webglcontextlost", onContextLost, { passive: false });
+    resize();
+    applyState();
+    document.body.classList.add("webgl-avatar-ready");
+    window.UltronAvatar3D = {
+      setState,
+      setAudioLevel,
+      setWindowActive,
+      setReducedMotion,
+      getSnapshot: () => ({ state: state.name, audioLevel: state.audio, mouthOpen: state.mouth, active: state.active }),
+      dispose
+    };
+    schedule();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+})();

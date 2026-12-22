@@ -1384,7 +1384,13 @@ class UltronBrain:
             return {"action": "quadratic_solve", "expr": quad_m.group(1).strip()}
 
         # Linear & quadratic equation solver ("solve 3x + 5 = 20", "solve x^2 - 5x + 6 = 0")
-        eq_m = re.match(r"^(?:solve|find\s+x\s+(?:in|for))\s+([^=]+)=([^=]+)$", low)
+        eq_m = re.match(
+            r"^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:solve|find\s+x\s+(?:in|for))\s+"
+            r"(?:(?:the\s+)?(?:linear\s+)?equation\s+)?"
+            r"([0-9x\s.+*/()^%-]+?)\s*=\s*([0-9x\s.+*/()^%-]+?)"
+            r"(?:\s*[,;]?\s+(?:and|then|please|verify|check|show|explain)\b.*)?[?.]?$",
+            low,
+        )
         if eq_m and "x" in eq_m.group(0):
             return {"action": "solve_equation", "lhs": eq_m.group(1).strip(), "rhs": eq_m.group(2).strip()}
 
