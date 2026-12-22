@@ -1030,6 +1030,21 @@ def classify_response_tier(
     ):
         return "deep"
 
+    # Creative / narrative / long-form writing: give full room so stories & guides never clip mid-sentence
+    if (
+        cog.intent_category == "creative"
+        or bool(
+            re.search(
+                r"\b(?:tell\s+(?:me\s+)?a\s+story|write\s+(?:me\s+)?a\s+(?:short\s+)?story|story\s+about|"
+                r"short\s+story|bedtime\s+story|fairy\s*tale|fable|tale\s+(?:of|about)|"
+                r"poem|sonnet|ballad|essay|novel|chapter|screenplay|script|monologue|"
+                r"in\s+detail|comprehensive|complete\s+guide|detailed\s+explanation)\b",
+                low,
+            )
+        )
+    ):
+        return "creative"
+
     # Fast path: greetings, casual banter, emotional check-ins, short arithmetic, simple follow-ups
     if (
         cog.intent_category in {"casual_conversation", "emotional_support", "humor_sarcasm"}

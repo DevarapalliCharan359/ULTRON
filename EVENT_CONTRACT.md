@@ -55,3 +55,15 @@ No API keys, credentials, or raw private files are ever included in event payloa
 ## Voice Profile Metadata (No Voice Cloning)
 
 `VoiceConfig.voice_profile` defaults to `"commanding_baritone"` (licensed deep mature masculine TTS voices such as default `en-US-GuyNeural`, or selectable `en-US-AndrewNeural` / `en-GB-RyanNeural` / `en-GB-ThomasNeural` via Edge-TTS or Windows `System.Speech` SSML — never cloning a real actor's voice). Speech output stays silent by default in text chat (`VoiceConfig.speech_mode = "silent_by_default"`).
+
+## Response Completion Metadata (UI Continuation Hook)
+
+`BrainResponse` now exposes completion reliability fields for the chat UI without altering existing streaming callbacks:
+- `completion_status`: `"completed"` | `"truncated"` | `"stream_interrupted"` | `"cancelled"` | `"error"`
+- `finish_reason`: provider finish/stop reason (e.g. `"stop"`, `"length"`, `"end_turn"`, `"max_tokens"`)
+- `truncated`: `bool` (`True` when cut off and automatic recovery did not finish it)
+- `recovered`: `bool` (`True` when automatic continuation completed the response transparently)
+- `continuation_attempts`: `int`
+- `can_continue`: `bool` (`True` when sending `"continue"` or clicking a future UI Continue button can resume seamlessly from the exact stopping point)
+
+Recommended optional frontend enhancement for the UI developer: render an inline **Continue** button on assistant messages where `can_continue === true && completion_status !== "completed"` that submits `"continue"` (the backend handles overlap-free resumption automatically). Note: `chat_canvas.py`'s existing `ultronUpdateStream` / `ultronFinishStream` JS handlers were verified free of buffering truncation defects.

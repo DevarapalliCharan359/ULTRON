@@ -33,6 +33,15 @@ from ultron.core.cognition import (
     synthesize_cognitive_response,
 )
 from ultron.core.awareness import CalendarAdapter, EnvironmentAwareness, ProactiveMonitor
+from ultron.core.completion import (
+    StreamingOverlapBuffer,
+    assess_response_completion,
+    build_continuation_messages,
+    format_interrupted_notice,
+    is_continue_command,
+    resolve_max_output_tokens,
+    stitch_continuation_delta,
+)
 from ultron.core.orchestrator import (
     EventBus,
     UltronOrchestrator,
@@ -130,6 +139,12 @@ class BrainResponse:
     decision: dict[str, Any] = field(default_factory=dict)
     certainty: str = "inferred"
     self_check_issues: list[str] = field(default_factory=list)
+    completion_status: str = "completed"  # completed | truncated | stream_interrupted | cancelled | error
+    finish_reason: str = ""
+    truncated: bool = False
+    recovered: bool = False
+    continuation_attempts: int = 0
+    can_continue: bool = False
 
 
 class UltronBrain:
@@ -171,6 +186,7 @@ class UltronBrain:
             disk_min_gb=float(getattr(aw_cfg, "disk_min_gb", 10.0)),
         )
         self.calendar = CalendarAdapter(credentials_configured=False)
+        self._incomplete_context: dict[str, Any] | None = None
         self.butler.llm.set_request_log_path(Path(config.butler.db_path).parent / "ai_requests.jsonl")
         orig_butler_close = self.butler.close
 
@@ -217,6 +233,7 @@ class UltronBrain:
         self.session_id = sess["id"]
         self.history.clear()
         self._last_safe_intent = None
+        self._incomplete_context = None
         return sess
 
     def switch_session(self, session_id: str) -> None:
@@ -281,6 +298,17 @@ class UltronBrain:
                     route_tier="fast",
                     t_turn_start=t_turn_start,
                 )
+
+        # Explicit continuation request ("continue", "finish the story") resumes an interrupted reply without restarting
+        if is_continue_command(text):
+            cont_res = self._handle_continue_turn(
+                text,
+                on_stream_chunk=on_stream_chunk,
+                cancel_event=cancel_event,
+                t_turn_start=t_turn_start,
+            )
+            if cont_res is not None:
+                return cont_res
 
         self.history.append({"role": "user", "content": text})
         self.butler.memory.log_message("user", text, session_id=self.session_id)
@@ -576,16 +604,41 @@ class UltronBrain:
                     llm_err_provider = str(sf.get("provider") or "")
                     llm_err_model = str(sf.get("model") or "")
             if not llm_err:
+                active_prov_ns = (self.config.ai.provider or "auto").strip().lower()
+                ns_models = (
+                    self.butler.llm.select_model_for_tier(active_prov_ns, route_tier)
+                    if active_prov_ns in {"groq", "claude", "gemini", "openai", "ollama"}
+                    else []
+                )
+                ns_max_tokens = resolve_max_output_tokens(
+                    self.config.ai,
+                    route_tier,
+                    provider=active_prov_ns,
+                    model=ns_models[0] if ns_models else "",
+                    user_text=text,
+                )
                 chat_res = self.butler.chat_with_context(
                     text,
                     session_id=self.session_id,
                     extra_history=self.history[:-1],
                     fast_mode=(route_tier == "fast"),
-                    max_tokens=450 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 1100),
+                    max_tokens=ns_max_tokens,
                     route_tier=route_tier,
                 )
                 if chat_res.get("ok"):
-                    reply = str(chat_res["message"])
+                    reply, comp_info = self._ensure_complete_nonstream(
+                        str(chat_res["message"]),
+                        original_messages=list(chat_res.get("messages_used") or []),
+                        system_prompt=str(chat_res.get("system_prompt_used") or ""),
+                        temperature=float(chat_res.get("temperature_used", 0.3)),
+                        user_text=text,
+                        route_tier=route_tier,
+                        provider=str(chat_res.get("provider") or active_prov_ns),
+                        model=str(chat_res.get("model") or ""),
+                        finish_reason=str(chat_res.get("finish_reason") or ""),
+                        saw_done=bool(chat_res.get("saw_done", True)),
+                        cancel_event=cancel_event,
+                    )
                     speak = compose_spoken_response(reply, user_name=self.config.user_name)
                     return self._finalize(
                         BrainResponse(
@@ -594,6 +647,12 @@ class UltronBrain:
                             provider=str(chat_res.get("provider") or ""),
                             model=str(chat_res.get("model") or ""),
                             connection_status="CONNECTED",
+                            completion_status=comp_info["status"],
+                            finish_reason=comp_info["finish_reason"],
+                            truncated=comp_info["truncated"],
+                            recovered=comp_info["recovered"],
+                            continuation_attempts=comp_info["attempts"],
+                            can_continue=comp_info["can_continue"],
                         ),
                         user_text=text,
                         action_name="llm_chat",
@@ -603,6 +662,7 @@ class UltronBrain:
                         provider_used=str(chat_res.get("provider") or ""),
                         fallback_from=str(chat_res.get("fallback_from") or ""),
                         intent_ms=_intent_elapsed(),
+                        interrupted=(comp_info["status"] == "cancelled"),
                         t_turn_start=t_turn_start,
                     )
                 llm_err = str(chat_res.get("error") or "").strip()
@@ -662,6 +722,7 @@ class UltronBrain:
                     model=llm_err_model,
                     connection_status="ERROR",
                     error_kind=llm_err_kind or "provider_error",
+                    completion_status="error",
                 ),
                 user_text=text,
                 action_name="llm_error",
@@ -762,13 +823,19 @@ class UltronBrain:
             msgs = list(self.history[-10:])
             if not msgs or msgs[-1].get("content", "").strip() != text.strip():
                 msgs.append({"role": "user", "content": text})
+            crisis_max_tokens = resolve_max_output_tokens(
+                self.config.ai,
+                "fast",
+                provider=str(getattr(self.config.ai, "provider", "") or ""),
+                model=str(getattr(self.config.ai, "groq_model", "") or ""),
+            )
             if on_stream_chunk is not None:
                 chunks: list[str] = []
                 for ch in self.butler.llm.generate_stream(
                     text,
                     system_prompt=sys_prompt,
                     temperature=0.3,
-                    max_tokens=450,
+                    max_tokens=crisis_max_tokens,
                     messages=msgs,
                 ):
                     if cancel_event is not None and cancel_event.is_set():
@@ -781,7 +848,7 @@ class UltronBrain:
                     msgs,
                     system_prompt=sys_prompt,
                     temperature=0.3,
-                    max_tokens=450,
+                    max_tokens=crisis_max_tokens,
                 )
                 if res.ok:
                     reply = res.text.strip()
@@ -1034,6 +1101,306 @@ class UltronBrain:
 
         return None
 
+    def _handle_continue_turn(
+        self,
+        text: str,
+        *,
+        on_stream_chunk: Any = None,
+        cancel_event: Any = None,
+        t_turn_start: float | None = None,
+    ) -> BrainResponse | None:
+        """Resume an interrupted/truncated response seamlessly when the user asks to continue."""
+        ctx = self._incomplete_context
+        partial = ""
+        orig_msgs: list[dict[str, str]] = []
+        sys_prompt = ""
+        temp = 0.5
+        user_orig = ""
+        route_tier = "normal"
+        reason = "unfinished_sentence"
+        if ctx and str(ctx.get("partial") or "").strip():
+            partial = str(ctx["partial"])
+            orig_msgs = list(ctx.get("messages") or [])
+            sys_prompt = str(ctx.get("system_prompt") or "")
+            temp = float(ctx.get("temperature", 0.5))
+            user_orig = str(ctx.get("user_text") or "")
+            route_tier = str(ctx.get("route_tier") or "normal")
+            reason = str(ctx.get("reason") or "unfinished_sentence")
+        else:
+            last_asst = next(
+                (str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant" and str(m.get("content") or "").strip()),
+                "",
+            )
+            marker = "\n\n---\n⚠️ *Response interrupted"
+            if marker not in last_asst:
+                return None
+            partial = last_asst.split(marker, 1)[0].rstrip()
+            user_orig = next(
+                (str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "user" and str(m.get("content") or "").strip()),
+                "",
+            )
+            orig_msgs = list(self.history[:-1])
+        if not partial or not self.butler.llm.has_fast_llm():
+            return None
+
+        self.history.append({"role": "user", "content": text})
+        self.butler.memory.log_message("user", text, session_id=self.session_id)
+        active_prov = (self.config.ai.provider or "auto").strip().lower()
+        tier_models = (
+            self.butler.llm.select_model_for_tier(active_prov, route_tier)
+            if active_prov in {"groq", "claude", "gemini", "openai", "ollama"}
+            else []
+        )
+        model_name = tier_models[0] if tier_models else ""
+        cont_msgs = build_continuation_messages(orig_msgs, partial, user_text=user_orig, reason=reason)
+        cont_max_tokens = resolve_max_output_tokens(
+            self.config.ai,
+            route_tier,
+            provider=active_prov,
+            model=model_name,
+            is_continuation=True,
+            user_text=user_orig,
+        )
+        cont_chunks: list[str] = []
+        stopped = False
+        ov_buf = StreamingOverlapBuffer(partial)
+        if on_stream_chunk is not None:
+            for ch in self.butler.llm.generate_stream(
+                user_orig or text,
+                system_prompt=sys_prompt,
+                temperature=temp,
+                max_tokens=cont_max_tokens,
+                messages=cont_msgs,
+                cancel_event=cancel_event,
+                route_tier=route_tier,
+            ):
+                if cancel_event is not None and cancel_event.is_set():
+                    stopped = True
+                    break
+                cont_chunks.append(ch)
+                safe_delta = ov_buf.feed(ch)
+                if safe_delta:
+                    on_stream_chunk(safe_delta)
+            tail_delta = ov_buf.flush()
+            if tail_delta and not stopped:
+                on_stream_chunk(tail_delta)
+            meta = dict(getattr(self.butler.llm, "last_request_meta", None) or {})
+            raw_cont = "".join(cont_chunks)
+        else:
+            llm_res = self.butler.llm.generate_messages(
+                cont_msgs,
+                system_prompt=sys_prompt,
+                temperature=temp,
+                max_tokens=cont_max_tokens,
+                route_tier=route_tier,
+            )
+            raw_cont = llm_res.text if llm_res.ok else ""
+            meta = {
+                "provider": llm_res.provider,
+                "model": llm_res.model,
+                "finish_reason": llm_res.finish_reason,
+                "saw_done": llm_res.saw_done,
+                "error": llm_res.error,
+                "ok": llm_res.ok,
+            }
+
+        combined, delta = stitch_continuation_delta(partial, raw_cont)
+        stream_err = "" if meta.get("ok", True) else str(meta.get("error") or meta.get("error_kind") or "continuation failed")
+        if stopped or (cancel_event is not None and cancel_event.is_set()):
+            return self._finalize(
+                BrainResponse(
+                    reply=f"{delta or '(No new text received.)'}\n\n*(Stopped)*",
+                    provider=str(meta.get("provider") or active_prov),
+                    model=str(meta.get("model") or model_name),
+                    completion_status="cancelled",
+                    can_continue=True,
+                ),
+                user_text=text,
+                action_name="continue_stream",
+                route_tier=route_tier,
+                interrupted=True,
+                t_turn_start=t_turn_start,
+            )
+        if not delta:
+            err_detail = stream_err or "Provider returned no additional text."
+            return self._finalize(
+                BrainResponse(
+                    reply=f"I couldn't continue from where I stopped: {err_detail}\n\nYou can try typing **`continue`** again once the connection stabilizes.",
+                    provider=str(meta.get("provider") or active_prov),
+                    model=str(meta.get("model") or model_name),
+                    connection_status="ERROR",
+                    completion_status="stream_interrupted",
+                    truncated=True,
+                    can_continue=True,
+                ),
+                user_text=text,
+                action_name="continue_stream",
+                ok=False,
+                route_tier=route_tier,
+                t_turn_start=t_turn_start,
+            )
+
+        assessment = assess_response_completion(
+            combined,
+            finish_reason=str(meta.get("finish_reason") or ""),
+            saw_done=bool(meta.get("saw_done", True)),
+            stream_error=stream_err,
+            user_text=user_orig,
+            route_tier=route_tier,
+        )
+        out_text = delta
+        if not assessment.complete:
+            self._incomplete_context = {
+                "partial": combined,
+                "messages": orig_msgs,
+                "system_prompt": sys_prompt,
+                "temperature": temp,
+                "user_text": user_orig,
+                "route_tier": route_tier,
+                "reason": assessment.reason,
+            }
+            out_text = delta + format_interrupted_notice(assessment.reason, can_continue=True)
+        else:
+            self._incomplete_context = None
+
+        return self._finalize(
+            BrainResponse(
+                reply=out_text,
+                provider=str(meta.get("provider") or active_prov),
+                model=str(meta.get("model") or model_name),
+                connection_status="CONNECTED" if not stream_err else "ERROR",
+                completion_status=assessment.status,
+                finish_reason=str(meta.get("finish_reason") or ""),
+                truncated=assessment.truncated,
+                recovered=assessment.complete,
+                continuation_attempts=1,
+                can_continue=assessment.can_continue,
+            ),
+            user_text=text,
+            action_name="continue_stream",
+            route_tier=route_tier,
+            provider_used=str(meta.get("provider") or active_prov),
+            model_used=str(meta.get("model") or model_name),
+            t_turn_start=t_turn_start,
+        )
+
+    def _ensure_complete_nonstream(
+        self,
+        initial_text: str,
+        *,
+        original_messages: list[dict[str, str]],
+        system_prompt: str,
+        temperature: float,
+        user_text: str,
+        route_tier: str,
+        provider: str,
+        model: str,
+        finish_reason: str,
+        saw_done: bool,
+        cancel_event: Any = None,
+    ) -> tuple[str, dict[str, Any]]:
+        """Detect truncation on non-streamed responses and auto-continue without duplication."""
+        accumulated = (initial_text or "").rstrip()
+        cur_fr = finish_reason
+        cur_saw_done = saw_done
+        cur_err = ""
+        attempts = 0
+        assessment = assess_response_completion(
+            accumulated,
+            finish_reason=cur_fr,
+            saw_done=cur_saw_done,
+            stream_error=cur_err,
+            user_text=user_text,
+            route_tier=route_tier,
+        )
+        max_attempts = max(0, min(5, int(getattr(self.config.ai, "max_continuation_attempts", 3) or 3)))
+        auto_cont = bool(getattr(self.config.ai, "auto_continue_truncated", True))
+        while not assessment.complete and assessment.can_continue and auto_cont and attempts < max_attempts:
+            if cancel_event is not None and cancel_event.is_set():
+                return accumulated, {
+                    "status": "cancelled",
+                    "finish_reason": cur_fr,
+                    "truncated": False,
+                    "recovered": False,
+                    "attempts": attempts,
+                    "can_continue": True,
+                }
+            attempts += 1
+            cont_msgs = build_continuation_messages(
+                original_messages,
+                accumulated,
+                user_text=user_text,
+                reason=assessment.reason,
+            )
+            cont_max = resolve_max_output_tokens(
+                self.config.ai,
+                route_tier,
+                provider=provider,
+                model=model,
+                is_continuation=True,
+                user_text=user_text,
+            )
+            c_res = self.butler.llm.generate_messages(
+                cont_msgs,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                max_tokens=cont_max,
+                route_tier=route_tier,
+            )
+            if not c_res.ok or not (c_res.text or "").strip():
+                cur_err = c_res.error or "continuation request failed"
+                assessment = assess_response_completion(
+                    accumulated,
+                    finish_reason=cur_fr,
+                    saw_done=False,
+                    stream_error=cur_err,
+                    user_text=user_text,
+                    route_tier=route_tier,
+                )
+                break
+            combined, delta = stitch_continuation_delta(accumulated, c_res.text)
+            if not delta.strip():
+                break
+            accumulated = combined
+            cur_fr = c_res.finish_reason
+            cur_saw_done = c_res.saw_done
+            cur_err = ""
+            assessment = assess_response_completion(
+                accumulated,
+                finish_reason=cur_fr,
+                saw_done=cur_saw_done,
+                user_text=user_text,
+                route_tier=route_tier,
+            )
+
+        if assessment.complete:
+            self._incomplete_context = None
+            return accumulated, {
+                "status": "completed",
+                "finish_reason": cur_fr,
+                "truncated": False,
+                "recovered": (attempts > 0),
+                "attempts": attempts,
+                "can_continue": False,
+            }
+        self._incomplete_context = {
+            "partial": accumulated,
+            "messages": original_messages,
+            "system_prompt": system_prompt,
+            "temperature": temperature,
+            "user_text": user_text,
+            "route_tier": route_tier,
+            "reason": assessment.reason,
+        }
+        return accumulated + format_interrupted_notice(assessment.reason, can_continue=assessment.can_continue), {
+            "status": assessment.status,
+            "finish_reason": cur_fr,
+            "truncated": assessment.truncated,
+            "recovered": False,
+            "attempts": attempts,
+            "can_continue": assessment.can_continue,
+        }
+
     def _try_stream_chat(
         self,
         text: str,
@@ -1045,7 +1412,7 @@ class UltronBrain:
         intent_ms: float = 0.0,
         t_turn_start: float | None = None,
     ) -> BrainResponse | None:
-        """Stream multi-turn context-aware response using Butler's full payload builder."""
+        """Stream multi-turn context-aware response with truncation detection and overlap-free auto-recovery."""
         t_mem_start = time.perf_counter()
         sys_prompt, msgs, temp, _ = self.butler.prepare_chat_payload(
             text,
@@ -1054,16 +1421,22 @@ class UltronBrain:
             fast_mode=(route_tier == "fast"),
         )
         memory_ms = round((time.perf_counter() - t_mem_start) * 1000.0, 2)
-        max_tokens = 450 if route_tier == "fast" else (1600 if route_tier in {"deep", "coding"} else 1100)
+        active_prov = (self.config.ai.provider or "auto").strip().lower()
+        tier_models = self.butler.llm.select_model_for_tier(active_prov, route_tier) if active_prov in {"groq", "claude", "gemini", "openai", "ollama"} else []
+        stream_model_used = tier_models[0] if tier_models else ""
+        max_tokens = resolve_max_output_tokens(
+            self.config.ai,
+            route_tier,
+            provider=active_prov,
+            model=stream_model_used,
+            user_text=text,
+        )
         chunks: list[str] = []
         stopped = False
         t_llm_start = time.perf_counter()
         api_request_start_ms = round((t_llm_start - t_turn_start) * 1000.0, 2) if t_turn_start else 0.0
         llm_ttft_ms = 0.0
         first_text_ms = 0.0
-        active_prov = (self.config.ai.provider or "auto").strip().lower()
-        tier_models = self.butler.llm.select_model_for_tier(active_prov, route_tier) if active_prov in {"groq", "claude", "gemini", "openai", "ollama"} else []
-        stream_model_used = tier_models[0] if tier_models else ""
         for ch in self.butler.llm.generate_stream(
             text,
             system_prompt=sys_prompt,
@@ -1085,11 +1458,27 @@ class UltronBrain:
                 stopped = True
                 break
         llm_total_ms = round((time.perf_counter() - t_llm_start) * 1000.0, 2)
-        if stopped or (cancel_event is not None and cancel_event.is_set()):
+        meta = dict(getattr(self.butler.llm, "last_request_meta", None) or {})
+        if stopped or (cancel_event is not None and cancel_event.is_set()) or bool(meta.get("cancelled", False)):
             partial = "".join(chunks).strip()
+            if partial:
+                self._incomplete_context = {
+                    "partial": partial,
+                    "messages": msgs,
+                    "system_prompt": sys_prompt,
+                    "temperature": temp,
+                    "user_text": text,
+                    "route_tier": route_tier,
+                    "reason": "user_cancelled",
+                }
             reply = f"{partial}\n\n*(Stopped)*" if partial else "*(Generation stopped.)*"
             return self._finalize(
-                BrainResponse(reply=reply, speak_text=""),
+                BrainResponse(
+                    reply=reply,
+                    speak_text="",
+                    completion_status="cancelled",
+                    can_continue=bool(partial),
+                ),
                 user_text=text,
                 action_name=action_name,
                 cog=cog,
@@ -1105,24 +1494,180 @@ class UltronBrain:
                 t_turn_start=t_turn_start,
             )
         if not chunks:
-            meta = dict(getattr(self.butler.llm, "last_request_meta", None) or {})
             if meta and not meta.get("ok", True):
                 self._last_stream_failure = meta
             return None
-        meta = dict(getattr(self.butler.llm, "last_request_meta", None) or {})
+
         actual_provider = str(meta.get("provider") or active_prov)
         actual_model = str(meta.get("model") or stream_model_used)
-        reply = "".join(chunks).strip()
+        accumulated = "".join(chunks).rstrip()
+        cur_fr = str(meta.get("finish_reason") or "").strip().lower()
+        cur_saw_done = bool(meta.get("saw_done", True))
+        cur_stream_err = "" if meta.get("ok", True) else str(meta.get("error") or meta.get("error_kind") or "stream interrupted")
+
+        assessment = assess_response_completion(
+            accumulated,
+            finish_reason=cur_fr,
+            saw_done=cur_saw_done,
+            stream_error=cur_stream_err,
+            user_text=text,
+            route_tier=route_tier,
+        )
+
+        attempts = 0
+        max_attempts = max(0, min(5, int(getattr(self.config.ai, "max_continuation_attempts", 3) or 3)))
+        auto_cont = bool(getattr(self.config.ai, "auto_continue_truncated", True))
+        while not assessment.complete and assessment.can_continue and auto_cont and attempts < max_attempts:
+            if cancel_event is not None and cancel_event.is_set():
+                stopped = True
+                break
+            attempts += 1
+            cont_msgs = build_continuation_messages(
+                msgs,
+                accumulated,
+                user_text=text,
+                reason=assessment.reason,
+            )
+            cont_max = resolve_max_output_tokens(
+                self.config.ai,
+                route_tier,
+                provider=actual_provider,
+                model=actual_model,
+                is_continuation=True,
+                user_text=text,
+            )
+            cont_raw: list[str] = []
+            ov_buf = StreamingOverlapBuffer(accumulated)
+            for ch in self.butler.llm.generate_stream(
+                text,
+                system_prompt=sys_prompt,
+                temperature=temp,
+                max_tokens=cont_max,
+                messages=cont_msgs,
+                cancel_event=cancel_event,
+                route_tier=route_tier,
+            ):
+                if cancel_event is not None and cancel_event.is_set():
+                    stopped = True
+                    break
+                cont_raw.append(ch)
+                safe_delta = ov_buf.feed(ch)
+                if safe_delta:
+                    on_stream_chunk(safe_delta)
+            tail_delta = ov_buf.flush()
+            if tail_delta and not stopped:
+                on_stream_chunk(tail_delta)
+
+            cont_meta = dict(getattr(self.butler.llm, "last_request_meta", None) or {})
+            if stopped or (cancel_event is not None and cancel_event.is_set()) or bool(cont_meta.get("cancelled", False)):
+                stopped = True
+                if cont_raw:
+                    accumulated, _ = stitch_continuation_delta(accumulated, "".join(cont_raw))
+                break
+
+            raw_added = "".join(cont_raw)
+            if not raw_added.strip():
+                cur_stream_err = str(cont_meta.get("error") or cont_meta.get("error_kind") or cur_stream_err or "continuation stream failed")
+                assessment = assess_response_completion(
+                    accumulated,
+                    finish_reason=cur_fr,
+                    saw_done=False,
+                    stream_error=cur_stream_err,
+                    user_text=text,
+                    route_tier=route_tier,
+                )
+                break
+
+            combined, delta = stitch_continuation_delta(accumulated, raw_added)
+            if not delta.strip():
+                # Guard against degenerate identical-paragraph loops
+                break
+            accumulated = combined
+            cur_fr = str(cont_meta.get("finish_reason") or "").strip().lower()
+            cur_saw_done = bool(cont_meta.get("saw_done", True))
+            cur_stream_err = "" if cont_meta.get("ok", True) else str(cont_meta.get("error") or cont_meta.get("error_kind") or "stream interrupted")
+            meta = cont_meta
+            assessment = assess_response_completion(
+                accumulated,
+                finish_reason=cur_fr,
+                saw_done=cur_saw_done,
+                stream_error=cur_stream_err,
+                user_text=text,
+                route_tier=route_tier,
+            )
+
+        llm_total_ms = round((time.perf_counter() - t_llm_start) * 1000.0, 2)
+        if stopped:
+            self._incomplete_context = {
+                "partial": accumulated,
+                "messages": msgs,
+                "system_prompt": sys_prompt,
+                "temperature": temp,
+                "user_text": text,
+                "route_tier": route_tier,
+                "reason": "user_cancelled",
+            }
+            return self._finalize(
+                BrainResponse(
+                    reply=f"{accumulated}\n\n*(Stopped)*",
+                    speak_text="",
+                    provider=actual_provider,
+                    model=actual_model,
+                    completion_status="cancelled",
+                    finish_reason=cur_fr,
+                    continuation_attempts=attempts,
+                    can_continue=True,
+                ),
+                user_text=text,
+                action_name=action_name,
+                cog=cog,
+                route_tier=route_tier,
+                intent_ms=intent_ms,
+                memory_ms=memory_ms,
+                api_request_start_ms=api_request_start_ms,
+                llm_ttft_ms=float(meta.get("first_token_ms") or llm_ttft_ms),
+                first_text_displayed_ms=first_text_ms,
+                llm_total_ms=llm_total_ms,
+                provider_used=actual_provider,
+                model_used=actual_model,
+                interrupted=True,
+                t_turn_start=t_turn_start,
+            )
+
+        recovered = assessment.complete and attempts > 0
+        if assessment.complete:
+            self._incomplete_context = None
+            reply = accumulated.strip()
+        else:
+            self._incomplete_context = {
+                "partial": accumulated,
+                "messages": msgs,
+                "system_prompt": sys_prompt,
+                "temperature": temp,
+                "user_text": text,
+                "route_tier": route_tier,
+                "reason": assessment.reason,
+            }
+            reply = accumulated.strip() + format_interrupted_notice(assessment.reason, can_continue=assessment.can_continue)
+
         return self._finalize(
             BrainResponse(
                 reply=reply,
-                speak_text=compose_spoken_response(reply, user_name=self.config.user_name),
+                speak_text=compose_spoken_response(accumulated.strip(), user_name=self.config.user_name),
                 provider=actual_provider,
                 model=actual_model,
-                connection_status="CONNECTED",
+                connection_status="CONNECTED" if not cur_stream_err else "ERROR",
+                completion_status=assessment.status,
+                finish_reason=cur_fr,
+                truncated=assessment.truncated,
+                recovered=recovered,
+                continuation_attempts=attempts,
+                can_continue=assessment.can_continue,
+                error_kind=("" if assessment.complete else assessment.reason),
             ),
             user_text=text,
             action_name=action_name,
+            ok=assessment.complete,
             cog=cog,
             route_tier=route_tier,
             intent_ms=intent_ms,
@@ -1130,7 +1675,7 @@ class UltronBrain:
             api_request_start_ms=api_request_start_ms,
             llm_ttft_ms=float(meta.get("first_token_ms") or llm_ttft_ms),
             first_text_displayed_ms=first_text_ms,
-            llm_total_ms=float(meta.get("total_ms") or llm_total_ms),
+            llm_total_ms=llm_total_ms,
             provider_used=actual_provider,
             model_used=actual_model,
             t_turn_start=t_turn_start,

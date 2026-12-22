@@ -2770,6 +2770,11 @@ class UltronWindow(QMainWindow):
             )
         else:
             self._refresh_provider_indicator()
+        comp_status = str(getattr(res, "completion_status", "completed") or "completed")
+        if comp_status in {"truncated", "stream_interrupted"}:
+            speed_badge = f"{speed_badge} · INCOMPLETE" if speed_badge else "INCOMPLETE"
+        elif comp_status == "cancelled":
+            speed_badge = f"{speed_badge} · STOPPED" if speed_badge else "STOPPED"
         self._last_reply = res.reply
         if self._stream_started:
             self._stream_started = False
@@ -2792,6 +2797,10 @@ class UltronWindow(QMainWindow):
             if self.core_orb.state != "listening":
                 if was_stream_tts and self.voice.is_speaking:
                     self._set_status("Speaking response…", "#a78bfa", state="speaking")
+                elif comp_status in {"truncated", "stream_interrupted"}:
+                    self._set_status("Response interrupted — type 'continue' to resume", "#f59e0b", state="error")
+                elif comp_status == "cancelled":
+                    self._set_status("Generation stopped · Ctrl+Alt+U", "#38bdf8", state="idle")
                 else:
                     self._set_status(f"Ready • Responded in {speed_badge} • Ctrl+Alt+U", "#38bdf8", state="idle")
 

@@ -180,6 +180,12 @@ class AIConfig:
     allow_provider_fallback: bool = False
     fallback_provider: str = ""
     disclose_model_fallback: bool = True
+    output_token_limits: dict[str, int] = field(default_factory=dict)
+    max_output_tokens: int = 0  # 0 = provider-safe default cap
+    stream_connect_timeout_sec: int = 10
+    stream_read_timeout_sec: int = 90
+    auto_continue_truncated: bool = True
+    max_continuation_attempts: int = 3
     use_rag_by_default: bool = True
     rag_top_k: int = 4
     behaviour_mode: str = "ultron_classic"  # ultron_classic | friendly_companion | executive_concise | witty_strategist | calm_mentor

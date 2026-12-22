@@ -5186,5 +5186,320 @@ class TestIntelligenceAndAutonomyUpgrade(unittest.TestCase):
         self.assertIn("apple,10", txt)
 
 
+class TestReliableResponseCompletion(unittest.TestCase):
+    def _make_brain(self, tmp: str, provider: str = "groq") -> UltronBrain:
+        cfg = UltronConfig(output_dir=tmp)
+        cfg.ai.provider = provider
+        if provider == "groq":
+            cfg.ai.groq_api_key = "gsk_" + ("test" * 8)
+            cfg.ai.groq_model = "openai/gpt-oss-120b"
+        cfg.butler.db_path = str(Path(tmp) / "ultron.db")
+        cfg.butler.rag_db_path = str(Path(tmp) / "rag.db")
+        cfg.web.enabled = False
+        cfg.voice.tts_enabled = False
+        return UltronBrain(cfg)
+
+    def test_token_budgets_and_creative_story_routing(self) -> None:
+        from ultron.core.cognition import classify_response_tier
+        from ultron.core.completion import resolve_max_output_tokens
+        from ultron.config import AIConfig
+
+        self.assertEqual(classify_response_tier("Tell me a story."), "creative")
+        self.assertEqual(classify_response_tier("Write a detailed explanation of TCP congestion control."), "creative")
+        self.assertEqual(classify_response_tier("Hi"), "fast")
+
+        ai = AIConfig(provider="groq", groq_model="openai/gpt-oss-120b")
+        story_budget = resolve_max_output_tokens(ai, "creative", "groq", "openai/gpt-oss-120b", user_text="Tell me a story.")
+        fast_budget = resolve_max_output_tokens(ai, "fast", "groq", "openai/gpt-oss-120b", user_text="Hi")
+        self.assertGreaterEqual(story_budget, 4096)
+        self.assertGreaterEqual(fast_budget, 1200)
+
+        ai_custom = AIConfig(provider="groq", groq_model="openai/gpt-oss-120b", max_output_tokens=2000)
+        self.assertEqual(resolve_max_output_tokens(ai_custom, "creative", "groq", "openai/gpt-oss-120b"), 2000)
+
+        ai_ov = AIConfig(provider="openai", openai_model="gpt-4o-mini", output_token_limits={"creative": 6000})
+        self.assertEqual(resolve_max_output_tokens(ai_ov, "creative", "openai", "gpt-4o-mini"), 6000)
+
+    def test_completion_detection_catches_truncation_without_false_positives(self) -> None:
+        from ultron.core.completion import assess_response_completion
+
+        # Clean short answers, JSON, and closed code blocks must NOT be flagged
+        self.assertTrue(assess_response_completion("42", finish_reason="stop", saw_done=True).complete)
+        self.assertTrue(assess_response_completion("Hey there—what's on your mind?", finish_reason="stop", saw_done=True).complete)
+        self.assertTrue(assess_response_completion('{"ok": true, "count": 3}', finish_reason="stop", saw_done=True).complete)
+        self.assertTrue(assess_response_completion("```python\nx = 1\n```", finish_reason="stop", saw_done=True).complete)
+
+        # Suspicious / truncated cases MUST be flagged accurately
+        pen = "The professor closed his journal, slipped the pen into"
+        r1 = assess_response_completion(pen, finish_reason="stop", saw_done=True, user_text="Tell me a story.")
+        self.assertFalse(r1.complete)
+        self.assertTrue(r1.can_continue)
+        self.assertEqual(r1.status, "truncated")
+
+        r_len = assess_response_completion("Everything ended neatly.", finish_reason="length", saw_done=True)
+        self.assertFalse(r_len.complete)
+        self.assertEqual(r_len.reason, "provider_length_limit")
+
+        r_code = assess_response_completion("Here is code:\n```python\ndef add(a, b):\n    return a + b", finish_reason="stop", saw_done=True)
+        self.assertFalse(r_code.complete)
+        self.assertEqual(r_code.reason, "unclosed_code_block")
+
+        r_list = assess_response_completion("Steps:\n1. Prepare.\n2. Build.\n3.", finish_reason="stop", saw_done=True)
+        self.assertFalse(r_list.complete)
+        self.assertEqual(r_list.reason, "incomplete_list")
+
+        r_cancel = assess_response_completion(pen, cancelled=True)
+        self.assertEqual(r_cancel.status, "cancelled")
+        self.assertFalse(r_cancel.truncated)
+
+        r_eof = assess_response_completion(
+            "A long explanation that suddenly stopped right in the middle of explaining how the packet",
+            finish_reason="",
+            saw_done=False,
+        )
+        self.assertFalse(r_eof.complete)
+        self.assertEqual(r_eof.status, "stream_interrupted")
+
+    def test_story_and_code_auto_continuation_without_duplication(self) -> None:
+        from ultron.core.completion import StreamingOverlapBuffer
+
+        partial = "The professor closed his journal, slipped the pen into"
+        cont = "slipped the pen into his coat pocket, turned off the lantern, and locked the archive door behind him."
+        buf = StreamingOverlapBuffer(partial)
+        emitted = [buf.feed(cont[:30]), buf.feed(cont[30:]), buf.flush()]
+        self.assertNotIn("slipped the pen into slipped the pen into", partial + "".join(emitted))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = self._make_brain(tmp)
+            try:
+                calls = {"n": 0}
+
+                def fake_stream(*args, **kwargs):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "length", "saw_done": True, "truncated": True,
+                        }
+                        yield partial
+                    else:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "stop", "saw_done": True, "truncated": False,
+                        }
+                        yield cont
+
+                streamed_out: list[str] = []
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_stream):
+                    res = brain.process("Tell me a story.", on_stream_chunk=streamed_out.append)
+
+                self.assertEqual(res.completion_status, "completed")
+                self.assertTrue(res.recovered)
+                self.assertFalse(res.truncated)
+                self.assertEqual(res.continuation_attempts, 1)
+                self.assertEqual(res.reply.count("slipped the pen into"), 1)
+                self.assertIn("locked the archive door behind him.", res.reply)
+                self.assertEqual("".join(streamed_out).count("slipped the pen into"), 1)
+
+                # Unclosed code block auto-recovery
+                calls["n"] = 0
+
+                def fake_code_stream(*args, **kwargs):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "length", "saw_done": True, "truncated": True,
+                        }
+                        yield "```python\ndef greet(name):\n"
+                    else:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "stop", "saw_done": True, "truncated": False,
+                        }
+                        yield "```python\n    return f'Hello, {name}!'\n```\nAll done."
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_code_stream):
+                    code_res = brain.process("Write a Python greet function.", on_stream_chunk=lambda _c: None)
+
+                self.assertEqual(code_res.completion_status, "completed")
+                self.assertTrue(code_res.recovered)
+                self.assertEqual(code_res.reply.count("```"), 2)
+                self.assertIn("All done.", code_res.reply)
+            finally:
+                brain.butler.close()
+
+    def test_network_failure_exhaustion_user_cancel_and_manual_continue(self) -> None:
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = self._make_brain(tmp)
+            try:
+                # 1. Stream interrupted + failed recovery -> honest notice + manual 'continue' succeeds
+                state = {"n": 0}
+
+                def fake_drop_then_fail(*args, **kwargs):
+                    state["n"] += 1
+                    if state["n"] == 1:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": False, "error_kind": "network", "error": "Connection reset", "saw_done": False, "truncated": True,
+                        }
+                        yield "The ship drifted quietly toward"
+                    elif state["n"] == 2:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": False, "error_kind": "network", "error": "Still offline", "saw_done": False,
+                        }
+                        return
+                    else:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "stop", "saw_done": True, "truncated": False,
+                        }
+                        yield "the glowing harbor and finally anchored safely."
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_drop_then_fail):
+                    broken = brain.process("Tell me a story.", on_stream_chunk=lambda _c: None)
+                    self.assertEqual(broken.completion_status, "stream_interrupted")
+                    self.assertTrue(broken.truncated)
+                    self.assertTrue(broken.can_continue)
+                    self.assertIn("Response interrupted before completion", broken.reply)
+                    self.assertIn("The ship drifted quietly toward", broken.reply)
+
+                    resumed = brain.process("continue", on_stream_chunk=lambda _c: None)
+                    self.assertEqual(resumed.completion_status, "completed")
+                    self.assertIn("anchored safely.", resumed.reply)
+
+                # 2. User cancellation stays distinct from error/truncation and does NOT auto-continue
+                ev = threading.Event()
+                cancel_calls = {"n": 0}
+
+                def fake_cancel_stream(*args, **kwargs):
+                    cancel_calls["n"] += 1
+                    yield "Partial text before stop"
+                    ev.set()
+                    yield "Should not arrive"
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_cancel_stream):
+                    cancelled = brain.process("Tell me a story.", on_stream_chunk=lambda _c: None, cancel_event=ev)
+                self.assertEqual(cancelled.completion_status, "cancelled")
+                self.assertFalse(cancelled.truncated)
+                self.assertEqual(cancel_calls["n"], 1)
+
+                # 3. Output-token exhaustion stops cleanly at max_continuation_attempts
+                brain.config.ai.max_continuation_attempts = 2
+                ex_calls = {"n": 0}
+
+                def fake_exhaust(*args, **kwargs):
+                    ex_calls["n"] += 1
+                    brain.butler.llm.last_request_meta = {
+                        "provider": "groq", "model": "openai/gpt-oss-120b",
+                        "ok": True, "finish_reason": "length", "saw_done": True, "truncated": True,
+                    }
+                    yield f"Part {ex_calls['n']} kept going and"
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_exhaust):
+                    exhausted = brain.process("Tell me a very long story.", on_stream_chunk=lambda _c: None)
+                self.assertEqual(ex_calls["n"], 3)  # 1 initial + 2 retries
+                self.assertEqual(exhausted.completion_status, "truncated")
+                self.assertTrue(exhausted.truncated)
+                self.assertTrue(exhausted.can_continue)
+                self.assertIn("Part 1", exhausted.reply)
+                self.assertIn("Part 3", exhausted.reply)
+            finally:
+                brain.butler.close()
+
+    def test_claude_stream_bugfix_and_midstream_disconnect_metadata(self) -> None:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        # Verify Claude streaming works (previously unreachable dead code)
+        class _FakeSSE:
+            def __init__(self, lines, status_code=200, raise_after=None):
+                self._lines = lines
+                self.status_code = status_code
+                self.ok = status_code == 200
+                self.encoding = "utf-8"
+                self._raise_after = raise_after
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def iter_lines(self, decode_unicode=True):
+                for i, ln in enumerate(self._lines):
+                    if self._raise_after is not None and i == self._raise_after:
+                        raise ConnectionResetError("peer reset connection")
+                    yield ln
+
+        claude_router = LLMRouter(AIConfig(provider="claude", anthropic_api_key="sk-ant-" + ("a" * 24)))
+        claude_sse = _FakeSSE([
+            'data: {"type":"content_block_delta","delta":{"text":"Hello from "}}',
+            'data: {"type":"content_block_delta","delta":{"text":"Claude."}}',
+            'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+            'data: {"type":"message_stop"}',
+        ])
+        with patch("ultron.core.llm_providers.requests.post", return_value=claude_sse):
+            out = "".join(claude_router.generate_stream("Hi", route_tier="fast"))
+        self.assertEqual(out, "Hello from Claude.")
+        self.assertTrue(claude_router.last_request_meta["ok"])
+        self.assertEqual(claude_router.last_request_meta["finish_reason"], "end_turn")
+        self.assertTrue(claude_router.last_request_meta["saw_done"])
+
+        # Verify Groq mid-stream disconnect sets ok=False, saw_done=False, truncated=True
+        groq_router = LLMRouter(AIConfig(provider="groq", groq_api_key="gsk_" + ("b" * 24)))
+        broken_sse = _FakeSSE(
+            ['data:{"choices":[{"delta":{"content":"First half "}}]}', 'data: ignored'],
+            raise_after=1,
+        )
+        with patch("ultron.core.llm_providers.requests.post", return_value=broken_sse):
+            partial = "".join(groq_router.generate_stream("Tell me a story."))
+        self.assertEqual(partial, "First half ")
+        self.assertFalse(groq_router.last_request_meta["ok"])
+        self.assertFalse(groq_router.last_request_meta["saw_done"])
+        self.assertTrue(groq_router.last_request_meta["truncated"])
+        self.assertFalse(groq_router.last_request_meta["cancelled"])
+
+    def test_nonstream_fallback_recovers_truncated_response(self) -> None:
+        from ultron.core.llm_providers import LLMResult
+
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = self._make_brain(tmp)
+            try:
+                calls = {"n": 0}
+
+                def fake_gen(*args, **kwargs):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        return LLMResult(
+                            ok=True, provider="groq", model="openai/gpt-oss-120b",
+                            text="She opened the sealed envelope and read",
+                            finish_reason="length", saw_done=True, truncated=True,
+                        )
+                    return LLMResult(
+                        ok=True, provider="groq", model="openai/gpt-oss-120b",
+                        text="sealed envelope and read the single line written in blue ink: Come home.",
+                        finish_reason="stop", saw_done=True, truncated=False,
+                    )
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_messages", side_effect=fake_gen):
+                    res = brain.process("Tell me a story.")  # on_stream_chunk=None -> non-stream path
+                self.assertEqual(res.completion_status, "completed")
+                self.assertTrue(res.recovered)
+                self.assertEqual(res.reply.count("read"), 1)
+                self.assertIn("Come home.", res.reply)
+            finally:
+                brain.butler.close()
+
+
 if __name__ == "__main__":
     unittest.main()
