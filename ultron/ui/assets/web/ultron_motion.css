@@ -26,14 +26,32 @@ body[data-theme="light"] {
   --accent-soft: rgba(111, 91, 210, .10);
 }
 body[data-state="listening"] { --identity-color: #67c8c1; }
+body[data-state="processing"] { --identity-color: #7db6c9; }
 body[data-state="speaking"] { --identity-color: #7da8f7; }
 body[data-state="thinking"] { --identity-color: #9294ff; }
 body[data-state="responding"] { --identity-color: #9e8df8; }
+body[data-state="interrupted"] { --identity-color: #d7aa68; }
 body[data-state="executing"] { --identity-color: #d5ad70; }
 body[data-state="success"] { --identity-color: #72b99a; }
 body[data-state="error"] { --identity-color: #e28d95; }
 
-body { font-family: "Segoe UI Variable", "Segoe UI", sans-serif; }
+body {
+  position: relative;
+  isolation: isolate;
+  font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+body::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: -18%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 13% 17%, rgba(155, 138, 251, .075), transparent 43%),
+    radial-gradient(ellipse at 86% 80%, rgba(103, 200, 193, .045), transparent 46%);
+  transform: translate3d(-1.2%, -1%, 0) scale(1.02);
+  animation: ambient-drift 32s ease-in-out infinite alternate;
+}
 #viewport { position: relative; z-index: 1; max-width: 900px; }
 .icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }
 #ambient-face {
@@ -78,7 +96,10 @@ body[data-state="speaking"] #ambient-face {
 .face-mouth-cavity {
   fill: currentColor;
   opacity: .12;
-  transition: opacity .08s linear;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(.025);
+  transition: transform .045s linear, opacity .08s linear;
 }
 .face-mouth-line { stroke-width: 1.45; opacity: .92; }
 .face-mouth-lower { stroke-width: .85; opacity: .46; }
@@ -87,6 +108,14 @@ body[data-state="speaking"] #ambient-face {
 .face-crown { stroke-width: 1.2; opacity: .82; }
 .face-orbit { transform-box: view-box; transform-origin: 180px 210px; animation: face-orbit 58s linear infinite; }
 .face-scan { stroke-width: .75; stroke-dasharray: 14 16; opacity: .23; animation: face-scan 12s ease-in-out infinite alternate; }
+body[data-state="speaking"] #ambient-face .face-mouth-cavity {
+  transform: scaleY(var(--mouth-open, .025));
+  opacity: .88;
+}
+body[data-state="speaking"] #ambient-face .face-jaw {
+  transform: translateY(var(--jaw-shift, 0px));
+  transition: transform .055s ease-out;
+}
 @keyframes face-drift {
   from { transform: translate(-50%, -51%) scale(.985); }
   to { transform: translate(-50%, -49%) scale(1.008); }
@@ -184,6 +213,97 @@ body[data-state="speaking"] .identity-outer { animation-duration: 12s; }
   50% { transform: scale(1.035); }
 }
 
+/* One small vector core stays alive beside the latest ULTRON message. Its
+   movement changes with the same state and live PCM levels as the native UI. */
+.mini-core {
+  width: 21px;
+  height: 21px;
+  flex: none;
+  overflow: visible;
+  color: var(--identity-color);
+  transition: color .28s ease, filter .28s ease;
+}
+.mini-core-track, .mini-core-segment, .mini-core-orbit {
+  fill: none;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+.mini-core-track { stroke-width: .8; opacity: .27; }
+.mini-core-segment { stroke-width: 1.25; stroke-linecap: round; stroke-dasharray: 4.1 2.2; }
+.mini-core-point { fill: currentColor; }
+.mini-core-ring {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  animation: mini-core-turn 18s linear infinite;
+}
+.mini-core-orbit {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  stroke-width: .75;
+  stroke-dasharray: 1 2.4;
+  opacity: .42;
+  animation: mini-core-orbit 5.4s ease-in-out infinite alternate;
+}
+.mini-core-facet {
+  fill: rgba(155, 138, 251, .10);
+  stroke: currentColor;
+  stroke-width: .65;
+  opacity: .8;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mini-core-breathe 3.8s ease-in-out infinite;
+}
+.mini-core-core {
+  fill: currentColor;
+  opacity: .88;
+  filter: drop-shadow(0 0 2px currentColor);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mini-core-breathe 3.8s ease-in-out infinite;
+}
+.motion-avatar .mini-core-ring { animation-duration: 10s; }
+.motion-avatar .mini-core-orbit { animation-duration: 4.2s; }
+body[data-state="listening"] .motion-avatar .mini-core-ring,
+body[data-state="speaking"] .motion-avatar .mini-core-ring { animation-duration: 8s; }
+body[data-state="thinking"] .motion-avatar .mini-core-ring { animation-duration: 2.6s; }
+body[data-state="responding"] .motion-avatar .mini-core-ring { animation-duration: 4s; }
+body[data-state="thinking"] .motion-avatar .mini-core-orbit { animation-duration: 1.7s; }
+body[data-state="listening"] .motion-avatar .mini-core-core,
+body[data-state="speaking"] .motion-avatar .mini-core-core {
+  animation: none;
+  transform: scale(var(--audio-scale, 1));
+  transition: transform .075s linear;
+}
+body[data-state="listening"] .motion-avatar .mini-core-facet,
+body[data-state="speaking"] .motion-avatar .mini-core-facet {
+  transform: scale(var(--audio-scale, 1));
+  transition: transform .075s linear;
+}
+body[data-state="responding"] .motion-avatar .mini-core-facet { fill: rgba(155, 138, 251, .18); }
+body[data-state="interrupted"] .motion-avatar .mini-core-core {
+  animation: mini-core-interrupt .72s ease-out 1;
+}
+body[data-state="success"] .motion-avatar .mini-core-core { fill: #72b99a; }
+body[data-state="error"] .motion-avatar .mini-core-core { fill: #e28d95; }
+@keyframes mini-core-turn { to { transform: rotate(360deg); } }
+@keyframes mini-core-orbit {
+  from { transform: rotate(-21deg) scaleX(.88); }
+  to { transform: rotate(21deg) scaleX(1.08); }
+}
+@keyframes mini-core-breathe {
+  0%, 100% { transform: scale(.94); opacity: .76; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+@keyframes mini-core-interrupt {
+  0% { transform: scale(1); }
+  38% { transform: scale(1.32); }
+  100% { transform: scale(1); }
+}
+@keyframes ambient-drift {
+  from { transform: translate3d(-1.2%, -1%, 0) scale(1.02); }
+  to { transform: translate3d(1.2%, 1%, 0) scale(1.045); }
+}
+
 .hero-grid { gap: 10px; }
 .hero-card {
   position: relative;
@@ -212,6 +332,8 @@ body[data-state="speaking"] .identity-outer { animation-duration: 12s; }
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.act-btn:hover { transform: translateY(-1px); }
+.act-btn:active, .hero-card:active { transform: scale(.975); }
 .msg-row { margin-block: 2px; }
 .msg-row.user .msg-bubble {
   background: var(--surface-raised);

@@ -82,7 +82,7 @@ class IdentityCoreWidget(NeuralCoreWidget):
         painter.drawEllipse(center, 73, 73)
         tick_count = 36 if self.width() >= 64 else 24
         for index in range(tick_count):
-            angle = index * math.tau / tick_count + phase * 0.16
+            angle = index * math.tau / tick_count + phase * 0.4
             inner = 65 if index % 3 == 0 else 69
             painter.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 160 if index % 3 == 0 else 80), 1.8))
             painter.drawLine(
@@ -99,7 +99,7 @@ class IdentityCoreWidget(NeuralCoreWidget):
             painter.drawEllipse(QRectF(-61, -27 - energy * 3, 122, 54 + energy * 6))
             painter.restore()
 
-        radius = 35 + breath * 1.4 + energy * 4
+        radius = 35 + breath * 3.0 + energy * 4
         core = QRadialGradient(QPointF(80, 78), 52)
         core.setColorAt(0.0, QColor("#f5f1ff"))
         core.setColorAt(0.25, color)
