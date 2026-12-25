@@ -14,6 +14,7 @@ from ultron.core.memory import ButlerMemory
 from ultron.core.rag import RAGEngine
 from ultron.core.subconscious import SubconsciousEngine
 from ultron.core.task_runner import AutonomousTaskRunner
+from ultron.core.ultron_core import UltronCore
 from ultron.skills import app_verifier
 
 
@@ -46,6 +47,13 @@ class AIButler:
         self.learning = LearningEngine(config, self.memory, self.rag, llm=self.llm)
         self.task_runner = AutonomousTaskRunner(
             config, self.memory, self.rag, llm=self.llm, subconscious=self.subconscious
+        )
+        self.core = UltronCore(
+            config=config,
+            memory=self.memory,
+            rag=self.rag,
+            llm=self.llm,
+            learning=self.learning,
         )
 
     def get_active_project(self) -> dict[str, Any] | None:
@@ -258,7 +266,15 @@ class AIButler:
                     top_k=int(getattr(self.config.ai, "learning_top_k", 5) or 5),
                     min_score=float(getattr(self.config.ai, "learning_min_score", 0.14) or 0.14),
                 )
-                return ctx
+                kg_ctx = ""
+                if hasattr(self, "core") and self.core is not None and hasattr(self.core, "kg"):
+                    try:
+                        kg_ctx = self.core.kg.subgraph_context(user_text, max_edges=6)
+                    except Exception:
+                        kg_ctx = ""
+                if ctx and kg_ctx:
+                    return f"{ctx}\n\n{kg_ctx}"
+                return ctx or kg_ctx
             except Exception:
                 return ""
 

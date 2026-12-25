@@ -203,11 +203,13 @@ class ProviderDiagnosticServer:
         host: str = "127.0.0.1",
         learning_api: Any = None,
         filesystem_api: Any = None,
+        core_api: Any = None,
     ) -> None:
         self._get_diagnostics = get_diagnostics
         self._get_logs = get_logs
         self._learning_api = learning_api
         self._filesystem_api = filesystem_api
+        self._core_api = core_api
         self.host = "127.0.0.1" if host not in {"127.0.0.1", "localhost"} else host
         self.requested_port = int(port)
         self.server: ThreadingHTTPServer | None = None
@@ -221,6 +223,7 @@ class ProviderDiagnosticServer:
         get_logs = self._get_logs
         learning_api = self._learning_api
         filesystem_api = self._filesystem_api
+        core_api = self._core_api
 
         class _Handler(BaseHTTPRequestHandler):
             def _send_json(self, code: int, payload: dict[str, Any]) -> None:
@@ -287,6 +290,47 @@ class ProviderDiagnosticServer:
                         if route == "/api/filesystem/logs":
                             lim = max(1, min(200, int((qs.get("limit") or ["30"])[0])))
                             self._send_json(200, {"ok": True, "logs": filesystem_api.recent_logs(limit=lim)})
+                            return
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})
+                        return
+                if core_api is not None and route.startswith("/api/core/"):
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    try:
+                        if route == "/api/core/status":
+                            self._send_json(200, core_api.status_summary())
+                            return
+                        if route == "/api/core/diagnostics":
+                            self._send_json(200, core_api.diagnostics.run_report())
+                            return
+                        if route == "/api/core/kg":
+                            scope = (qs.get("scope") or [""])[0]
+                            self._send_json(200, {
+                                "ok": True,
+                                "stats": core_api.kg.stats(),
+                                "entities": core_api.kg.list_entities(scope=scope, limit=100),
+                                "relations": core_api.kg.list_relations(scope=scope, limit=150),
+                                "contradictions": core_api.kg.detect_contradictions(status="open"),
+                            })
+                            return
+                        if route == "/api/core/tasks":
+                            state = (qs.get("state") or [""])[0]
+                            self._send_json(200, {"ok": True, "tasks": core_api.task_manager.list_tasks(state=state, limit=50)})
+                            return
+                        if route == "/api/core/research":
+                            self._send_json(200, {"ok": True, "projects": core_api.research_tracker.list_research(limit=30)})
+                            return
+                        if route == "/api/core/sites":
+                            self._send_json(200, {"ok": True, "sites": core_api.website_monitor.list_sites()})
+                            return
+                        if route == "/api/core/workflows":
+                            self._send_json(200, {"ok": True, "workflows": core_api.workflows.list_workflows()})
+                            return
+                        if route == "/api/core/twin":
+                            self._send_json(200, {"ok": True, "nodes": core_api.env_twin.list_nodes(), "activity": core_api.env_twin.inspect_activity(limit=30)})
+                            return
+                        if route == "/api/core/devices":
+                            self._send_json(200, {"ok": True, "devices": core_api.cross_device.list_devices(), "credentials_exposed": False})
                             return
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})

@@ -146,7 +146,7 @@ _ASSIGNED_SECRET_RE = re.compile(
     r"(?im)(\b(?:api_?key|groq_api_key|openai_api_key|gemini_api_key|anthropic_api_key|app_password|password|client_secret|access_token|auth_token|private_key)\b\s*[:=]\s*)(['\"])([^'\"\r\n]{8,})(\2)"
 )
 
-_WIN_PATH_START_RE = re.compile(r"[A-Za-z]:[\\/][^\r\n\"']*")
+_WIN_PATH_START_RE = re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z]:[\\/](?![\\/])[^\r\n\"']*")
 _WIN_PATH_STOP_RE = re.compile(
     r"\s+(?:and\s+(?:learn|study|read|list|inspect|explore|search|find|analy[sz]e|tell|show|summarize|check|remember|index|save|explain|store|verify|report)|"
     r"then\s+|to\s+(?:learn|study|read|list|inspect|check|find|search|analy[sz]e)|"
@@ -255,13 +255,15 @@ def extract_windows_paths(text: str) -> list[str]:
     if not raw or (":\\" not in raw and ":/" not in raw):
         return []
     found: list[str] = []
-    # 1. Quoted paths first
-    for m in re.finditer(r"""["']([A-Za-z]:[\\/][^"'\r\n]+)["']""", raw):
+    # 1. Quoted paths first (exclude URL schemes like https:// or file://)
+    for m in re.finditer(r"""["'](?<![A-Za-z0-9+.\-])([A-Za-z]:[\\/](?![\\/])[^"'\r\n]+)["']""", raw):
         cand = m.group(1).strip().rstrip(".,!?;:")
         if cand and cand not in found:
             found.append(cand)
     # 2. Unquoted paths (prefer existing path, otherwise split cleanly before natural instruction clauses)
     cleaned_raw = re.sub(r"""["'][A-Za-z]:[\\/][^"'\r\n]+["']""", " ", raw)
+    # Also strip URLs before scanning unquoted Windows drive paths
+    cleaned_raw = re.sub(r"""\b[a-zA-Z][a-zA-Z0-9+.\-]*://\S+""", " ", cleaned_raw)
     for m in _WIN_PATH_START_RE.finditer(cleaned_raw):
         tail = m.group(0).strip().rstrip(".,!?;:")
         if not tail:
@@ -289,9 +291,9 @@ def extract_windows_paths(text: str) -> list[str]:
                             continue
         if cand and cand not in found:
             found.append(cand)
-    # 3. Also handle bare trailing path at end of string
+    # 3. Also handle bare trailing path at end of string (URLs already stripped from cleaned_raw)
     if not found:
-        m2 = re.search(r"([A-Za-z]:[\\/][^\r\n]+?)(?:[,.!?;:]*)$", raw.strip())
+        m2 = re.search(r"(?<![A-Za-z0-9+.\-])([A-Za-z]:[\\/](?![\\/])[^\r\n]+?)(?:[,.!?;:]*)$", cleaned_raw.strip())
         if m2:
             cand = m2.group(1).strip().rstrip(".,!?;:")
             if cand:

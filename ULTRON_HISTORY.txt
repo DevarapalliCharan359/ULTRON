@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 93 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 94 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -105,6 +105,7 @@ PROMPT INDEX
 [#091] 25-12-2026 | L765    | Advanced Intelligence & Permanent Conversation Archive Upgrade
 [#092] 25-12-2026 | L773    | Persistent Learning & Knowledge System
 [#093] 25-12-2026 | L782    | Real Read-Only Windows Filesystem Access & LLM Tool Calling
+[#094] 25-12-2026 | L790    | Complete Intelligence & Backend Evolution (ULTRON CORE)
 
 ============================================================
 PROMPT LOG
@@ -785,3 +786,10 @@ CHANGE:
   - Added FilesystemConfig in ultron/config.py (read_only=True, default allowlist C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron) and created ultron/core/filesystem_tool.py (fs_list_directory, fs_explore_tree, fs_read_file, fs_search_files, fs_extract_document, fs_get_metadata, fs_inspect_project, fs_learn_directory, explicit allowlist approve/revoke, read-only confirmation gate, traversal/symlink blocking, .git/.venv/node_modules/__pycache__/binaries/.env/credential exclusions, literal secret redaction, JSONL audit log, Windows path extraction with spaces).
   - Added OpenAI/Groq-compatible function calling (tools/tool_choice, tool_calls on LLMResult, multi-round generate_with_tools loop) in ultron/core/llm_providers.py; wired self.fs, allowlist commands, and _handle_filesystem_tool_turn in ultron/core/brain.py; added compute_embeddings=False bulk fast path in rag.py/learning.py (plus allow_code_terms=True with literal secret redaction); updated cognition.py Tool Grounding Rule, orchestrator.py file_analysis triggers, and provider_verify.py (/api/filesystem/{status,logs}).
   - Verified: compileall exit 0; TestWindowsFilesystemTool 2/2 OK (1.34s) + 15/15 regression tests OK (19.63s); live Groq openai/gpt-oss-120b executed fs_inspect_project (42ms) & fs_learn_directory (6.5s: scanned=91, indexed=55, unchanged=35, chunks=1912, entries=8), repeat dedup verified indexed=0/unchanged=90 (3.99s), and a brand-new session recalled ButlerMemory, LearningEngine, and avatar details with exact local file source attribution. Zero UI/Codex/avatar files modified.
+
+[#094] Complete Intelligence & Backend Evolution (ULTRON CORE) (25-12-2026)
+PROMPT: Complete intelligence and backend evolution across 9 phases / 44 capabilities (intent, DAG planner, verification, Knowledge Graph, contradictions, confidence, routing, evals, autonomous persistent tasks, diagnostics, awareness, twin, predictive health, research/conflicts/academic/YouTube/monitoring/tracking, workflows, cross-device auth, and ULTRON CORE facade), preserving Groq with zero local models/Ollama and zero UI changes.
+CHANGE:
+  - Integrated and verified 9 modular backend subsystems sharing ultron.db & rag.db: knowledge_graph.py, planning.py, task_manager.py, diagnostics.py, research_intel.py, workflows.py, cross_device.py, eval_framework.py, and ultron_core.py, plus additive hooks in learning.py, butler.py, provider_verify.py (/api/core/*), and EVENT_CONTRACT.md.
+  - Fixed 5 real bugs during audit & testing: (1) awareness.py recurring_error_episodes min_count -> min_hits; (2) ultron_core.py status_summary() resolved active provider model ID instead of missing config.ai.model; (3) filesystem_tool.py extract_windows_paths() excluded URL schemes (https:// etc.) across quoted/unquoted/trailing branches and brain.py preserved analyze file/profile data offline intents; (4) learning.py removed volatile (retrieved {now}) timestamp from hashed research content so dedup is deterministic across second boundaries; (5) brain.py wired live events/research/fs/request_logger into self.core, added _try_core_command() (fixing run diagnostics fallback, TaskPlan attribute names, and eval accuracy% key), and injected KG subgraph context into butler.prepare_chat_payload().
+  - Verified: compileall exit 0; tests.test_ultron_evolution 15/15 OK (4.75s); full tests.test_ultron 135/135 (134/135 initial -> fixed research dedup -> re-run OK 7.10s); evolution eval 10/10 (100%, 363.78 ms, auto_deploy_enabled=False). Zero secrets, zero local models/Ollama, zero UI/Codex files modified.

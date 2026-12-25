@@ -1,0 +1,80 @@
+{
+  "timestamp": "2026-12-25T16:23:45.835791+00:00",
+  "passed": 10,
+  "total": 10,
+  "accuracy": 1.0,
+  "total_latency_ms": 563.37,
+  "auto_deploy_enabled": false,
+  "cases": [
+    {
+      "domain": "memory_retrieval",
+      "case": "kg_traversal_and_subgraph",
+      "passed": true,
+      "latency_ms": 230.04,
+      "detail": "path_len=2"
+    },
+    {
+      "domain": "logical_reasoning",
+      "case": "self_contradiction_guard",
+      "passed": true,
+      "latency_ms": 0.39,
+      "detail": "flags=['contradiction_detected']"
+    },
+    {
+      "domain": "mathematics",
+      "case": "inline_math_verifier",
+      "passed": true,
+      "latency_ms": 0.51,
+      "detail": "bad_errs=[{'expression': '12 * 12', 'claimed': '150', 'actual': '144'}]"
+    },
+    {
+      "domain": "context_understanding",
+      "case": "multi_capability_routing",
+      "passed": true,
+      "latency_ms": 3.35,
+      "detail": "d1=research, d1_spec=['research', 'coding'], d2_perm=True"
+    },
+    {
+      "domain": "planning",
+      "case": "dag_order_risk_and_retry",
+      "passed": true,
+      "latency_ms": 0.72,
+      "detail": "steps=5, confirm=['s4'], adapt=retry"
+    },
+    {
+      "domain": "tool_usage",
+      "case": "idempotency_and_approval_gate",
+      "passed": true,
+      "latency_ms": 73.33,
+      "detail": "dup=True, blocked=True"
+    },
+    {
+      "domain": "research",
+      "case": "conflict_and_academic_tiers",
+      "passed": true,
+      "latency_ms": 0.22,
+      "detail": "conflicts=1, a1=preprint, a2=peer_reviewed"
+    },
+    {
+      "domain": "general_knowledge",
+      "case": "kg_contradiction_preservation",
+      "passed": true,
+      "latency_ms": 120.45,
+      "detail": "open_conflicts=1"
+    },
+    {
+      "domain": "programming",
+      "case": "confidence_calibration",
+      "passed": true,
+      "latency_ms": 0.02,
+      "detail": "tiers=(verified, uncertain, unknown)"
+    },
+    {
+      "domain": "error_recovery",
+      "case": "cross_device_auth_and_bind_guard",
+      "passed": true,
+      "latency_ms": 43.13,
+      "detail": "scope_ok=True, pub_blocked=True"
+    }
+  ]
+}

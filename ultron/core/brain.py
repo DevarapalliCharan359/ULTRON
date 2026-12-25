@@ -180,6 +180,16 @@ class UltronBrain:
             rag=self.butler.rag,
             memory=self.butler.memory,
         )
+        # Connect ULTRON CORE facade to the exact live Brain subsystems (zero duplicate instances)
+        self.core = getattr(self.butler, "core", None)
+        if self.core is not None:
+            self.core.events = self.events
+            self.core.research = self.research
+            self.core.filesystem_tool = self.fs
+            self.core.diagnostics.filesystem_tool = self.fs
+            req_logger = getattr(self.butler.llm, "request_logger", None)
+            self.core.request_logger = req_logger
+            self.core.diagnostics.request_logger = req_logger
         aw_cfg = getattr(config, "awareness", None)
         self.vision = VisionEngine(
             self.butler.llm,
@@ -354,6 +364,19 @@ class UltronBrain:
                 fs_admin_res,
                 user_text=text,
                 action_name="filesystem_admin",
+                route_tier="fast",
+                t_turn_start=t_turn_start,
+            )
+
+        # ULTRON CORE backend evolution commands (diagnostics, KG, planner, tasks, twin, research, workflows, eval)
+        core_res = self._try_core_command(text)
+        if core_res is not None:
+            self.history.append({"role": "user", "content": text})
+            self.butler.memory.log_message("user", text, session_id=self.session_id)
+            return self._finalize(
+                core_res,
+                user_text=text,
+                action_name="ultron_core_cmd",
                 route_tier="fast",
                 t_turn_start=t_turn_start,
             )
@@ -1683,13 +1706,213 @@ class UltronBrain:
             return BrainResponse(reply=res.get("message") or res.get("error") or "Done.")
         return None
 
+    def _try_core_command(self, text: str) -> BrainResponse | None:
+        """Route explicit commands to ULTRON CORE backend subsystems (diagnostics, KG, planning, tasks, awareness, research, workflows, eval)."""
+        core = getattr(self, "core", None)
+        if core is None:
+            return None
+        raw = (text or "").strip()
+        stripped = re.sub(r"^(?:hey\s+)?ultron[,\s]+", "", raw, flags=re.IGNORECASE).strip()
+        low = stripped.lower()
+
+        # 1. Core status
+        if re.match(r"^(?:ultron\s+)?core\s+status[?.! ]*$", low):
+            st = core.status_summary()
+            kg = st["knowledge_graph"]
+            tk = st["tasks"]
+            return BrainResponse(
+                reply=(
+                    f"**ULTRON CORE Status** (`diagnostics: {st['diagnostics_overall']}`)\n"
+                    f"- **Provider / Model**: `{st['provider']}` / `{st['model']}` (`local_models_enabled: {st['local_models_enabled']}`)\n"
+                    f"- **Knowledge Graph**: {kg.get('entities', 0)} entities, {kg.get('relations', 0)} relations, {kg.get('open_contradictions', 0)} open contradiction(s)\n"
+                    f"- **Persistent Tasks**: {tk['pending']} pending, {tk['running']} running, {tk['awaiting_approval']} awaiting approval, {tk['failed']} failed\n"
+                    f"- **Research**: {st['research_projects']} tracked | **Sites monitored**: {st['monitored_websites']} | **Workflows**: {st['workflows']} | **Trusted devices**: {st['trusted_devices']} | **Twin nodes**: {st['env_twin_nodes']}"
+                )
+            )
+
+        # 2. Self-diagnostics & predictive diagnostics
+        if re.match(r"^(?:(?:run|show)\s+)?(?:(?:self|ultron|predictive)[\s-]?)?diagnostics?(?:\s+report)?[?.! ]*$", low):
+            diag = core.diagnostics.run_report()
+            pred = core.predictive.analyze(
+                diagnostic_report=diag,
+                api_logs=core.request_logger.recent(limit=25) if (core.request_logger and hasattr(core.request_logger, "recent")) else None,
+                learning_events=self.butler.memory.list_learning_events(limit=20) if hasattr(self.butler.memory, "list_learning_events") else None,
+                recurring_errors=self.butler.memory.recurring_error_episodes(min_hits=2, limit=5) if hasattr(self.butler.memory, "recurring_error_episodes") else None,
+                memory_pressure_pct=diag.get("metrics", {}).get("ram_percent"),
+                disk_free_gb=diag.get("metrics", {}).get("disk_free_gb"),
+            )
+            lines = [f"**ULTRON Self-Diagnostic Report (`{diag['overall_status']}`)**"]
+            for chk in diag.get("checks") or []:
+                lines.append(f"- `{chk['component']}`: **{chk['status']}** — {chk['message']}")
+            probs = pred.get("actual_problems") or []
+            risks = pred.get("potential_risks") or []
+            if probs:
+                lines.append("**Actual problems:** " + "; ".join(str(p.get("message") or p) for p in probs[:5]))
+            if risks:
+                lines.append("**Potential risks:** " + "; ".join(str(r.get("message") or r) for r in risks[:5]))
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        # 3. Knowledge Graph & contradictions
+        if re.match(r"^(?:knowledge\s+graph(?:\s+status)?|kg\s+status|show\s+(?:the\s+)?knowledge\s+graph)[?.! ]*$", low):
+            st = core.kg.stats()
+            cont = core.kg.detect_contradictions(status="open")
+            return BrainResponse(
+                reply=(
+                    f"**Persistent Knowledge Graph**\n"
+                    f"- **Entities**: {st.get('entities', 0)} | **Relations**: {st.get('relations', 0)} | **Open contradictions**: {len(cont)}"
+                )
+            )
+        if re.match(r"^(?:kg\s+|knowledge\s+)?contradictions[?.! ]*$", low):
+            cont = core.kg.detect_contradictions(status="open")
+            if not cont:
+                return BrainResponse(reply="No open knowledge graph contradictions detected.")
+            lines = [f"**Open Knowledge Contradictions ({len(cont)}):**"]
+            for c in cont[:12]:
+                lines.append(f"- **#{c['id']}** `{c.get('subject', '')}` `{c.get('predicate', '')}`: `{c.get('existing_object', '')}` vs `{c.get('new_object', '')}` ({c.get('reason', '')})")
+            return BrainResponse(reply="\n".join(lines))
+        m_conn = re.match(r"^how\s+is\s+(.+?)\s+connected\s+to\s+([^?.!]+)[?.! ]*$", stripped, re.IGNORECASE)
+        if m_conn:
+            a, b_ent = m_conn.group(1).strip(), m_conn.group(2).strip()
+            path = core.kg.shortest_path(a, b_ent)
+            if not path:
+                return BrainResponse(reply=f"No recorded knowledge-graph path between `{a}` and `{b_ent}` yet.")
+            chain = " → ".join(f"{e['subject']} --[{e['predicate']}]--> {e['object']}" for e in path)
+            return BrainResponse(reply=f"**Knowledge Graph Path:** {chain}")
+        m_kgq = re.match(r"^(?:kg\s+query|query\s+(?:kg|knowledge\s+graph))\s+(.+)$", stripped, re.IGNORECASE)
+        if m_kgq:
+            ctx = core.kg.subgraph_context(m_kgq.group(1).strip(), max_edges=12)
+            return BrainResponse(reply=ctx or f"No knowledge graph relations matched `{m_kgq.group(1).strip()}`.")
+
+        # 4. Multi-step Planning Engine (creates DAG plan; persists only when asked)
+        m_plan = re.match(r"^(?:create\s+(?:a\s+)?plan\s+(?:for|to)|plan\s+(?:how\s+to\s+)?)\s*(.+)$", stripped, re.IGNORECASE)
+        if m_plan and len(m_plan.group(1).strip()) >= 6 and not low.startswith("plan mode"):
+            obj = m_plan.group(1).strip()
+            plan = core.planner.create_plan(obj, use_llm=False)
+            lines = [f"**Execution Plan:** {plan.objective}", f"*Estimated effort: `{plan.total_estimated_seconds}s` | Risk: `{plan.overall_risk}` | Steps: {len(plan.steps)}*"]
+            for i, sid in enumerate(plan.execution_order(), 1):
+                step = next((s for s in plan.steps if s.step_id == sid), None)
+                if step:
+                    dep = f" *(after {', '.join(step.depends_on)})*" if step.depends_on else ""
+                    gate = " **[APPROVAL]**" if step.risk_level in {"confirm", "blocked"} else ""
+                    lines.append(f"{i}. `{step.step_id}` {step.title}{dep}{gate}")
+            return BrainResponse(reply="\n".join(lines))
+
+        # 5. Persistent Task Management
+        if re.match(r"^(?:persistent\s+tasks|list\s+persistent\s+tasks|background\s+tasks)[?.! ]*$", low):
+            tasks = core.task_manager.list_tasks(limit=20)
+            if not tasks:
+                return BrainResponse(reply="No persistent tasks recorded yet.")
+            lines = [f"**Persistent Tasks ({len(tasks)}):**"]
+            for t in tasks:
+                lines.append(f"- `{t['task_id']}` **[{t['state']}]** — {t['objective'][:100]}")
+            return BrainResponse(reply="\n".join(lines))
+        m_tpause = re.match(r"^pause\s+task\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if m_tpause:
+            r = core.task_manager.pause_task(m_tpause.group(1), reason="Paused by user command")
+            return BrainResponse(reply=json.dumps(r, indent=2) if not r.get("message") else str(r["message"]))
+        m_tres = re.match(r"^resume\s+task\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if m_tres:
+            r = core.task_manager.resume_task(m_tres.group(1))
+            return BrainResponse(reply=json.dumps(r, indent=2) if not r.get("message") else str(r["message"]))
+        m_tcan = re.match(r"^cancel\s+task\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if m_tcan:
+            r = core.task_manager.cancel_task(m_tcan.group(1))
+            return BrainResponse(reply=json.dumps(r, indent=2) if not r.get("message") else str(r["message"]))
+        m_tapp = re.match(r"^approve\s+task\s+([A-Za-z0-9_\-]+)\s+step\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if m_tapp:
+            r = core.task_manager.grant_approval(m_tapp.group(1), m_tapp.group(2))
+            return BrainResponse(reply=json.dumps(r, indent=2) if not r.get("message") else str(r["message"]))
+
+        # 6. Project Awareness, Environment Twin & Privacy-Controlled Activity Log
+        m_proj = re.match(r"^(?:project\s+report|analy[sz]e\s+project)(?:\s+(.+))?$", stripped, re.IGNORECASE)
+        if m_proj:
+            paths = extract_windows_paths(m_proj.group(1) or "")
+            target = paths[0] if paths else self._default_self_directory()
+            if not target:
+                return BrainResponse(reply="No approved project directory found.")
+            auth, err = self.fs._authorize_path(target)
+            if err or auth is None:
+                return BrainResponse(reply=str((err or {}).get("error") or "Access denied."))
+            rep = core.project_analyzer.inspect_project(str(auth))
+            return BrainResponse(reply=f"**Project Report: `{rep.get('path', auth)}`**\n```json\n{json.dumps(rep, indent=2)[:4000]}\n```")
+        if re.match(r"^(?:environment\s+twin|digital\s+twin)[?.! ]*$", low):
+            nodes = core.env_twin.list_nodes()
+            return BrainResponse(reply=f"**Digital Environment Twin ({len(nodes)} node(s)):**\n" + ("\n".join(f"- `{n['node_key']}` ({n['node_type']}): **{n['label']}**" for n in nodes[:20]) or "- *(empty)*"))
+        if re.match(r"^(?:activity\s+log|show\s+activity)[?.! ]*$", low):
+            acts = core.env_twin.inspect_activity(limit=20)
+            return BrainResponse(reply=f"**Recorded Activity ({len(acts)}):**\n" + ("\n".join(f"- `{a.get('created_at', '')}` [{a.get('category', '')}] {a.get('summary', '')}" for a in acts) or "- *(none recorded)*"))
+        if re.match(r"^(?:clear|delete)\s+activity(?:\s+log)?[?.! ]*$", low):
+            res = core.env_twin.clear_activity()
+            return BrainResponse(reply=f"Cleared `{res.get('deleted', 0)}` activity entry(ies).")
+
+        # 7. YouTube Transcript Ingestion, Website Monitoring & Research Tracker
+        m_yt = re.match(r"^(?:youtube\s+transcript|learn\s+youtube|ingest\s+youtube)\s+(https?://\S+|[A-Za-z0-9_\-]{11})$", stripped, re.IGNORECASE)
+        if m_yt:
+            save = bool(re.search(r"^(?:learn|ingest)\s+youtube", low))
+            res = core.ingest_youtube(m_yt.group(1).strip(), save_to_learning=save)
+            if not res.get("ok"):
+                return BrainResponse(reply=f"YouTube transcript unavailable: {res.get('error', 'unknown error')}")
+            return BrainResponse(reply=f"**YouTube Transcript (`{res['video_id']}`, transcript-only — no visual video analysis):**\n{res['transcript'][:2400]}")
+        m_mon = re.match(r"^monitor\s+site\s+(https?://\S+)(?:\s+as\s+(.+))?$", stripped, re.IGNORECASE)
+        if m_mon:
+            r = core.website_monitor.add_site(m_mon.group(1).strip(), label=(m_mon.group(2) or "").strip())
+            return BrainResponse(reply=f"Added monitored website `#{r.get('site_id', '')}`: `{m_mon.group(1).strip()}`." if r.get("ok") else str(r.get("error") or "Failed."))
+        if re.match(r"^(?:monitored\s+sites|list\s+sites)[?.! ]*$", low):
+            sites = core.website_monitor.list_sites()
+            return BrainResponse(reply=f"**Monitored Websites ({len(sites)}):**\n" + ("\n".join(f"- `#{s['id']}` [{'paused' if s.get('paused') else 'active'}] {s.get('label') or s['url']} (`{s['url']}`)" for s in sites) or "- *(none)*"))
+        m_schk = re.match(r"^check\s+site\s+(\d+)$", stripped, re.IGNORECASE)
+        if m_schk:
+            return BrainResponse(reply="```json\n" + json.dumps(core.website_monitor.check_site(int(m_schk.group(1))), indent=2)[:2500] + "\n```")
+        m_spau = re.match(r"^(pause|resume)\s+site\s+(\d+)$", stripped, re.IGNORECASE)
+        if m_spau:
+            r = core.website_monitor.set_paused(int(m_spau.group(2)), m_spau.group(1).lower() == "pause")
+            return BrainResponse(reply=f"Site `#{m_spau.group(2)}` set to `{m_spau.group(1).lower()}d`.")
+        m_sdel = re.match(r"^delete\s+site\s+(\d+)$", stripped, re.IGNORECASE)
+        if m_sdel:
+            core.website_monitor.delete_site(int(m_sdel.group(1)))
+            return BrainResponse(reply=f"Deleted monitored site `#{m_sdel.group(1)}`.")
+        if re.match(r"^(?:research\s+tracker|list\s+research)[?.! ]*$", low):
+            items = core.research_tracker.list_research(limit=20)
+            return BrainResponse(reply=f"**Tracked Research Projects ({len(items)}):**\n" + ("\n".join(f"- `{r['research_id']}` [{r.get('status', '')}] — {r.get('objective', '')[:100]}" for r in items) or "- *(none)*"))
+        m_rrep = re.match(r"^research\s+report\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if m_rrep:
+            return BrainResponse(reply=core.research_tracker.render_report(m_rrep.group(1)))
+
+        # 8. Workflows, Trusted Devices (read-only), and Evolution Evaluation
+        if re.match(r"^(?:workflows|list\s+workflows)[?.! ]*$", low):
+            wfs = core.workflows.list_workflows()
+            return BrainResponse(reply=f"**Workflows ({len(wfs)}):**\n" + ("\n".join(f"- `{w['workflow_id']}` [{w.get('state', '')}] **{w.get('name', '')}** (`{w.get('kind', '')}`)" for w in wfs) or "- *(none)*"))
+        m_wrun = re.match(r"^run\s+workflow\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if m_wrun:
+            return BrainResponse(reply="```json\n" + json.dumps(core.workflows.run_workflow(m_wrun.group(1)), indent=2)[:2500] + "\n```")
+        m_wst = re.match(r"^(pause|cancel|resume)\s+workflow\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if m_wst:
+            st_map = {"pause": "paused", "cancel": "cancelled", "resume": "active"}
+            core.workflows.set_state(m_wst.group(2), st_map[m_wst.group(1).lower()])
+            return BrainResponse(reply=f"Workflow `{m_wst.group(2)}` set to `{st_map[m_wst.group(1).lower()]}`.")
+        if re.match(r"^(?:trusted\s+devices|registered\s+devices)[?.! ]*$", low):
+            devs = core.cross_device.list_devices()
+            return BrainResponse(reply=f"**Trusted Devices ({len(devs)}, no tokens exposed):**\n" + ("\n".join(f"- `{d['device_id']}` [{d.get('status', '')}] **{d.get('name', '')}** ({d.get('platform', '')})" for d in devs) or "- *(none)*"))
+        if re.match(r"^run\s+(?:evolution|core)\s+eval(?:uation)?[?.! ]*$", low):
+            from ultron.core.eval_framework import run_evolution_evaluation
+
+            rep = run_evolution_evaluation()
+            acc_pct = round(float(rep.get("accuracy") or 0.0) * 100.0, 1)
+            return BrainResponse(
+                reply=(
+                    f"**ULTRON Evolution Evaluation:** `{rep['passed']}/{rep['total']}` ({acc_pct}%) in `{rep['total_latency_ms']} ms`\n"
+                    f"- `auto_deploy_enabled`: `{rep['auto_deploy_enabled']}` (never auto-deploys untested changes)"
+                )
+            )
+        return None
+
     def _is_filesystem_tool_prompt(self, text: str) -> bool:
         """Detect prompts that require ULTRON's real local Windows filesystem tool."""
         raw = (text or "").strip()
         stripped = re.sub(r"^(?:hey\s+)?ultron[,\s]+", "", raw, flags=re.IGNORECASE).strip()
         low = stripped.lower()
         # Preserve existing explicit non-FS commands
-        if re.match(r"^(?:register\s+project|index\s+(?:rag|knowledge|codebase)|rag\s+index|open\s+|launch\s+|organi[sz]e\s+my\s+downloads|run\s+task|goal\s*:)", low):
+        if re.match(r"^(?:register\s+project|index\s+(?:rag|knowledge|codebase)|rag\s+index|analyze\s+file|profile\s+data|open\s+|launch\s+|organi[sz]e\s+my\s+downloads|run\s+task|goal\s*:)", low):
             return False
         # Self-inspection / learn about yourself requests without explicit path
         if re.search(

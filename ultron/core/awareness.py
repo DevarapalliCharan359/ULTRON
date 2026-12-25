@@ -46,7 +46,7 @@ class EnvironmentAwareness:
             except Exception:
                 pass
             try:
-                recurring_errors = list(self.memory.recurring_error_episodes(min_count=2, limit=5) or [])
+                recurring_errors = list(self.memory.recurring_error_episodes(min_hits=2, limit=5) or [])
             except Exception:
                 pass
 

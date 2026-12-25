@@ -51,6 +51,11 @@ class LearningEngine:
         self._lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
         self.last_sources: list[dict[str, Any]] = []
+        self.knowledge_graph: Any = None
+
+    def attach_knowledge_graph(self, kg: Any) -> None:
+        """Attach an optional KnowledgeGraph instance for automatic triple extraction."""
+        self.knowledge_graph = kg
 
     def _safe_topic(self, text: str, explicit_topic: str = "") -> str:
         if (explicit_topic or "").strip():
@@ -157,11 +162,25 @@ class LearningEngine:
             status="ok",
             source_ref=source_ref or source_url or f"knowledge:{rec['id']}",
         )
+        kg_added = 0
+        if self.knowledge_graph is not None and hasattr(self.knowledge_graph, "ingest_text"):
+            try:
+                kg_res = self.knowledge_graph.ingest_text(
+                    clean,
+                    source_type=source_type,
+                    source_ref=source_ref or source_url or f"knowledge:{rec['id']}",
+                    scope="personal" if category in {"preference", "personal"} else "general",
+                    origin="explicit" if verified or source_type in {"user_taught", "official_docs", "document"} else "inferred",
+                )
+                kg_added = int(kg_res.get("added") or 0)
+            except Exception:
+                kg_added = 0
         return {
             "ok": True,
             "skipped_duplicate": False,
             "entry": rec,
             "rag_chunks": int(rag_res.get("chunks") or 0),
+            "kg_relations_added": kg_added,
             "message": f"Learned and saved **`#{rec['id']}`** under `{eff_topic}` ({kind}): {eff_title}",
         }
 
@@ -291,7 +310,7 @@ class LearningEngine:
             if not src.url or not src.snippet.strip():
                 continue
             item_res = self.learn_text(
-                f"{src.title}\n{src.snippet}\nSource: {src.url} (retrieved {now})",
+                f"{src.title}\n{src.snippet}\nSource: {src.url}",
                 title=src.title[:120],
                 topic=self._safe_topic(clean_q),
                 category="research",

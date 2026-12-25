@@ -79,3 +79,17 @@ No UI redesign was performed here. The UI developer can call either the Python m
 - `GET /api/learning/search?q=...` → `learning.dashboard_search(query)`
 - `GET /api/learning/errors` → `learning.dashboard_errors()`
 - Python-only mutating methods: `learning.dashboard_source_detail(knowledge_id)`, `learning.dashboard_delete(target)`, `learning.learn_document(path, async_ingest=True)`, `learning.export_knowledge("json"|"markdown")`
+
+## ULTRON CORE Backend API (For Future UI Integration — Read-Only, No Credentials)
+
+Attach `core_api=brain.butler.core` to `ProviderDiagnosticServer` (`127.0.0.1:51790`):
+
+- `GET /api/core/status` → `core.status_summary()` (core readiness, Groq provider/model, KG/task/research/site/workflow/device counts, predictive diagnostics, `local_models_enabled: false`)
+- `GET /api/core/diagnostics` → `core.diagnostics.run_report()` (LLM, API logs, DB `PRAGMA quick_check`, RAG, filesystem, voice, streaming, task failures, RAM/storage)
+- `GET /api/core/kg?scope=` → Knowledge Graph stats, entities, relations (`explicit`/`inferred`), and open contradictions
+- `GET /api/core/tasks?state=` → Persistent resumable tasks (`pending`/`running`/`paused`/`awaiting_approval`/`failed`/`completed`/`cancelled`)
+- `GET /api/core/research` → Multi-stage research projects and citations
+- `GET /api/core/sites` → Monitored websites (pause/resume/delete via Python API)
+- `GET /api/core/workflows` → Reusable automation workflows
+- `GET /api/core/twin` → Digital Environment Twin nodes + privacy-controlled activity log
+- `GET /api/core/devices` → Registered cross-device clients (never exposes tokens or hashes)
