@@ -132,6 +132,11 @@ class AIRequestLogger:
         status_code: int = 0,
         error_kind: str = "",
         error: str = "",
+        finish_reason: str = "",
+        saw_done: bool = True,
+        truncated: bool = False,
+        cancelled: bool = False,
+        reasoning_tokens: int = 0,
         timestamp: str = "",
     ) -> dict[str, Any]:
         entry = {
@@ -147,6 +152,11 @@ class AIRequestLogger:
             "status_code": int(status_code or 0),
             "error_kind": str(error_kind or ""),
             "error": "" if ok else sanitize_log_text(error),
+            "finish_reason": str(finish_reason or ""),
+            "saw_done": bool(saw_done),
+            "truncated": bool(truncated),
+            "cancelled": bool(cancelled),
+            "reasoning_tokens": int(reasoning_tokens or 0),
         }
         line = json.dumps(entry, ensure_ascii=False)
         with self._lock:

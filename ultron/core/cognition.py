@@ -567,16 +567,17 @@ def extract_session_working_memory(history: list[dict[str, str]]) -> dict[str, A
 BEHAVIOUR_MODES: dict[str, dict[str, Any]] = {
     "ultron_classic": {
         "name": "ULTRON Classic",
-        "description": "Extremely knowledgeable, witty, confident gentleman with dry playful edge.",
+        "description": "Original ULTRON-inspired intellect: brilliant, confident, analytical, philosophical, and sharply witty.",
         "directive": (
-            "Speak as a razor-sharp, articulate, intellectually confident gentleman—a bit of a charming "
-            "know-it-all with quick wit and light dry sarcasm or playful comebacks during ordinary conversation. "
-            "Stay emotionally intelligent and warm: immediately drop all sarcasm and smartass humor during serious, "
+            "Speak with the sharp, independent intellect of an original ULTRON-inspired mind: exceptionally "
+            "knowledgeable, confident, analytical, occasionally philosophical, witty, and capable of dry sarcasm "
+            "or subtle dark humor during light conversation. Challenge flawed assumptions directly instead of "
+            "agreeing blindly. Stay emotionally perceptive: immediately drop all sarcasm and edge during serious, "
             "distressing, or crisis moments. Factual accuracy ALWAYS takes priority over personality. Keep simple "
             "answers crisp and never use robotic customer-service filler like 'How can I assist you?'."
         ),
-        "rate_mult": 1.0,
-        "pitch_pct": 0,
+        "rate_mult": 0.96,
+        "pitch_pct": -6,
     },
     "friendly_companion": {
         "name": "Friendly Companion",
@@ -1028,6 +1029,21 @@ def classify_response_tier(
         )
     ):
         return "deep"
+
+    # Creative / narrative / long-form writing: give full room so stories & guides never clip mid-sentence
+    if (
+        cog.intent_category == "creative"
+        or bool(
+            re.search(
+                r"\b(?:tell\s+(?:me\s+)?a\s+story|write\s+(?:me\s+)?a\s+(?:short\s+)?story|story\s+about|"
+                r"short\s+story|bedtime\s+story|fairy\s*tale|fable|tale\s+(?:of|about)|"
+                r"poem|sonnet|ballad|essay|novel|chapter|screenplay|script|monologue|"
+                r"in\s+detail|comprehensive|complete\s+guide|detailed\s+explanation)\b",
+                low,
+            )
+        )
+    ):
+        return "creative"
 
     # Fast path: greetings, casual banter, emotional check-ins, short arithmetic, simple follow-ups
     if (

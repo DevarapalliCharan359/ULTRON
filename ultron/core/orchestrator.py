@@ -1,0 +1,357 @@
+"""ULTRON's Brain: central decision-making orchestrator, event bus, self-correction verifier, and adaptive style learner."""
+
+from __future__ import annotations
+
+import re
+import threading
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from ultron.core.quality import run_quality_control
+from ultron.core.safety import eval_safe_math
+
+ULTRON_EVENTS: tuple[str, ...] = (
+    "idle",
+    "listening",
+    "thinking",
+    "speaking",
+    "interrupted",
+    "task_execution",
+    "research",
+    "error",
+)
+
+
+class EventBus:
+    """Thread-safe event bus notifying external UI/avatar listeners of real backend activity."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._subscribers: list[Callable[[dict[str, Any]], None]] = []
+        self._last_event: dict[str, Any] = {
+            "event": "idle",
+            "state": "idle",
+            "source": "brain",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "payload": {},
+        }
+
+    def subscribe(self, callback: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
+        """Register a listener callback and return an unsubscribe function."""
+        with self._lock:
+            if callback not in self._subscribers:
+                self._subscribers.append(callback)
+
+        def _unsubscribe() -> None:
+            with self._lock:
+                if callback in self._subscribers:
+                    self._subscribers.remove(callback)
+
+        return _unsubscribe
+
+    def emit(
+        self,
+        event: str,
+        *,
+        source: str = "brain",
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Publish a normalized ULTRON state event without letting subscriber failures disrupt execution."""
+        ev = (event or "idle").strip().lower()
+        if ev not in ULTRON_EVENTS:
+            ev = "idle"
+        packet = {
+            "event": ev,
+            "state": ev,
+            "source": str(source or "brain"),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "payload": dict(payload or {}),
+        }
+        with self._lock:
+            self._last_event = packet
+            subs = list(self._subscribers)
+        for cb in subs:
+            try:
+                cb(packet)
+            except Exception:
+                continue
+        return packet
+
+    @property
+    def last_event(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._last_event)
+
+
+@dataclass
+class ExecutionDecision:
+    """Structured routing decision produced by ULTRON's central orchestrator for each prompt."""
+
+    primary_capability: str  # direct_chat|reasoning|research|memory|math|coding|file_analysis|vision|desktop|automation|specialist_agents
+    capabilities: list[str] = field(default_factory=list)
+    model_role: str = "general"  # general|reasoning|programming|research|math|vision|creative
+    use_specialists: bool = False
+    specialist_roles: list[str] = field(default_factory=list)
+    use_web_research: bool = False
+    use_memory: bool = False
+    use_rag: bool = False
+    use_self_check: bool = False
+    requires_permission: bool = False
+    reasoning_effort: str = "low"  # low|medium|high
+    rationale: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class SelfCheckReport:
+    """Internal verification result distinguishing certainty, inference, contradictions, and math errors."""
+
+    passed: bool = True
+    certainty: str = "inferred"  # certain|inferred|uncertain
+    issues: list[str] = field(default_factory=list)
+    corrections: list[str] = field(default_factory=list)
+    quality_score: float = 1.0
+    quality_flags: list[str] = field(default_factory=list)
+    sanitized_text: str = ""
+
+
+_RE_MATH_EQ_CLAIM = re.compile(
+    r"(?<![a-zA-Z0-9_.])(-?\d+(?:\.\d+)?)\s*([+\-*×])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![a-zA-Z0-9_.])"
+)
+_RE_ALWAYS_NEVER = re.compile(r"\b([a-z][a-z0-9_\s]{2,28})\s+is\s+(always|never)\b", re.IGNORECASE)
+_RE_DESTRUCTIVE_PERM = re.compile(
+    r"\b(?:delete|remove|uninstall|install|wipe|format|registry|restart|shutdown|kill\s+process|webcam|camera)\b",
+    re.IGNORECASE,
+)
+
+
+class UltronOrchestrator:
+    """Central decision-making engine coordinating capabilities, model roles, specialists, and self-checks."""
+
+    def decide(
+        self,
+        user_text: str,
+        *,
+        cog: Any = None,
+        history: list[dict[str, str]] | None = None,
+        has_active_project: bool = False,
+        autonomous: bool = False,
+    ) -> ExecutionDecision:
+        """Analyze a user request and emit the leanest capable execution plan."""
+        s = (user_text or "").strip()
+        low = s.lower()
+        caps: list[str] = []
+        spec_roles: list[str] = []
+
+        if autonomous or re.search(r"^(?:run\s+task|execute\s+goal|goal\s*:|autonomously\s+do|complete\s+goal|organi[sz]e\s+my\s+downloads)\b", low):
+            caps.append("automation")
+        if re.search(r"\b(?:screenshot|look\s+at\s+(?:my\s+)?screen|webcam|camera|analyze\s+image|inspect\s+image|this\s+(?:image|chart|diagram|graph)|what'?s\s+wrong\s+with\s+this\s+(?:code|screenshot))\b", low) or re.search(r"\.(?:png|jpe?g|webp|bmp|gif)\b", low):
+            caps.append("vision")
+        if re.search(r"\b(?:analyze\s+file|read\s+file|profile\s+data|spreadsheet|xlsx|csv|pdf|docx|indexed\s+docs?)\b", low):
+            caps.append("file_analysis")
+        if re.search(r"\b(?:research|cite\s+sources?|research\s+report|academic\s+paper|latest|current\s+(?:news|price|version|score|ceo)|who\s+won|news\s+today|search\s+docs|documentation\s+for|verify\s+online)\b", low):
+            caps.append("research")
+        if re.search(r"\b(?:continue\s+working\s+on|remember|what\s+did\s+we\s+discuss|last\s+time|previous\s+decision|earlier\s+conversation|my\s+project|what\s+do\s+you\s+know\s+about\s+me)\b", low):
+            caps.append("memory")
+        if re.search(r"\b(?:calculate|compute|solve|equation|integral|derivative|matrix|probability|bayes|factorial|gcd|lcm|profit|interest|proof|theorem)\b", low) or re.search(r"\d+\s*[+\-*/^%×]\s*\d+", low):
+            caps.append("math")
+        if (
+            (cog is not None and getattr(cog, "intent_category", "") in {"coding_engineering", "troubleshooting_problem"})
+            or re.search(r"\b(?:python|javascript|typescript|java|c\+\+|rust|golang|sql|debug|traceback|refactor|implement|function|class|algorithm|code|script|unit\s+tests?)\b", low)
+        ):
+            caps.append("coding")
+        if re.search(r"\b(?:open|launch|volume|brightness|dark\s+mode|light\s+mode|wi-?fi|dns|services?|processes|downloads|clipboard|lock\s+pc|mute|unmute)\b", low):
+            caps.append("desktop")
+        if re.search(r"\b(?:write\s+(?:a|an)\s+(?:story|essay|poem|script|pitch|tagline)|brainstorm|creative|invent|names?\s+for)\b", low):
+            caps.append("creative")
+
+        is_complex = (
+            len(s.split()) >= 22
+            or "\n" in s
+            or len(caps) >= 2
+            or (cog is not None and getattr(cog, "intent_category", "") in {"logical_reasoning", "opinion_critique"})
+            or bool(re.search(r"\b(?:compare|trade-?offs?|architecture|multi-step|step\s+by\s+step|plan|evaluate|pros?\s+and\s+cons?|why\s+does)\b", low))
+        )
+        if is_complex and "reasoning" not in caps and not (caps == ["coding"] and len(s.split()) < 16):
+            caps.append("reasoning")
+
+        if not caps:
+            caps = ["direct_chat"]
+
+        # Multi-agent specialist delegation ONLY when explicitly requested or high-value multi-domain prompt
+        explicit_spec = bool(re.search(r"\b(?:use\s+specialists?|specialist\s+analysis|multi-agent|consult\s+specialists?)\b", low))
+        if explicit_spec or (len([c for c in caps if c in {"research", "coding", "math", "creative", "desktop"}]) >= 2 and len(s.split()) >= 10):
+            if "research" in caps:
+                spec_roles.append("research")
+            if "coding" in caps:
+                spec_roles.append("coding")
+            if "math" in caps:
+                spec_roles.append("math")
+            if "creative" in caps:
+                spec_roles.append("creative")
+            if "desktop" in caps or "automation" in caps:
+                spec_roles.append("sysadmin")
+            spec_roles = spec_roles[:3]
+
+        use_specialists = bool(explicit_spec or len(spec_roles) >= 2)
+        if use_specialists and "specialist_agents" not in caps:
+            caps.append("specialist_agents")
+
+        # Select primary capability and model role
+        priority = (
+            "automation",
+            "vision",
+            "file_analysis",
+            "research",
+            "coding",
+            "math",
+            "memory",
+            "desktop",
+            "specialist_agents",
+            "reasoning",
+            "creative",
+            "direct_chat",
+        )
+        primary = next((p for p in priority if p in caps), "direct_chat")
+        role_map = {
+            "vision": "vision",
+            "coding": "programming",
+            "math": "math",
+            "research": "research",
+            "creative": "creative",
+            "reasoning": "reasoning",
+            "specialist_agents": "reasoning",
+        }
+        model_role = role_map.get(primary, "general")
+        if model_role == "general" and "reasoning" in caps:
+            model_role = "reasoning"
+
+        effort = "high" if (is_complex or use_specialists or primary in {"automation", "reasoning"}) else (
+            "medium" if primary in {"coding", "math", "research", "file_analysis", "vision"} else "low"
+        )
+        return ExecutionDecision(
+            primary_capability=primary,
+            capabilities=caps,
+            model_role=model_role,
+            use_specialists=use_specialists,
+            specialist_roles=spec_roles,
+            use_web_research=("research" in caps),
+            use_memory=("memory" in caps or bool(history)),
+            use_rag=(has_active_project and primary in {"coding", "file_analysis", "memory", "reasoning", "research"}),
+            use_self_check=(effort != "low"),
+            requires_permission=bool(_RE_DESTRUCTIVE_PERM.search(low) or primary == "automation"),
+            reasoning_effort=effort,
+            rationale=f"Selected `{primary}` ({model_role} role, {effort} effort) across {caps}.",
+        )
+
+
+def self_check_response(
+    reply: str,
+    user_text: str = "",
+    action_name: str = "",
+    *,
+    web_used: bool = False,
+    model_used: str = "",
+    fallback_from: str = "",
+    disclose_fallback: bool = True,
+    decision: ExecutionDecision | None = None,
+) -> SelfCheckReport:
+    """Internal lightweight response evaluator checking math claims, contradictions, grounding, and certainty."""
+    qc = run_quality_control(
+        reply,
+        user_text=user_text,
+        action_name=action_name,
+        web_used=web_used,
+        model_used=model_used,
+        fallback_from=fallback_from,
+        disclose_fallback=disclose_fallback,
+    )
+    txt = qc.sanitized_text
+    issues: list[str] = []
+    corrections: list[str] = []
+    flags = list(qc.flags)
+    score = qc.score
+
+    # Determine factual certainty label honestly
+    deterministic_actions = {
+        "math_eval", "stat_eval", "solve_equation", "quadratic_solve", "gcd_lcm",
+        "comb_eval", "perm_eval", "encode_hash", "hmac_digest", "time_date",
+        "unit_convert", "provider_status", "awareness", "system_health",
+    }
+    if action_name in deterministic_actions or (web_used and action_name in {"web_surf", "research"}):
+        certainty = "certain"
+    elif "unverified_current_info" in flags or "unverified_tool_claim" in flags or re.search(
+        r"\b(?:might|maybe|possibly|cannot\s+verify|not\s+certain|uncertain|assuming|approx)\b", txt, re.IGNORECASE
+    ):
+        certainty = "uncertain"
+    else:
+        certainty = "inferred"
+
+    # Skip heavy checks on trivial short replies for speed
+    if decision is None or decision.use_self_check or len(txt) >= 180:
+        # 1. Verify simple inline arithmetic equations claimed in text (skip code fences)
+        prose = re.sub(r"```[\s\S]*?```", "", txt)
+        for m in _RE_MATH_EQ_CLAIM.finditer(prose):
+            a_s, op, b_s, claimed_s = m.group(1), m.group(2), m.group(3), m.group(4)
+            expr = f"{a_s}{'*' if op == '×' else op}{b_s}"
+            actual = eval_safe_math(expr)
+            try:
+                claimed = float(claimed_s)
+            except ValueError:
+                continue
+            if actual is not None and abs(actual - claimed) > 0.01:
+                actual_fmt = str(int(actual)) if float(actual).is_integer() else f"{actual:g}"
+                issues.append(f"Arithmetic mismatch: `{a_s} {op} {b_s}` is `{actual_fmt}`, not `{claimed_s}`.")
+                corrections.append(f"Check calculation: `{a_s} {op} {b_s} = {actual_fmt}` (not `{claimed_s}`).")
+                flags.append("math_mismatch")
+                score -= 0.2
+
+        # 2. Detect obvious self-contradictions ("X is always ... X is never ...")
+        polarity: dict[str, set[str]] = {}
+        for m in _RE_ALWAYS_NEVER.finditer(prose):
+            subj = re.sub(r"\s+", " ", m.group(1).strip().lower())
+            pol = m.group(2).lower()
+            polarity.setdefault(subj, set()).add(pol)
+        for subj, pols in polarity.items():
+            if {"always", "never"}.issubset(pols):
+                issues.append(f"Possible contradiction regarding '{subj}' (described as both always and never).")
+                corrections.append(f"Note: Verify whether '{subj}' actually holds always or never depending on context.")
+                flags.append("contradiction_detected")
+                score -= 0.15
+
+        # 3. Ensure long responses aren't totally off-topic or blank
+        if user_text and len(user_text.split()) >= 6 and len(txt) < 12:
+            issues.append("Response may be too brief to answer the question.")
+            flags.append("too_brief")
+            score -= 0.2
+
+    if corrections:
+        txt = f"{txt}\n\n" + "\n".join(f"*(Self-check: {c})*" for c in corrections)
+
+    return SelfCheckReport(
+        passed=(not issues and "unverified_tool_claim" not in flags),
+        certainty=certainty,
+        issues=issues,
+        corrections=corrections,
+        quality_score=max(0.0, round(score, 2)),
+        quality_flags=flags,
+        sanitized_text=txt,
+    )
+
+
+def detect_explanation_style_preference(user_text: str) -> tuple[str, str] | None:
+    """Detect durable explanation-style instructions from user phrasing for adaptive learning."""
+    low = (user_text or "").strip().lower()
+    checks = (
+        (r"\b(?:always\s+)?(?:keep\s+(?:answers?|replies|it)\s+(?:short|brief|concise)|be\s+brief|no\s+fluff)\b", "explanation_length", "Prefer concise, direct answers with minimal fluff."),
+        (r"\b(?:explain\s+like\s+i'?m\s+(?:5|a\s+beginner)|keep\s+it\s+beginner(?:-friendly)?|simple\s+terms)\b", "explanation_level", "Prefer plain, beginner-friendly explanations with simple analogies."),
+        (r"\b(?:deep\s+dive|go\s+in(?:to)?\s+depth|advanced\s+technical\s+level|don'?t\s+oversimplify)\b", "explanation_level", "Prefer deep, rigorous technical explanations without oversimplifying."),
+        (r"\b(?:always\s+)?(?:use|show)\s+step[\s-]by[\s-]step\b", "explanation_format", "Prefer structured step-by-step reasoning and explanations."),
+    )
+    for pat, topic, fact in checks:
+        if re.search(pat, low):
+            return topic, fact
+    return None

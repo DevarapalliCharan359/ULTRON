@@ -281,6 +281,54 @@ class SubconsciousEngine:
         )
         return summary
 
+    def resolve_project_continuity(self, query: str) -> dict[str, Any]:
+        """Resolve 'continue working on <topic/project>' across projects, memories, tasks, notes, and episodes."""
+        clean = (query or "").strip()
+        words = [
+            w.strip(".,!?:;()[]{}\"'").lower()
+            for w in clean.split()
+            if len(w.strip(".,!?:;()[]{}\"'")) >= 3 and w.lower() not in {"continue", "working", "the", "with", "about", "problem", "project", "ultron"}
+        ]
+        matched_project = None
+        try:
+            for proj in self.memory.list_projects() or []:
+                pname = str(proj.get("name") or "").lower()
+                if pname and any(w in pname for w in words):
+                    matched_project = proj
+                    break
+            if matched_project is None and self.config.butler.active_project:
+                matched_project = self.memory.get_project(self.config.butler.active_project)
+        except Exception:
+            matched_project = None
+
+        topic_query = " ".join(words) or clean
+        memories = self.memory.recall_subconscious(
+            topic_query,
+            limit=5,
+            project_name=str(matched_project.get("name") or "") if matched_project else "",
+            cross_project=True,
+        )
+        notes = self.memory.search_notes(topic_query, limit=4)
+        tasks = [
+            t for t in (self.memory.list_tasks(status="pending") or [])
+            if any(w in str(t.get("title") or "").lower() for w in words)
+        ][:5]
+        episodes = self.memory.find_similar_episodes(topic_query, limit=3)
+        sessions = [
+            s for s in (self.memory.list_sessions(limit=15) or [])
+            if any(w in (str(s.get("title") or "") + " " + str(s.get("summary") or "") + " " + str(s.get("topics") or "")).lower() for w in words)
+        ][:3]
+        return {
+            "ok": bool(matched_project or memories or notes or tasks or episodes or sessions),
+            "query": clean,
+            "project": matched_project,
+            "memories": memories,
+            "notes": notes,
+            "tasks": tasks,
+            "episodes": episodes,
+            "sessions": sessions,
+        }
+
     def pulse(self) -> dict[str, Any]:
         """Run one situational awareness cycle and emit non-spam insights."""
         now = time.monotonic()

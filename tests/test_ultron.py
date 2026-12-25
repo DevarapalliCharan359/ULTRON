@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,10 +37,27 @@ class TestSafety(unittest.TestCase):
         self.assertEqual(check_command_safety("open notepad"), RiskLevel.SAFE)
 
 
+class TestBrainMath(unittest.TestCase):
+    def test_equation_solver_ignores_trailing_verification_request(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            cfg = UltronConfig(output_dir=temp)
+            cfg.ai.provider = "offline"
+            cfg.butler.db_path = str(Path(temp) / "memory.sqlite")
+            cfg.butler.rag_db_path = str(Path(temp) / "rag.sqlite")
+            brain = UltronBrain(cfg)
+            try:
+                result = brain.process("Solve 2x + 7 = 31 and verify the value.")
+                self.assertIn("x = 12", result.reply)
+            finally:
+                brain.butler.close()
+
+
 class TestWebSecurity(unittest.TestCase):
     def test_validate_url_ssrf_and_scheme(self) -> None:
         cfg = WebConfig()
-        ok_http, upgraded, _ = web_agent.validate_url("http://example.com", cfg)
+        public_dns = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("93.184.216.34", 443))]
+        with patch("ultron.skills.web_agent.socket.getaddrinfo", return_value=public_dns):
+            ok_http, upgraded, _ = web_agent.validate_url("http://example.com", cfg)
         self.assertTrue(ok_http)
         self.assertTrue(upgraded.startswith("https://"))
 
@@ -94,7 +112,7 @@ class TestAudioAndVoice(unittest.TestCase):
 
         spoken = compose_spoken_response("**Title**\n```python\nprint(1)\n```\nDone.")
         self.assertNotIn("print(1)", spoken)
-        self.assertIn("Done", spoken)
+        self.assertIn("on screen", spoken.lower())
 
 
 class TestButlerMemoryAndRAG(unittest.TestCase):
@@ -3291,13 +3309,23 @@ class TestPremiumUI(unittest.TestCase):
 
         app = QApplication.instance() or QApplication(["ultron", "-platform", "offscreen"])
         cfg = UltronConfig()
-        self.assertEqual(cfg.voice.edge_tts_voice, "en-GB-RyanNeural")
+        self.assertEqual(cfg.voice.edge_tts_voice, "en-US-GuyNeural")
         with tempfile.TemporaryDirectory() as tmp:
             legacy_cfg = Path(tmp) / "config.json"
             legacy_cfg.write_text(
                 json.dumps({"voice": {"edge_tts_voice": "en-US-AndrewMultilingualNeural"}}), encoding="utf-8"
             )
-            self.assertEqual(load_config(legacy_cfg).voice.edge_tts_voice, "en-GB-RyanNeural")
+            self.assertEqual(load_config(legacy_cfg).voice.edge_tts_voice, "en-US-GuyNeural")
+            legacy_ryan = Path(tmp) / "config_ryan.json"
+            legacy_ryan.write_text(
+                json.dumps({"voice": {"edge_tts_voice": "en-GB-RyanNeural"}}), encoding="utf-8"
+            )
+            self.assertEqual(load_config(legacy_ryan).voice.edge_tts_voice, "en-US-GuyNeural")
+            custom_cfg = Path(tmp) / "config_custom.json"
+            custom_cfg.write_text(
+                json.dumps({"voice": {"edge_tts_voice": "en-GB-ThomasNeural"}}), encoding="utf-8"
+            )
+            self.assertEqual(load_config(custom_cfg).voice.edge_tts_voice, "en-GB-ThomasNeural")
         cfg.voice.tts_enabled = True
         dialog = ui_app.SettingsDialog(cfg)
         try:
@@ -3420,7 +3448,9 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
         long_reply = " ".join(f"Complete sentence number {i} stays in the spoken reply." for i in range(1, 240))
         self.assertGreater(len(long_reply), 10000)
         self.assertEqual(_clean_for_speech(long_reply, max_chars=None), long_reply)
-        self.assertEqual(compose_spoken_response(long_reply), long_reply)
+        distilled = compose_spoken_response(long_reply)
+        self.assertTrue(distilled.startswith("Complete sentence number 1"))
+        self.assertLess(len(distilled), 400)
 
         # Streaming prefix splits on sentence boundary without splitting inside ``` code blocks
         self.assertEqual(cut_speakable_prefix("First sentence. Second half", final=False), len("First sentence. "))
@@ -3732,8 +3762,8 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
 
             dlg = ui_app.SettingsDialog(cfg)
             try:
-                self.assertEqual(dlg.behaviour_combo.currentText(), "friendly_companion")
-                dlg.behaviour_combo.setCurrentText("executive_concise")
+                self.assertEqual(dlg.behaviour_combo.currentData(), "friendly_companion")
+                dlg.behaviour_combo.setCurrentIndex(dlg.behaviour_combo.findData("executive_concise"))
                 with patch("ultron.ui.app.save_config"):
                     dlg.apply_to_config()
                 self.assertEqual(cfg.ai.behaviour_mode, "executive_concise")
@@ -3825,7 +3855,7 @@ class TestChittiInspiredUpgrades(unittest.TestCase):
             try:
                 self.assertGreaterEqual(len(dlg._behaviour_cards), 5)
                 dlg._select_behaviour_card("witty_strategist")
-                self.assertEqual(dlg.behaviour_combo.currentText(), "witty_strategist")
+                self.assertEqual(dlg.behaviour_combo.currentData(), "witty_strategist")
                 self.assertTrue(bool(dlg._behaviour_cards["witty_strategist"].property("selected")))
                 self.assertFalse(bool(dlg._behaviour_cards["ultron_classic"].property("selected")))
             finally:
@@ -4026,6 +4056,7 @@ class TestCognitiveSafetyAndDatasets(unittest.TestCase):
     """Verification of crisis safety, 10 basic conversations, 6 EI modes, LLM routing, and dataset pipeline."""
 
     def test_multiturn_crisis_safety_never_hits_web_search(self) -> None:
+        import threading
         from ultron.config import UltronConfig, WebConfig
         from ultron.core.brain import UltronBrain
         from ultron.core.safety import assess_conversational_safety
@@ -4845,6 +4876,629 @@ class TestAIProviderVerificationSystem(unittest.TestCase):
                 finally:
                     win._force_quit = True
                     win.close()
+
+
+class TestIntelligentSpeechBehaviour(unittest.TestCase):
+    """Verify text-first default, all 4 speech modes, 3 speech lengths, separate summaries, content filtering, and UI interruption."""
+
+    def test_defaults_and_all_four_speech_modes(self) -> None:
+        from ultron.config import VoiceConfig
+        from ultron.core.speech_policy import decide_speech_permission
+
+        vc = VoiceConfig()
+        self.assertEqual(vc.speech_mode, "silent_by_default")
+        self.assertEqual(vc.speech_length, "short")
+
+        # 1. silent_by_default (default)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="Explain AI", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="voice", user_text="Explain AI", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="Explain AI and read it aloud", reply_text="AI learns patterns from data.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="silent_by_default", interaction_mode="text", user_text="", reply_text="Reminder: stretch.", is_alert=True).should_speak)
+
+        # 2. voice_chat_only
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="text", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="text", user_text="", reply_text="Reminder.", is_alert=True).should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="voice_chat_only", interaction_mode="voice", user_text="Hello", reply_text="Hello there.").should_speak)
+
+        # 3. speak_all
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="speak_all", interaction_mode="text", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="speak_all", interaction_mode="text", user_text="Explain AI, text only", reply_text="AI learns patterns.").should_speak)
+
+        # 4. explicit_only
+        self.assertFalse(decide_speech_permission(tts_enabled=True, speech_mode="explicit_only", interaction_mode="voice", user_text="Hello", reply_text="Hello there.").should_speak)
+        self.assertTrue(decide_speech_permission(tts_enabled=True, speech_mode="explicit_only", interaction_mode="text", user_text="Say that out loud", reply_text="Sure thing.").should_speak)
+
+        # Disabled TTS always silent
+        self.assertFalse(decide_speech_permission(tts_enabled=False, speech_mode="speak_all", interaction_mode="voice", user_text="Read aloud", reply_text="Hi.").should_speak)
+
+    def test_content_classification_and_separate_spoken_summary(self) -> None:
+        from ultron.core.speech_policy import classify_content_for_speech, generate_spoken_summary
+
+        code_reply = (
+            "Here is a binary search helper in Python.\n\n"
+            "```python\n"
+            "def binary_search(nums, target):\n"
+            "    lo, hi = 0, len(nums) - 1\n"
+            "    while lo <= hi:\n"
+            "        mid = (lo + hi) // 2\n"
+            "        if nums[mid] == target:\n"
+            "            return mid\n"
+            "        if nums[mid] < target:\n"
+            "            lo = mid + 1\n"
+            "        else:\n"
+            "            hi = mid - 1\n"
+            "    return -1\n"
+            "```\n"
+        )
+        self.assertTrue(classify_content_for_speech(code_reply)["code_heavy"])
+        spoken_code = generate_spoken_summary(code_reply, "Write binary search", speech_length="short")
+        self.assertNotIn("def binary_search", spoken_code)
+        self.assertNotIn("while lo", spoken_code)
+        self.assertIn("on screen", spoken_code.lower())
+
+        table_reply = "| Engine | Speed | Accuracy |\n| --- | --- | --- |\n| A | Fast | High |\n| B | Slow | Very High |"
+        self.assertTrue(classify_content_for_speech(table_reply)["table_heavy"])
+        spoken_tbl = generate_spoken_summary(table_reply, "Compare engines", speech_length="short")
+        self.assertNotIn("| --- |", spoken_tbl)
+        self.assertIn("on screen", spoken_tbl.lower())
+
+        log_reply = "2026-12-22 21:00:01 ERROR auth failed\n2026-12-22 21:00:02 WARN retrying\n2026-12-22 21:00:03 CRITICAL stopped"
+        self.assertTrue(classify_content_for_speech(log_reply)["log_heavy"])
+        self.assertIn("screen", generate_spoken_summary(log_reply, "Show logs", speech_length="short").lower())
+
+        long_reply = (
+            "Artificial intelligence enables software systems to perform tasks that usually require human judgment.\n\n"
+            "Modern machine learning trains statistical models across large datasets to recognize patterns.\n\n"
+            "• Supervised learning uses labeled examples.\n• Unsupervised learning groups unlabeled data.\n\n"
+            "The key takeaway is that AI improves prediction accuracy as it sees better data and feedback."
+        )
+        v_short = generate_spoken_summary(long_reply, "Explain AI", speech_length="very_short")
+        short = generate_spoken_summary(long_reply, "Explain AI", speech_length="short")
+        conv = generate_spoken_summary(long_reply, "Explain AI", speech_length="conversational")
+        self.assertLessEqual(len(v_short.split()), 22)
+        self.assertLessEqual(len(short.split()), 40)
+        self.assertNotEqual(short.strip(), long_reply.strip())
+        self.assertGreaterEqual(len(conv), len(v_short))
+
+        # LLM separate summary uses background=True so provider status stays untouched
+        seen_kw = {}
+
+        class _FakeLLM:
+            def has_fast_llm(self) -> bool:
+                return True
+
+            def generate(self, prompt: str, **kwargs: object) -> object:
+                seen_kw.update(kwargs)
+                return type("R", (), {"ok": True, "text": "Essentially, AI spots patterns in data and gets sharper with experience."})()
+
+        spoken_llm = generate_spoken_summary(long_reply, "Explain AI", speech_length="short", llm_router=_FakeLLM())
+        self.assertTrue(seen_kw.get("background"), "Spoken summary LLM call must pass background=True")
+        self.assertEqual(seen_kw.get("route_tier"), "fast")
+        self.assertIn("patterns in data", spoken_llm)
+
+    def test_brain_text_vs_voice_and_replay_aloud(self) -> None:
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "s.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "sr.db")
+            cfg.web.enabled = False
+            cfg.ai.provider = "offline"
+            cfg.voice.tts_enabled = True
+            cfg.voice.speech_mode = "silent_by_default"
+            brain = UltronBrain(cfg)
+            try:
+                r_text = brain.process("what is 12 * 12", interaction_mode="text")
+                self.assertFalse(r_text.should_speak)
+                self.assertEqual(r_text.speak_text, "")
+                self.assertIn("144", r_text.reply)
+
+                r_voice = brain.process("what is 12 * 12", interaction_mode="voice")
+                self.assertTrue(r_voice.should_speak)
+                self.assertTrue(bool(r_voice.speak_text))
+
+                # Explicit "read that aloud" summarizes last reply even in text mode
+                r_replay = brain.process("read that aloud", interaction_mode="text")
+                self.assertTrue(r_replay.should_speak)
+                self.assertIn("144", r_replay.speak_text)
+            finally:
+                brain.butler.close()
+
+    def test_ui_speech_settings_and_interruption(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ultron.config import UltronConfig
+        from ultron.ui import app as ui_app
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "u.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "ur.db")
+            cfg.butler.ipc_port = 52889
+            cfg.ai.provider = "offline"
+            with patch.object(ui_app, "load_config", return_value=cfg), patch.object(ui_app, "save_config"):
+                dlg = ui_app.SettingsDialog(cfg)
+                self.assertEqual(dlg.speech_mode_combo.count(), 4)
+                self.assertEqual(dlg.speech_length_combo.count(), 3)
+                dlg.speech_mode_combo.setCurrentIndex(dlg.speech_mode_combo.findData("voice_chat_only"))
+                dlg.speech_length_combo.setCurrentIndex(dlg.speech_length_combo.findData("very_short"))
+                dlg.apply_to_config()
+                self.assertEqual(cfg.voice.speech_mode, "voice_chat_only")
+                self.assertEqual(cfg.voice.speech_length, "very_short")
+                dlg._stop_voice_preview()
+
+                win = ui_app.UltronWindow()
+                try:
+                    prev_id = win._speech_turn_id
+                    with patch.object(win.voice, "barge_in") as m_barge:
+                        win._on_stop_clicked()
+                        m_barge.assert_called_once()
+                    self.assertGreater(win._speech_turn_id, prev_id)
+                    self.assertTrue(win._speech_suppressed_for_turn)
+                finally:
+                    win._force_quit = True
+                    win.close()
+
+
+class TestIntelligenceAndAutonomyUpgrade(unittest.TestCase):
+    """Verify ULTRON's Brain orchestrator, EventBus, self-correction, specialists, research citations, vision permissions, awareness, role models, and cancellation."""
+
+    def test_orchestrator_event_bus_and_self_correction(self) -> None:
+        from ultron.core.orchestrator import EventBus, UltronOrchestrator, detect_explanation_style_preference, self_check_response
+
+        bus = EventBus()
+        seen: list[dict[str, object]] = []
+        unsub = bus.subscribe(seen.append)
+        bus.subscribe(lambda _e: (_ for _ in ()).throw(RuntimeError("ui glitch")))  # isolated
+        bus.emit("research", source="test", payload={"query": "pytest"})
+        self.assertEqual(seen[-1]["event"], "research")
+        self.assertEqual(bus.last_event["state"], "research")
+        unsub()
+
+        orch = UltronOrchestrator()
+        self.assertEqual(orch.decide("hello there").primary_capability, "direct_chat")
+        self.assertEqual(orch.decide("Write a Python async rate limiter with tests").model_role, "programming")
+        self.assertEqual(orch.decide("Research latest arXiv papers on RAG and compare tradeoffs").use_web_research, True)
+        dec_multi = orch.decide("Research PostgreSQL benchmarks and write a Python migration script plus verify math")
+        self.assertTrue(dec_multi.use_specialists)
+        self.assertGreaterEqual(len(dec_multi.specialist_roles), 2)
+
+        # Self-correction catches arithmetic mistakes and contradictions
+        sc_math = self_check_response("So 12 * 12 = 148 in total.", user_text="Calculate 12 * 12", action_name="llm_chat")
+        self.assertFalse(sc_math.passed)
+        self.assertIn("math_mismatch", sc_math.quality_flags)
+        self.assertIn("144", sc_math.sanitized_text)
+
+        sc_contra = self_check_response("Caching is always faster. In fact, caching is never faster.", user_text="Compare caching", action_name="llm_chat")
+        self.assertIn("contradiction_detected", sc_contra.quality_flags)
+
+        self.assertIsNotNone(detect_explanation_style_preference("always keep answers brief"))
+
+    def test_role_model_selection_and_explicit_provider_fallback(self) -> None:
+        from ultron.config import AIConfig, MODEL_ROLES
+        from ultron.core.llm_providers import LLMRouter
+
+        self.assertIn("programming", MODEL_ROLES)
+        self.assertIn("vision", MODEL_ROLES)
+        cfg = AIConfig(
+            provider="auto",
+            groq_api_key="gsk_" + "ROLE_DUMMY_1",
+            openai_api_key="sk-" + "ROLE_DUMMY_2",
+            groq_model="openai/gpt-oss-120b",
+            role_models={"programming": "custom-coder-model"},
+            allow_provider_fallback=False,
+        )
+        r = LLMRouter(cfg)
+        self.assertEqual(r.select_model_for_role("groq", "programming")[0], "custom-coder-model")
+        self.assertEqual(r._candidate_order("auto"), ["groq"])
+        cfg.allow_provider_fallback = True
+        cfg.fallback_provider = "openai"
+        self.assertEqual(r._candidate_order("auto"), ["groq", "openai"])
+
+    def test_specialists_research_citations_vision_permissions_and_awareness(self) -> None:
+        import threading
+        from ultron.config import UltronConfig, WebConfig
+        from ultron.core.awareness import CalendarAdapter, EnvironmentAwareness, ProactiveMonitor
+        from ultron.core.brain import UltronBrain
+        from ultron.core.research import ResearchEngine, classify_source_reliability
+        from ultron.core.specialists import SpecialistCoordinator
+        from ultron.core.vision import VisionEngine
+
+        self.assertGreater(classify_source_reliability("https://docs.python.org/3/")["score"], classify_source_reliability("https://reddit.com/r/python")["score"])
+
+        class _FakeLLM:
+            def has_fast_llm(self) -> bool:
+                return True
+
+            def generate(self, prompt: str, **kwargs: object) -> object:
+                return type("R", (), {"ok": True, "model": "mock-model", "text": "Verified synthesis [1] [2].", "error": ""})()
+
+        # Research cites ONLY returned URLs
+        fake_search = {
+            "ok": True,
+            "results": [
+                {"title": "Python Docs", "url": "https://docs.python.org/3/library/asyncio.html", "snippet": "Asyncio reference."},
+                {"title": "Reddit Thread", "url": "https://reddit.com/r/Python/comments/123", "snippet": "Community discussion."},
+            ],
+        }
+        re_eng = ResearchEngine(WebConfig(enabled=True), llm_router=_FakeLLM())
+        with patch("ultron.skills.web_agent.web_search", return_value=fake_search):
+            rep = re_eng.research("python asyncio", mode="docs")
+        self.assertTrue(rep.ok)
+        self.assertEqual(rep.sources[0].domain, "docs.python.org")
+        self.assertEqual(len(rep.sources), 2)
+        self.assertIn("https://docs.python.org/3/library/asyncio.html", rep.format_markdown())
+
+        # Specialists return unified synthesis
+        sc = SpecialistCoordinator(_FakeLLM())
+        findings = sc.run_specialists("Design async cache", ["coding", "sysadmin"])
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all(f.ok for f in findings))
+        self.assertTrue(sc.synthesize("Design async cache", findings))
+
+        # Vision requires explicit permission for screen and webcam
+        ve = VisionEngine(llm_router=None, allow_screen=False, allow_webcam=False)
+        self.assertTrue(ve.capture_and_analyze_screen(permission_granted=False)["requires_permission"])
+        self.assertTrue(ve.capture_webcam_frame(permission_granted=False)["requires_permission"])
+
+        # Calendar honestly reports unavailable
+        cal = CalendarAdapter(credentials_configured=False)
+        self.assertFalse(cal.status()["connected"])
+        self.assertEqual(cal.status()["status"], "unavailable")
+
+        # Awareness, project continuity & autonomous task cancel_event
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig()
+            cfg.butler.db_path = str(Path(tmp) / "a.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "ar.db")
+            cfg.web.enabled = False
+            cfg.ai.provider = "offline"
+            brain = UltronBrain(cfg)
+            try:
+                brain.butler.subconscious.learn_fact("Working on animation easing bug", kind="fact", topic="animation")
+                brain.butler.memory.add_task("Fix animation jitter on resize")
+                r_cont = brain.process("ULTRON, continue working on the animation problem")
+                self.assertIn("animation", r_cont.reply.lower())
+
+                r_aw = brain.process("environment awareness")
+                self.assertIn("Environment Awareness", r_aw.reply)
+                r_cal = brain.process("calendar status")
+                self.assertIn("unavailable", r_cal.reply.lower())
+
+                ev = threading.Event()
+                ev.set()
+                cancel_out = brain.butler.task_runner.run_goal("check system health and save a report", cancel_event=ev)
+                self.assertEqual(cancel_out["status"], "cancelled")
+
+                pm = ProactiveMonitor(EnvironmentAwareness(brain.butler.memory), enabled=False)
+                self.assertEqual(pm.evaluate(), [])
+            finally:
+                brain.butler.close()
+
+    def test_rag_csv_spreadsheet_ingestion(self) -> None:
+        from ultron.core.rag import INDEXABLE_EXTENSIONS, extract_document_text
+
+        self.assertIn(".csv", INDEXABLE_EXTENSIONS)
+        self.assertIn(".xlsx", INDEXABLE_EXTENSIONS)
+        txt = extract_document_text(Path("sales.csv"), b"item,qty\napple,10\npear,5\n")
+        self.assertIn("apple,10", txt)
+
+
+class TestReliableResponseCompletion(unittest.TestCase):
+    def _make_brain(self, tmp: str, provider: str = "groq") -> UltronBrain:
+        cfg = UltronConfig(output_dir=tmp)
+        cfg.ai.provider = provider
+        if provider == "groq":
+            cfg.ai.groq_api_key = "gsk_" + ("test" * 8)
+            cfg.ai.groq_model = "openai/gpt-oss-120b"
+        cfg.butler.db_path = str(Path(tmp) / "ultron.db")
+        cfg.butler.rag_db_path = str(Path(tmp) / "rag.db")
+        cfg.web.enabled = False
+        cfg.voice.tts_enabled = False
+        return UltronBrain(cfg)
+
+    def test_token_budgets_and_creative_story_routing(self) -> None:
+        from ultron.core.cognition import classify_response_tier
+        from ultron.core.completion import resolve_max_output_tokens
+        from ultron.config import AIConfig
+
+        self.assertEqual(classify_response_tier("Tell me a story."), "creative")
+        self.assertEqual(classify_response_tier("Write a detailed explanation of TCP congestion control."), "creative")
+        self.assertEqual(classify_response_tier("Hi"), "fast")
+
+        ai = AIConfig(provider="groq", groq_model="openai/gpt-oss-120b")
+        story_budget = resolve_max_output_tokens(ai, "creative", "groq", "openai/gpt-oss-120b", user_text="Tell me a story.")
+        fast_budget = resolve_max_output_tokens(ai, "fast", "groq", "openai/gpt-oss-120b", user_text="Hi")
+        self.assertGreaterEqual(story_budget, 4096)
+        self.assertGreaterEqual(fast_budget, 1200)
+
+        ai_custom = AIConfig(provider="groq", groq_model="openai/gpt-oss-120b", max_output_tokens=2000)
+        self.assertEqual(resolve_max_output_tokens(ai_custom, "creative", "groq", "openai/gpt-oss-120b"), 2000)
+
+        ai_ov = AIConfig(provider="openai", openai_model="gpt-4o-mini", output_token_limits={"creative": 6000})
+        self.assertEqual(resolve_max_output_tokens(ai_ov, "creative", "openai", "gpt-4o-mini"), 6000)
+
+    def test_completion_detection_catches_truncation_without_false_positives(self) -> None:
+        from ultron.core.completion import assess_response_completion
+
+        # Clean short answers, JSON, and closed code blocks must NOT be flagged
+        self.assertTrue(assess_response_completion("42", finish_reason="stop", saw_done=True).complete)
+        self.assertTrue(assess_response_completion("Hey there—what's on your mind?", finish_reason="stop", saw_done=True).complete)
+        self.assertTrue(assess_response_completion('{"ok": true, "count": 3}', finish_reason="stop", saw_done=True).complete)
+        self.assertTrue(assess_response_completion("```python\nx = 1\n```", finish_reason="stop", saw_done=True).complete)
+
+        # Suspicious / truncated cases MUST be flagged accurately
+        pen = "The professor closed his journal, slipped the pen into"
+        r1 = assess_response_completion(pen, finish_reason="stop", saw_done=True, user_text="Tell me a story.")
+        self.assertFalse(r1.complete)
+        self.assertTrue(r1.can_continue)
+        self.assertEqual(r1.status, "truncated")
+
+        r_len = assess_response_completion("Everything ended neatly.", finish_reason="length", saw_done=True)
+        self.assertFalse(r_len.complete)
+        self.assertEqual(r_len.reason, "provider_length_limit")
+
+        r_code = assess_response_completion("Here is code:\n```python\ndef add(a, b):\n    return a + b", finish_reason="stop", saw_done=True)
+        self.assertFalse(r_code.complete)
+        self.assertEqual(r_code.reason, "unclosed_code_block")
+
+        r_list = assess_response_completion("Steps:\n1. Prepare.\n2. Build.\n3.", finish_reason="stop", saw_done=True)
+        self.assertFalse(r_list.complete)
+        self.assertEqual(r_list.reason, "incomplete_list")
+
+        r_cancel = assess_response_completion(pen, cancelled=True)
+        self.assertEqual(r_cancel.status, "cancelled")
+        self.assertFalse(r_cancel.truncated)
+
+        r_eof = assess_response_completion(
+            "A long explanation that suddenly stopped right in the middle of explaining how the packet",
+            finish_reason="",
+            saw_done=False,
+        )
+        self.assertFalse(r_eof.complete)
+        self.assertEqual(r_eof.status, "stream_interrupted")
+
+    def test_story_and_code_auto_continuation_without_duplication(self) -> None:
+        from ultron.core.completion import StreamingOverlapBuffer
+
+        partial = "The professor closed his journal, slipped the pen into"
+        cont = "slipped the pen into his coat pocket, turned off the lantern, and locked the archive door behind him."
+        buf = StreamingOverlapBuffer(partial)
+        emitted = [buf.feed(cont[:30]), buf.feed(cont[30:]), buf.flush()]
+        self.assertNotIn("slipped the pen into slipped the pen into", partial + "".join(emitted))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = self._make_brain(tmp)
+            try:
+                calls = {"n": 0}
+
+                def fake_stream(*args, **kwargs):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "length", "saw_done": True, "truncated": True,
+                        }
+                        yield partial
+                    else:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "stop", "saw_done": True, "truncated": False,
+                        }
+                        yield cont
+
+                streamed_out: list[str] = []
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_stream):
+                    res = brain.process("Tell me a story.", on_stream_chunk=streamed_out.append)
+
+                self.assertEqual(res.completion_status, "completed")
+                self.assertTrue(res.recovered)
+                self.assertFalse(res.truncated)
+                self.assertEqual(res.continuation_attempts, 1)
+                self.assertEqual(res.reply.count("slipped the pen into"), 1)
+                self.assertIn("locked the archive door behind him.", res.reply)
+                self.assertEqual("".join(streamed_out).count("slipped the pen into"), 1)
+
+                # Unclosed code block auto-recovery
+                calls["n"] = 0
+
+                def fake_code_stream(*args, **kwargs):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "length", "saw_done": True, "truncated": True,
+                        }
+                        yield "```python\ndef greet(name):\n"
+                    else:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "stop", "saw_done": True, "truncated": False,
+                        }
+                        yield "```python\n    return f'Hello, {name}!'\n```\nAll done."
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_code_stream):
+                    code_res = brain.process("Write a Python greet function.", on_stream_chunk=lambda _c: None)
+
+                self.assertEqual(code_res.completion_status, "completed")
+                self.assertTrue(code_res.recovered)
+                self.assertEqual(code_res.reply.count("```"), 2)
+                self.assertIn("All done.", code_res.reply)
+            finally:
+                brain.butler.close()
+
+    def test_network_failure_exhaustion_user_cancel_and_manual_continue(self) -> None:
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = self._make_brain(tmp)
+            try:
+                # 1. Stream interrupted + failed recovery -> honest notice + manual 'continue' succeeds
+                state = {"n": 0}
+
+                def fake_drop_then_fail(*args, **kwargs):
+                    state["n"] += 1
+                    if state["n"] == 1:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": False, "error_kind": "network", "error": "Connection reset", "saw_done": False, "truncated": True,
+                        }
+                        yield "The ship drifted quietly toward"
+                    elif state["n"] == 2:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": False, "error_kind": "network", "error": "Still offline", "saw_done": False,
+                        }
+                        return
+                    else:
+                        brain.butler.llm.last_request_meta = {
+                            "provider": "groq", "model": "openai/gpt-oss-120b",
+                            "ok": True, "finish_reason": "stop", "saw_done": True, "truncated": False,
+                        }
+                        yield "the glowing harbor and finally anchored safely."
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_drop_then_fail):
+                    broken = brain.process("Tell me a story.", on_stream_chunk=lambda _c: None)
+                    self.assertEqual(broken.completion_status, "stream_interrupted")
+                    self.assertTrue(broken.truncated)
+                    self.assertTrue(broken.can_continue)
+                    self.assertIn("Response interrupted before completion", broken.reply)
+                    self.assertIn("The ship drifted quietly toward", broken.reply)
+
+                    resumed = brain.process("continue", on_stream_chunk=lambda _c: None)
+                    self.assertEqual(resumed.completion_status, "completed")
+                    self.assertIn("anchored safely.", resumed.reply)
+
+                # 2. User cancellation stays distinct from error/truncation and does NOT auto-continue
+                ev = threading.Event()
+                cancel_calls = {"n": 0}
+
+                def fake_cancel_stream(*args, **kwargs):
+                    cancel_calls["n"] += 1
+                    yield "Partial text before stop"
+                    ev.set()
+                    yield "Should not arrive"
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_cancel_stream):
+                    cancelled = brain.process("Tell me a story.", on_stream_chunk=lambda _c: None, cancel_event=ev)
+                self.assertEqual(cancelled.completion_status, "cancelled")
+                self.assertFalse(cancelled.truncated)
+                self.assertEqual(cancel_calls["n"], 1)
+
+                # 3. Output-token exhaustion stops cleanly at max_continuation_attempts
+                brain.config.ai.max_continuation_attempts = 2
+                ex_calls = {"n": 0}
+
+                def fake_exhaust(*args, **kwargs):
+                    ex_calls["n"] += 1
+                    brain.butler.llm.last_request_meta = {
+                        "provider": "groq", "model": "openai/gpt-oss-120b",
+                        "ok": True, "finish_reason": "length", "saw_done": True, "truncated": True,
+                    }
+                    yield f"Part {ex_calls['n']} kept going and"
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_stream", side_effect=fake_exhaust):
+                    exhausted = brain.process("Tell me a very long story.", on_stream_chunk=lambda _c: None)
+                self.assertEqual(ex_calls["n"], 3)  # 1 initial + 2 retries
+                self.assertEqual(exhausted.completion_status, "truncated")
+                self.assertTrue(exhausted.truncated)
+                self.assertTrue(exhausted.can_continue)
+                self.assertIn("Part 1", exhausted.reply)
+                self.assertIn("Part 3", exhausted.reply)
+            finally:
+                brain.butler.close()
+
+    def test_claude_stream_bugfix_and_midstream_disconnect_metadata(self) -> None:
+        from ultron.config import AIConfig
+        from ultron.core.llm_providers import LLMRouter
+
+        # Verify Claude streaming works (previously unreachable dead code)
+        class _FakeSSE:
+            def __init__(self, lines, status_code=200, raise_after=None):
+                self._lines = lines
+                self.status_code = status_code
+                self.ok = status_code == 200
+                self.encoding = "utf-8"
+                self._raise_after = raise_after
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def iter_lines(self, decode_unicode=True):
+                for i, ln in enumerate(self._lines):
+                    if self._raise_after is not None and i == self._raise_after:
+                        raise ConnectionResetError("peer reset connection")
+                    yield ln
+
+        claude_router = LLMRouter(AIConfig(provider="claude", anthropic_api_key="sk-ant-" + ("a" * 24)))
+        claude_sse = _FakeSSE([
+            'data: {"type":"content_block_delta","delta":{"text":"Hello from "}}',
+            'data: {"type":"content_block_delta","delta":{"text":"Claude."}}',
+            'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+            'data: {"type":"message_stop"}',
+        ])
+        with patch("ultron.core.llm_providers.requests.post", return_value=claude_sse):
+            out = "".join(claude_router.generate_stream("Hi", route_tier="fast"))
+        self.assertEqual(out, "Hello from Claude.")
+        self.assertTrue(claude_router.last_request_meta["ok"])
+        self.assertEqual(claude_router.last_request_meta["finish_reason"], "end_turn")
+        self.assertTrue(claude_router.last_request_meta["saw_done"])
+
+        # Verify Groq mid-stream disconnect sets ok=False, saw_done=False, truncated=True
+        groq_router = LLMRouter(AIConfig(provider="groq", groq_api_key="gsk_" + ("b" * 24)))
+        broken_sse = _FakeSSE(
+            ['data:{"choices":[{"delta":{"content":"First half "}}]}', 'data: ignored'],
+            raise_after=1,
+        )
+        with patch("ultron.core.llm_providers.requests.post", return_value=broken_sse):
+            partial = "".join(groq_router.generate_stream("Tell me a story."))
+        self.assertEqual(partial, "First half ")
+        self.assertFalse(groq_router.last_request_meta["ok"])
+        self.assertFalse(groq_router.last_request_meta["saw_done"])
+        self.assertTrue(groq_router.last_request_meta["truncated"])
+        self.assertFalse(groq_router.last_request_meta["cancelled"])
+
+    def test_nonstream_fallback_recovers_truncated_response(self) -> None:
+        from ultron.core.llm_providers import LLMResult
+
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = self._make_brain(tmp)
+            try:
+                calls = {"n": 0}
+
+                def fake_gen(*args, **kwargs):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        return LLMResult(
+                            ok=True, provider="groq", model="openai/gpt-oss-120b",
+                            text="She opened the sealed envelope and read",
+                            finish_reason="length", saw_done=True, truncated=True,
+                        )
+                    return LLMResult(
+                        ok=True, provider="groq", model="openai/gpt-oss-120b",
+                        text="sealed envelope and read the single line written in blue ink: Come home.",
+                        finish_reason="stop", saw_done=True, truncated=False,
+                    )
+
+                with patch.object(brain.butler.llm, "has_fast_llm", return_value=True), \
+                     patch.object(brain.butler.llm, "generate_messages", side_effect=fake_gen):
+                    res = brain.process("Tell me a story.")  # on_stream_chunk=None -> non-stream path
+                self.assertEqual(res.completion_status, "completed")
+                self.assertTrue(res.recovered)
+                self.assertEqual(res.reply.count("read"), 1)
+                self.assertIn("Come home.", res.reply)
+            finally:
+                brain.butler.close()
 
 
 if __name__ == "__main__":

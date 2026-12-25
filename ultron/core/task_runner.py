@@ -83,6 +83,7 @@ class AutonomousTaskRunner:
         goal: str,
         on_progress: Callable[[dict[str, Any]], None] | None = None,
         max_steps: int = 6,
+        cancel_event: Any = None,
     ) -> dict[str, Any]:
         """Autonomously plan, execute tools, observe outputs, and complete a multi-step goal."""
         max_steps = max(1, min(20, int(max_steps)))
@@ -106,8 +107,8 @@ class AutonomousTaskRunner:
         self.memory.log_subconscious_event("GOAL", f"Started autonomous goal #{run_id}: {clean_goal[:90]}")
 
         if self.llm is not None and hasattr(self.llm, "has_fast_llm") and self.llm.has_fast_llm():
-            return self._run_llm_react_loop(run_id, clean_goal, on_progress=on_progress, max_steps=max_steps)
-        return self._run_deterministic_plan(run_id, clean_goal, on_progress=on_progress)
+            return self._run_llm_react_loop(run_id, clean_goal, on_progress=on_progress, max_steps=max_steps, cancel_event=cancel_event)
+        return self._run_deterministic_plan(run_id, clean_goal, on_progress=on_progress, cancel_event=cancel_event)
 
     def _emit_progress(
         self,
@@ -139,6 +140,7 @@ class AutonomousTaskRunner:
         goal: str,
         on_progress: Callable[[dict[str, Any]], None] | None,
         max_steps: int,
+        cancel_event: Any = None,
     ) -> dict[str, Any]:
         sub_ctx = self.subconscious.recall_context(goal, limit=6)
         proj = None
@@ -183,6 +185,22 @@ class AutonomousTaskRunner:
         llm_aborted = False
 
         for idx in range(1, max_steps + 1):
+            if cancel_event is not None and cancel_event.is_set():
+                msg = f"Autonomous goal #{run_id} cancelled after {len(steps)} step(s)."
+                self.memory.update_goal_run(run_id, status="cancelled", plan=plan, steps=steps, final_reply=msg)
+                self._emit_progress(on_progress, run_id, goal, "cancelled", plan, steps)
+                return {
+                    "ok": False,
+                    "run_id": run_id,
+                    "goal": goal,
+                    "status": "cancelled",
+                    "plan": plan,
+                    "steps": steps,
+                    "message": msg,
+                    "speak_text": "Autonomous task stopped.",
+                    "artifacts": artifacts,
+                    "sources": sources,
+                }
             prompt = "\n\n".join(scratchpad) + f"\n\nStep {idx}/{max_steps} decision (JSON only):"
             res = self.llm.generate(prompt, system_prompt=system_prompt, temperature=0.1, max_tokens=700)
             if not res.ok:
@@ -301,6 +319,7 @@ class AutonomousTaskRunner:
         run_id: str,
         goal: str,
         on_progress: Callable[[dict[str, Any]], None] | None,
+        cancel_event: Any = None,
     ) -> dict[str, Any]:
         """Decompose and execute multi-step goals deterministically without requiring an external LLM key."""
         clauses = [
@@ -419,6 +438,22 @@ class AutonomousTaskRunner:
         outputs: list[str] = []
 
         for idx, (title, tool_name, args) in enumerate(planned_ops, 1):
+            if cancel_event is not None and cancel_event.is_set():
+                msg = f"Autonomous goal #{run_id} cancelled after {len(steps)} step(s)."
+                self.memory.update_goal_run(run_id, status="cancelled", plan=plan, steps=steps, final_reply=msg)
+                self._emit_progress(on_progress, run_id, goal, "cancelled", plan, steps)
+                return {
+                    "ok": False,
+                    "run_id": run_id,
+                    "goal": goal,
+                    "status": "cancelled",
+                    "plan": plan,
+                    "steps": steps,
+                    "message": msg,
+                    "speak_text": "Autonomous task stopped.",
+                    "artifacts": artifacts,
+                    "sources": sources,
+                }
             step_rec: dict[str, Any] = {
                 "step": idx,
                 "title": title,

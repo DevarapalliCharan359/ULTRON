@@ -303,6 +303,13 @@ class AIButler:
                 "status_code": int(getattr(res, "status_code", 200) or 200),
                 "error_kind": "",
                 "message": res.text,
+                "finish_reason": str(getattr(res, "finish_reason", "") or ""),
+                "saw_done": bool(getattr(res, "saw_done", True)),
+                "truncated": bool(getattr(res, "truncated", False)),
+                "reasoning_tokens": int(getattr(res, "reasoning_tokens", 0) or 0),
+                "messages_used": msgs,
+                "system_prompt_used": sys_prompt,
+                "temperature_used": temp,
             }
         return {
             "ok": False,

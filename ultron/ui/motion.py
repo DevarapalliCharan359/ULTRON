@@ -174,7 +174,7 @@ class MotionButton(QPushButton):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        tint = QColor("#a69aff")
+        tint = QColor("#bd4650")
         tint.setAlpha(int(34 * self._highlight))
         gradient = QLinearGradient(0, 0, 0, self.height())
         gradient.setColorAt(0, tint)
@@ -215,7 +215,7 @@ def personality_icon(color: str, variant: int) -> QIcon:
     return QIcon(pixmap)
 
 
-def interface_icon(name: str, color: str = "#a69aff") -> QIcon:
+def interface_icon(name: str, color: str = "#bd4650") -> QIcon:
     """Draw a consistent set of small outline controls."""
     pixmap = QPixmap(24, 24)
     pixmap.fill(Qt.GlobalColor.transparent)

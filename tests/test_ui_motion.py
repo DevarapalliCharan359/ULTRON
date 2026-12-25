@@ -13,7 +13,7 @@ from unittest.mock import PropertyMock, patch
 
 from PySide6.QtCore import QAbstractAnimation, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTabWidget
 
 from ultron.config import UltronConfig
 from ultron.core.brain import BrainResponse
@@ -97,7 +97,9 @@ class TestDesktopMotion(unittest.TestCase):
         button.close()
 
         bar = VoiceWaveformBar()
+        self.assertFalse(bar.isVisible(), "idle voice visualizer should not occupy the composer")
         bar.set_mode("listening")
+        self.assertTrue(bar.isVisible())
         self.assertFalse(bar._timer.isActive())
         bar.set_audio_level(0.0)
         for _ in range(10):
@@ -112,6 +114,11 @@ class TestDesktopMotion(unittest.TestCase):
         bar.set_reduced_motion(True)
         bar.set_window_active(True)
         self.assertFalse(bar._timer.isActive())
+        bar.set_mode("off", "Voice Standby")
+        self.assertFalse(bar.isVisible(), "standby must hide the voice visualizer")
+        bar.show()
+        bar.set_mode("off")
+        self.assertFalse(bar.isVisible(), "an off state must hide it even when already off")
         bar.close()
 
     def test_settings_preserve_personality_and_memory(self) -> None:
@@ -120,8 +127,9 @@ class TestDesktopMotion(unittest.TestCase):
              patch("ultron.ui.app.save_config"):
             dialog = SettingsDialog(cfg)
             labels = [dialog.settings_tabs.tabText(i) for i in range(dialog.settings_tabs.count())]
-            for label in ("General", "Appearance", "AI Models", "Memory", "Performance", "Personality", "Voice"):
+            for label in ("General", "Appearance", "AI Models", "Memory", "Avatar", "Performance", "Personality", "Voice"):
                 self.assertIn(label, labels)
+            self.assertEqual(dialog.settings_tabs.tabPosition(), QTabWidget.TabPosition.West)
             for index in range(dialog.settings_tabs.count()):
                 dialog.settings_tabs.setCurrentIndex(index)
                 self.assertEqual(dialog.settings_tabs.currentIndex(), index)
@@ -200,7 +208,8 @@ class TestDesktopMotion(unittest.TestCase):
           })()
         """)
         self.assertEqual(observed["captions"], [
-            "Ready", "Listening", "Thinking", "Responding", "Speaking", "Working", "Complete", "Needs attention"
+                "Ready", "Listening", "Processing", "Thinking", "Researching", "Responding",
+                "Speaking", "Interrupted", "Working", "Complete", "Needs attention"
         ])
         self.assertEqual(observed["level"], "0.75")
         self.assertTrue(observed["reduced"])
@@ -227,7 +236,12 @@ class TestDesktopMotion(unittest.TestCase):
                 for part in ("A ", "streamed ", "answer."):
                     kwargs["on_stream_chunk"](part)
                     time.sleep(0.06)
-                return BrainResponse(reply="A streamed answer.", speak_text="A streamed answer.")
+                is_voice = kwargs.get("interaction_mode") == "voice"
+                return BrainResponse(
+                    reply="A streamed answer.",
+                    speak_text="A streamed answer." if is_voice else "",
+                    should_speak=is_voice,
+                )
 
             stack.enter_context(patch("ultron.ui.app.load_config", return_value=cfg))
             stack.enter_context(patch("ultron.ui.app.save_config"))
@@ -241,6 +255,7 @@ class TestDesktopMotion(unittest.TestCase):
             self.wait_until(lambda: window.chat_view._ready)
             self.assertFalse(window.windowIcon().isNull())
             self.assertTrue(window.core_orb.isVisible())
+            self.assertFalse(window.voice_bar.isVisible(), "standby audio should not reserve composer space")
             window.sidebar_btn.click()
             self.assertEqual(window.sidebar._width_anim.state(), QAbstractAnimation.State.Running)
             self.wait_until(lambda: not window.sidebar.isVisible())
@@ -257,22 +272,16 @@ class TestDesktopMotion(unittest.TestCase):
             self.assertIn("\n", window.input_box.toPlainText())
             window.input_box.clear()
             window.input_box.setPlainText("Hello")
-            voice_submissions = []
-            def queue_voice(text, **kwargs):
-                voice_submissions.append((text, kwargs))
-                return 1
-            with patch.object(window.voice, "feed_stream", side_effect=queue_voice), \
-                 patch.object(type(window.voice), "is_speaking", new_callable=PropertyMock,
-                              side_effect=lambda: bool(voice_submissions)):
+            spoken_calls = []
+            with patch.object(window, "_speak_async", side_effect=lambda txt, **kw: spoken_calls.append(txt)):
                 window.send_btn.click()
                 self.wait_until(lambda: window._cancel_event is None)
-                self.assertEqual(window.core_orb.state, "responding", "queued voice is not marked speaking until output audio starts")
-                window._set_audio_level(0.65)
-                self.assertEqual(window.core_orb.state, "speaking", "live output audio should activate the speaking state")
-            self.assertGreaterEqual(len(voice_submissions), 1)
-            self.assertEqual(voice_submissions[-1][0], "A streamed answer.")
-            self.assertTrue(voice_submissions[-1][1]["final"])
+            self.assertEqual(spoken_calls, [], "Default typed text chat must remain silent")
             self.assertEqual(window.chat_view.message_count(), 2)
+            with patch.object(window, "_speak_async", side_effect=lambda txt, **kw: spoken_calls.append(txt)):
+                window._submit_text("Hello by voice", interaction_mode="voice")
+                self.wait_until(lambda: window._cancel_event is None)
+            self.assertEqual(spoken_calls, ["A streamed answer."])
             original = window.brain.session_id
             window.brain.butler.memory.log_message("user", "Find this conversation", original)
             window._new_chat()
