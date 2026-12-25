@@ -1440,8 +1440,8 @@ class FilesystemTool:
             return self.read_file(
                 str(args.get("path") or ""),
                 start_line=int(args.get("start_line") or 1),
-                end_line=int(args.get("end_line") or 180),
-                max_chars=6500,
+                end_line=int(args.get("end_line") or 140),
+                max_chars=3200,
             )
         if t_name == "fs_search_files":
             return self.search_files(
@@ -1451,7 +1451,7 @@ class FilesystemTool:
                 extensions=args.get("extensions") if isinstance(args.get("extensions"), list) else None,
             )
         if t_name == "fs_extract_document":
-            return self.extract_document_content(str(args.get("path") or ""), max_chars=6500)
+            return self.extract_document_content(str(args.get("path") or ""), max_chars=3200)
         if t_name == "fs_get_metadata":
             return self.get_file_metadata(str(args.get("path") or ""))
         if t_name == "fs_inspect_project":

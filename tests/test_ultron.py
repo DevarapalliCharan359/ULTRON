@@ -6033,6 +6033,21 @@ class TestWindowsFilesystemTool(unittest.TestCase):
                 del_res = b.process(f'delete "{proj / "main.py"}"')
                 self.assertIn("read-only mode", del_res.reply.lower())
                 self.assertTrue((proj / "main.py").is_file())
+
+                # Dynamic markdown fence prevents inner ```mermaid blocks from breaking fallback output
+                fenced = b._format_fs_result_fallback(
+                    "fs_read_file",
+                    {
+                        "ok": True,
+                        "path": str(proj / "ARCHITECTURE.md"),
+                        "start_line": 1,
+                        "end_line": 5,
+                        "total_lines": 5,
+                        "secrets_redacted": 0,
+                        "content": "```mermaid\nflowchart TD\nA-->B\n```",
+                    },
+                )
+                self.assertIn("````\n```mermaid", fenced)
             finally:
                 b.butler.close()
 
