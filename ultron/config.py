@@ -13,6 +13,9 @@ CONFIG_PATH = CONFIG_DIR / "config.json"
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 DEFAULT_DB_PATH = CONFIG_DIR / "ultron.db"
 DEFAULT_RAG_DB_PATH = CONFIG_DIR / "rag.db"
+DEFAULT_ALLOWED_DIRS: list[str] = [
+    r"C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron",
+]
 
 
 def is_placeholder_secret(value: str | None) -> bool:
@@ -262,6 +265,21 @@ class AwarenessConfig:
 
 
 @dataclass
+class FilesystemConfig:
+    """Permission-gated local Windows filesystem access configuration (read-only by default)."""
+
+    enabled: bool = True
+    read_only: bool = True
+    allowed_directories: list[str] = field(default_factory=lambda: list(DEFAULT_ALLOWED_DIRS))
+    max_file_bytes: int = 2 * 1024 * 1024
+    max_read_chars: int = 12000
+    max_list_entries: int = 200
+    max_search_results: int = 60
+    max_analyze_files: int = 120
+    confirm_writes: bool = True
+
+
+@dataclass
 class UltronConfig:
     """Root application configuration."""
 
@@ -276,6 +294,7 @@ class UltronConfig:
     mcp: MCPConfig = field(default_factory=MCPConfig)
     appearance: AppearanceConfig = field(default_factory=AppearanceConfig)
     awareness: AwarenessConfig = field(default_factory=AwarenessConfig)
+    filesystem: FilesystemConfig = field(default_factory=FilesystemConfig)
 
 
 def _merge_dataclass(cls: type, data: Any) -> Any:
@@ -339,10 +358,21 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
                 cfg.mcp = _merge_dataclass(MCPConfig, raw.get("mcp"))
                 cfg.appearance = _merge_dataclass(AppearanceConfig, raw.get("appearance"))
                 cfg.awareness = _merge_dataclass(AwarenessConfig, raw.get("awareness"))
+                cfg.filesystem = _merge_dataclass(FilesystemConfig, raw.get("filesystem"))
         except (OSError, ValueError, TypeError):
             pass
 
     cfg.ai.rag_top_k = max(1, min(50, int(cfg.ai.rag_top_k or 4)))
+    if not isinstance(cfg.filesystem.allowed_directories, list):
+        cfg.filesystem.allowed_directories = list(DEFAULT_ALLOWED_DIRS)
+    cfg.filesystem.allowed_directories = [
+        str(d).strip() for d in cfg.filesystem.allowed_directories if str(d).strip()
+    ]
+    cfg.filesystem.max_file_bytes = max(16 * 1024, min(25 * 1024 * 1024, int(cfg.filesystem.max_file_bytes or 2 * 1024 * 1024)))
+    cfg.filesystem.max_read_chars = max(1000, min(64000, int(cfg.filesystem.max_read_chars or 12000)))
+    cfg.filesystem.max_list_entries = max(10, min(1000, int(cfg.filesystem.max_list_entries or 200)))
+    cfg.filesystem.max_search_results = max(5, min(300, int(cfg.filesystem.max_search_results or 60)))
+    cfg.filesystem.max_analyze_files = max(10, min(500, int(cfg.filesystem.max_analyze_files or 120)))
     if not str(cfg.ai.ollama_url).strip():
         cfg.ai.ollama_url = AIConfig.ollama_url
     cfg.web.timeout_sec = max(1, min(120, int(cfg.web.timeout_sec or 15)))

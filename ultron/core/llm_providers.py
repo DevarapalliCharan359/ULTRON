@@ -46,6 +46,7 @@ class LLMResult:
     stream_error: str = ""
     usage: dict[str, Any] = field(default_factory=dict)
     reasoning_tokens: int = 0
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
 
 
 _RETRY_STATUS = {408, 429, 500, 502, 503, 529}
@@ -521,6 +522,191 @@ class LLMRouter:
             route_tier=route_tier,
         )
 
+    def generate_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]],
+        tool_executor: Any,
+        system_prompt: str = "",
+        provider_override: str = "",
+        temperature: float = 0.2,
+        max_tokens: int = 2400,
+        route_tier: str = "smart",
+        max_rounds: int = 5,
+        max_tool_result_chars: int = 6500,
+    ) -> dict[str, Any]:
+        """Run an OpenAI/Groq-compatible function/tool-calling loop executing real backend Python tools."""
+        selected = (provider_override or self.config.provider or "auto").lower().strip()
+        if selected == "offline":
+            self.connection_status = STATUS_DISCONNECTED
+            return {"ok": False, "provider": "offline", "model": "", "error": "AI provider is set to offline.", "tool_trace": []}
+        order = [p for p in self._candidate_order(selected) if p in {"groq", "openai"}]
+        if not order:
+            return {
+                "ok": False,
+                "provider": selected,
+                "model": "",
+                "error": f"Active provider '{selected}' does not support OpenAI-style function calling.",
+                "tool_trace": [],
+            }
+
+        convo: list[dict[str, Any]] = [dict(m) for m in messages if isinstance(m, dict)]
+        tool_trace: list[dict[str, Any]] = []
+        last_res: LLMResult | None = None
+        last_provider = order[0]
+        last_model = ""
+
+        def _compact_tool_json(payload: Any) -> str:
+            raw = json.dumps(payload, ensure_ascii=False)
+            if len(raw) <= max_tool_result_chars:
+                return raw
+            if isinstance(payload, dict):
+                slim = dict(payload)
+                if isinstance(slim.get("content"), str) and len(slim["content"]) > max_tool_result_chars // 2:
+                    slim["content"] = slim["content"][: max_tool_result_chars // 2] + "\n...[truncated for context budget]"
+                    slim["truncated_for_context"] = True
+                elif isinstance(slim.get("entries"), list) and len(slim["entries"]) > 60:
+                    slim["entries"] = slim["entries"][:60]
+                    slim["truncated_for_context"] = True
+                elif isinstance(slim.get("matches"), list) and len(slim["matches"]) > 30:
+                    slim["matches"] = slim["matches"][:30]
+                    slim["truncated_for_context"] = True
+                elif isinstance(slim.get("tree"), str) and len(slim["tree"]) > max_tool_result_chars // 2:
+                    slim["tree"] = slim["tree"][: max_tool_result_chars // 2] + "\n...[truncated]"
+                    slim["truncated_for_context"] = True
+                raw2 = json.dumps(slim, ensure_ascii=False)
+                if len(raw2) <= max_tool_result_chars:
+                    return raw2
+            return json.dumps(
+                {
+                    "ok": bool(payload.get("ok")) if isinstance(payload, dict) else True,
+                    "truncated_for_context": True,
+                    "preview": raw[: max(500, max_tool_result_chars - 200)],
+                },
+                ensure_ascii=False,
+            )
+
+        for round_idx in range(max(1, int(max_rounds))):
+            is_final_forced = (round_idx == max_rounds - 1) and bool(tool_trace)
+            round_tools = None if is_final_forced else tools
+            round_choice = None if is_final_forced else "auto"
+            res: LLMResult | None = None
+            for prov in order:
+                if not self._is_provider_configured(prov) and selected == "auto":
+                    continue
+                self.connection_status = STATUS_CONNECTING
+                t0 = time.perf_counter()
+                res = self._call_single(
+                    prov,
+                    prompt="",
+                    system_prompt=system_prompt,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    allow_unconfigured_skip=False,
+                    messages=convo,
+                    route_tier=route_tier,
+                    tools=round_tools,
+                    tool_choice=round_choice,
+                )
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                self._record_request(
+                    provider=res.provider,
+                    model=res.model,
+                    requested_provider=selected,
+                    requested_model=res.requested_model or res.model,
+                    stream=False,
+                    first_token_ms=elapsed_ms if res.ok else 0.0,
+                    total_ms=elapsed_ms,
+                    ok=res.ok,
+                    status_code=res.status_code,
+                    error_kind=res.error_kind,
+                    error=res.error,
+                    finish_reason=res.finish_reason,
+                    saw_done=res.saw_done,
+                    truncated=res.truncated,
+                    reasoning_tokens=res.reasoning_tokens,
+                    update_status=True,
+                )
+                last_res = res
+                last_provider = res.provider
+                last_model = res.model
+                if res.ok:
+                    order = [prov]  # Stay on the same provider within one multi-round tool conversation
+                    break
+            if res is None or not res.ok:
+                return {
+                    "ok": False,
+                    "provider": last_provider,
+                    "model": last_model,
+                    "error": res.error if res else "No tool-capable LLM backend available.",
+                    "error_kind": res.error_kind if res else "",
+                    "status_code": res.status_code if res else 0,
+                    "tool_trace": tool_trace,
+                }
+
+            if not res.tool_calls:
+                return {
+                    "ok": True,
+                    "provider": res.provider,
+                    "model": res.model,
+                    "text": res.text,
+                    "finish_reason": res.finish_reason,
+                    "saw_done": res.saw_done,
+                    "truncated": res.truncated,
+                    "reasoning_tokens": res.reasoning_tokens,
+                    "tool_trace": tool_trace,
+                }
+
+            # Append assistant tool_calls message and execute every real tool request
+            convo.append(
+                {
+                    "role": "assistant",
+                    "content": res.text or None,
+                    "tool_calls": res.tool_calls,
+                }
+            )
+            for tc in res.tool_calls:
+                call_id = str(tc.get("id") or f"call_{len(tool_trace) + 1}")
+                fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                fn_name = str(fn.get("name") or "")
+                fn_args = fn.get("arguments") or "{}"
+                try:
+                    t_res = tool_executor(fn_name, fn_args)
+                except Exception as exc:
+                    t_res = {"ok": False, "error_kind": "tool_exception", "error": sanitize_log_text(exc, 240)}
+                if not isinstance(t_res, dict):
+                    t_res = {"ok": True, "result": str(t_res)}
+                tool_trace.append(
+                    {
+                        "id": call_id,
+                        "name": fn_name,
+                        "arguments": fn_args if isinstance(fn_args, str) else json.dumps(fn_args, ensure_ascii=False),
+                        "ok": bool(t_res.get("ok")),
+                        "error_kind": str(t_res.get("error_kind") or ""),
+                        "path": str(t_res.get("path") or t_res.get("root") or ""),
+                        "result": t_res,
+                    }
+                )
+                convo.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": fn_name,
+                        "content": _compact_tool_json(t_res),
+                    }
+                )
+
+        # Fallback if the last round still returned tool calls: synthesize strictly from tool_trace
+        return {
+            "ok": bool(last_res and last_res.text),
+            "provider": last_provider,
+            "model": last_model,
+            "text": (last_res.text if last_res else ""),
+            "error": "" if (last_res and last_res.text) else "Tool loop reached max rounds without final summary.",
+            "tool_trace": tool_trace,
+        }
+
     def generate(
         self,
         prompt: str,
@@ -607,6 +793,8 @@ class LLMRouter:
         messages: list[dict[str, str]] | None = None,
         route_tier: str = "normal",
         background: bool = False,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
     ) -> LLMResult:
         if provider == "groq":
             g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
@@ -619,7 +807,16 @@ class LLMRouter:
                     requested_model=g_model,
                     error="" if allow_unconfigured_skip else "GROQ_API_KEY is missing or still set to placeholder text in .env.",
                 )
-            return self._call_groq(prompt, system_prompt, temperature, max_tokens, messages=messages, route_tier=route_tier)
+            return self._call_groq(
+                prompt,
+                system_prompt,
+                temperature,
+                max_tokens,
+                messages=messages,
+                route_tier=route_tier,
+                tools=tools,
+                tool_choice=tool_choice,
+            )
 
         if provider == "claude":
             if not self.config.anthropic_api_key.strip():
@@ -634,7 +831,16 @@ class LLMRouter:
         if provider == "openai":
             if not self.config.openai_api_key.strip():
                 return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error="" if allow_unconfigured_skip else "OpenAI API key not configured.")
-            return self._call_openai(prompt, system_prompt, temperature, max_tokens, messages=messages, route_tier=route_tier)
+            return self._call_openai(
+                prompt,
+                system_prompt,
+                temperature,
+                max_tokens,
+                messages=messages,
+                route_tier=route_tier,
+                tools=tools,
+                tool_choice=tool_choice,
+            )
 
         if provider == "ollama":
             return self._call_ollama(prompt, system_prompt, temperature, messages=messages, max_tokens=max_tokens)
@@ -674,9 +880,11 @@ class LLMRouter:
         system_prompt: str,
         temperature: float,
         max_tokens: int,
-        messages: list[dict[str, str]] | None = None,
+        messages: list[dict[str, Any]] | None = None,
         route_tier: str = "normal",
         background: bool = False,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
     ) -> LLMResult:
         """Call Groq's official OpenAI-compatible chat completions endpoint (never OpenAI Responses API)."""
         base = self._validate_http_base(getattr(self.config, "groq_base_url", "https://api.groq.com/openai/v1"))
@@ -687,20 +895,25 @@ class LLMRouter:
         if not g_key or is_placeholder_secret(g_key):
             return LLMResult(ok=False, provider="groq", model=g_model, requested_model=g_model, error="GROQ_API_KEY is missing or still set to placeholder text in .env.")
         url = f"{base}/chat/completions"
-        msg_list = [{"role": "system", "content": system_prompt}] if system_prompt else []
+        msg_list: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt else []
         msg_list.extend(messages or [{"role": "user", "content": prompt}])
+        payload: dict[str, Any] = {
+            "model": g_model,
+            "messages": msg_list,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if tools:
+            payload["tools"] = tools
+            if tool_choice is not None:
+                payload["tool_choice"] = tool_choice
         last_err = ""
         for attempt in range(2):
             try:
                 resp = self._post(
                     url,
                     headers={"Authorization": f"Bearer {g_key}", "Content-Type": "application/json"},
-                    json={
-                        "model": g_model,
-                        "messages": msg_list,
-                        "temperature": temperature,
-                        "max_tokens": max_tokens,
-                    },
+                    json=payload,
                     timeout=self._request_timeout(),
                 )
                 status = int(getattr(resp, "status_code", 200 if getattr(resp, "ok", False) else 0) or 0)
@@ -725,19 +938,22 @@ class LLMRouter:
                 msg_obj = first.get("message") or {}
                 fr = str(first.get("finish_reason") or "").strip().lower()
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                raw_tcs = msg_obj.get("tool_calls") if isinstance(msg_obj.get("tool_calls"), list) else []
                 txt = str(msg_obj.get("content") or "").strip()
+                has_ok = bool(txt or raw_tcs)
                 return LLMResult(
-                    ok=bool(txt),
+                    ok=has_ok,
                     provider="groq",
                     model=g_model,
                     requested_model=g_model,
                     text=txt,
-                    error="" if txt else "Empty response content from Groq.",
+                    error="" if has_ok else "Empty response content from Groq.",
                     finish_reason=fr,
                     saw_done=True,
                     truncated=(fr in TRUNCATION_FINISH_REASONS),
                     usage=usage,
                     reasoning_tokens=_extract_reasoning_tokens(usage),
+                    tool_calls=raw_tcs,
                 )
             except Exception as exc:
                 last_err = sanitize_log_text(exc, 240)
@@ -965,21 +1181,33 @@ class LLMRouter:
         system_prompt: str,
         temperature: float,
         max_tokens: int,
-        messages: list[dict[str, str]] | None = None,
+        messages: list[dict[str, Any]] | None = None,
         route_tier: str = "normal",
         background: bool = False,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
     ) -> LLMResult:
         base = self._validate_http_base(self.config.openai_base_url)
         if not base:
             return LLMResult(ok=False, provider="openai", model=self.config.openai_model, error="Invalid OpenAI base URL scheme (requires http:// or https://).")
         url = f"{base}/chat/completions"
-        msg_list = [{"role": "system", "content": system_prompt}] if system_prompt else []
+        msg_list: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt else []
         msg_list.extend(messages or [{"role": "user", "content": prompt}])
         models_to_try = self.select_model_for_tier("openai", route_tier)
         req_model = models_to_try[0] if models_to_try else self.config.openai_model
         last_err = ""
         for idx, o_model in enumerate(models_to_try):
             has_fallback = idx + 1 < len(models_to_try)
+            payload: dict[str, Any] = {
+                "model": o_model,
+                "messages": msg_list,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            if tools:
+                payload["tools"] = tools
+                if tool_choice is not None:
+                    payload["tool_choice"] = tool_choice
             try:
                 resp = self._post(
                     url,
@@ -987,12 +1215,7 @@ class LLMRouter:
                         "Authorization": f"Bearer {self.config.openai_api_key.strip()}",
                         "Content-Type": "application/json",
                     },
-                    json={
-                        "model": o_model,
-                        "messages": msg_list,
-                        "temperature": temperature,
-                        "max_tokens": max_tokens,
-                    },
+                    json=payload,
                     timeout=self._request_timeout(),
                 )
                 if not resp.ok:
@@ -1008,21 +1231,24 @@ class LLMRouter:
                 msg_obj = first.get("message") or {}
                 fr = str(first.get("finish_reason") or "").strip().lower()
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                raw_tcs = msg_obj.get("tool_calls") if isinstance(msg_obj.get("tool_calls"), list) else []
                 txt = str(msg_obj.get("content") or "").strip()
+                has_ok = bool(txt or raw_tcs)
                 fb_from = req_model if o_model != req_model else ""
                 return LLMResult(
-                    ok=bool(txt),
+                    ok=has_ok,
                     provider="openai",
                     model=o_model,
                     requested_model=req_model,
                     fallback_from=fb_from,
                     text=txt,
-                    error="" if txt else "Empty response content from OpenAI.",
+                    error="" if has_ok else "Empty response content from OpenAI.",
                     finish_reason=fr,
                     saw_done=True,
                     truncated=(fr in TRUNCATION_FINISH_REASONS),
                     usage=usage,
                     reasoning_tokens=_extract_reasoning_tokens(usage),
+                    tool_calls=raw_tcs,
                 )
             except Exception as exc:
                 last_err = str(exc)

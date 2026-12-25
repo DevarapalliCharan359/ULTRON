@@ -74,12 +74,19 @@ class LearningEngine:
         confidence: float = 0.85,
         collection: str = "learned",
         metadata: dict[str, Any] | None = None,
+        allow_code_terms: bool = False,
+        compute_embeddings: bool = True,
     ) -> dict[str, Any]:
         """Store a verified or user-taught learning item in both knowledge_entries and RAG."""
         clean = str(content or "").strip()
         if not clean:
             return {"ok": False, "error": "Nothing provided to learn."}
-        if _looks_like_secret(clean):
+        if allow_code_terms:
+            from ultron.core.filesystem_tool import has_literal_secret, redact_secrets
+
+            if has_literal_secret(clean):
+                clean, _ = redact_secrets(clean)
+        elif _looks_like_secret(clean):
             self.memory.log_learning_event(
                 "learn",
                 "Rejected sensitive credential/secret text from persistent knowledge.",
@@ -131,6 +138,7 @@ class LearningEngine:
                 source_url=source_url,
                 retrieved_at=str(rec.get("retrieved_at") or _utc_now()),
                 skip_if_duplicate=True,
+                compute_embeddings=compute_embeddings,
                 metadata={"knowledge_id": rec["id"], "topic": eff_topic, "kind": kind},
             )
         except Exception as exc:

@@ -150,7 +150,7 @@ class UltronOrchestrator:
             caps.append("automation")
         if re.search(r"\b(?:screenshot|look\s+at\s+(?:my\s+)?screen|webcam|camera|analyze\s+image|inspect\s+image|this\s+(?:image|chart|diagram|graph)|what'?s\s+wrong\s+with\s+this\s+(?:code|screenshot))\b", low) or re.search(r"\.(?:png|jpe?g|webp|bmp|gif)\b", low):
             caps.append("vision")
-        if re.search(r"\b(?:analyze\s+file|read\s+file|profile\s+data|spreadsheet|xlsx|csv|pdf|docx|indexed\s+docs?)\b", low):
+        if re.search(r"\b(?:analyze\s+file|read\s+file|profile\s+data|spreadsheet|xlsx|csv|pdf|docx|indexed\s+docs?|access\s+[a-z]:[\\/]|list\s+(?:the\s+)?(?:folder|directory|files)|inspect\s+(?:the\s+|this\s+)?(?:folder|directory|project|codebase)|learn\s+about\s+yourself|search\s+files|file\s+metadata)\b", low):
             caps.append("file_analysis")
         if re.search(r"\b(?:research|cite\s+sources?|research\s+report|academic\s+paper|latest|current\s+(?:news|price|version|score|ceo)|who\s+won|news\s+today|search\s+docs|documentation\s+for|verify\s+online)\b", low):
             caps.append("research")

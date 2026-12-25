@@ -202,10 +202,12 @@ class ProviderDiagnosticServer:
         port: int = 51790,
         host: str = "127.0.0.1",
         learning_api: Any = None,
+        filesystem_api: Any = None,
     ) -> None:
         self._get_diagnostics = get_diagnostics
         self._get_logs = get_logs
         self._learning_api = learning_api
+        self._filesystem_api = filesystem_api
         self.host = "127.0.0.1" if host not in {"127.0.0.1", "localhost"} else host
         self.requested_port = int(port)
         self.server: ThreadingHTTPServer | None = None
@@ -218,6 +220,7 @@ class ProviderDiagnosticServer:
         get_diag = self._get_diagnostics
         get_logs = self._get_logs
         learning_api = self._learning_api
+        filesystem_api = self._filesystem_api
 
         class _Handler(BaseHTTPRequestHandler):
             def _send_json(self, code: int, payload: dict[str, Any]) -> None:
@@ -271,6 +274,19 @@ class ProviderDiagnosticServer:
                             return
                         if route == "/api/learning/errors":
                             self._send_json(200, learning_api.dashboard_errors())
+                            return
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})
+                        return
+                if filesystem_api is not None and route.startswith("/api/filesystem/"):
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    try:
+                        if route == "/api/filesystem/status":
+                            self._send_json(200, filesystem_api.status())
+                            return
+                        if route == "/api/filesystem/logs":
+                            lim = max(1, min(200, int((qs.get("limit") or ["30"])[0])))
+                            self._send_json(200, {"ok": True, "logs": filesystem_api.recent_logs(limit=lim)})
                             return
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})

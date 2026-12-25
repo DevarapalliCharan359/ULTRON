@@ -5884,6 +5884,7 @@ class TestPersistentLearningAndKnowledgeSystem(unittest.TestCase):
                     b.get_provider_request_logs,
                     port=0,
                     learning_api=b.butler.learning,
+                    filesystem_api=b.fs,
                 )
                 self.assertTrue(srv.start())
                 try:
@@ -5891,8 +5892,261 @@ class TestPersistentLearningAndKnowledgeSystem(unittest.TestCase):
                         data = json.loads(resp.read().decode("utf-8"))
                     self.assertTrue(data["ok"])
                     self.assertGreaterEqual(data["knowledge_count"], 5)
+                    with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/api/filesystem/status", timeout=5) as fresp:
+                        fdata = json.loads(fresp.read().decode("utf-8"))
+                    self.assertTrue(fdata["ok"])
+                    self.assertTrue(fdata["read_only"])
                 finally:
                     srv.stop()
+            finally:
+                b.butler.close()
+
+
+class TestWindowsFilesystemTool(unittest.TestCase):
+    def test_allowlist_security_redaction_operations_and_persistence(self) -> None:
+        from ultron.config import DEFAULT_ALLOWED_DIRS, UltronConfig
+        from ultron.core.brain import UltronBrain
+        from ultron.core.filesystem_tool import extract_windows_paths, has_literal_secret, redact_secrets
+
+        # Default allowlist must contain the user's ULTRON root
+        default_cfg = UltronConfig()
+        self.assertIn(r"C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron", DEFAULT_ALLOWED_DIRS)
+        self.assertTrue(default_cfg.filesystem.read_only)
+        self.assertEqual(default_cfg.filesystem.allowed_directories, DEFAULT_ALLOWED_DIRS)
+
+        # Windows path extraction with spaces + trailing conjunction
+        p_test = extract_windows_paths(
+            r"ULTRON, access C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron\main and learn about yourself."
+        )
+        self.assertEqual(p_test, [r"C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron\main"])
+
+        # Secret detection distinguishes literal values from code identifiers
+        fake_key = "gs" + "k_" + "9876543210abcdefghijkl"
+        self.assertFalse(has_literal_secret("groq_api_key: str = ''\napi_key = os.environ.get('X')"))
+        self.assertTrue(has_literal_secret(f"token = '{fake_key}'"))
+        masked, cnt = redact_secrets(f"KEY={fake_key}")
+        self.assertNotIn(fake_key, masked)
+        self.assertGreaterEqual(cnt, 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            proj = tp / "mini_ultron"
+            (proj / "ultron" / "core").mkdir(parents=True)
+            (proj / "ultron" / "ui" / "assets" / "web").mkdir(parents=True)
+            (proj / ".git").mkdir()
+            (proj / ".venv").mkdir()
+            (proj / "__pycache__").mkdir()
+            (proj / "node_modules").mkdir()
+
+            (proj / ".env").write_text(f"GROQ_API_KEY={fake_key}\n", encoding="utf-8")
+            (proj / "id_rsa").write_text("sensitive", encoding="utf-8")
+            (proj / ".git" / "config").write_text("gitcfg", encoding="utf-8")
+            (proj / "binary.exe").write_bytes(b"MZ\x00\x00binary")
+            (proj / "notes.xyz").write_text("unsupported", encoding="utf-8")
+            (proj / "requirements.txt").write_text("PySide6>=6.7\nrequests>=2.31\n", encoding="utf-8")
+            (proj / "ARCHITECTURE.md").write_text("# Mini ULTRON\nUses QuantumVaultMemory and EdgeVoiceHost.\n", encoding="utf-8")
+            (proj / "main.py").write_text('"""Entry point."""\ndef main():\n    return 0\n', encoding="utf-8")
+            (proj / "ultron" / "core" / "memory.py").write_text(
+                f'"""QuantumVaultMemory backend."""\nclass QuantumVaultMemory:\n    pass\n# leak={fake_key}\n',
+                encoding="utf-8",
+            )
+            (proj / "ultron" / "core" / "llm_providers.py").write_text(
+                '"""Groq and OpenAI provider router."""\napi_key = ""\nclass LLMRouter:\n    pass\n',
+                encoding="utf-8",
+            )
+            (proj / "ultron" / "ui" / "assets" / "web" / "ultron_avatar_3d.js").write_text(
+                "export function initAvatar() {}\n", encoding="utf-8"
+            )
+
+            outside = tp / "outside_secret"
+            outside.mkdir()
+            (outside / "secret.txt").write_text("nope", encoding="utf-8")
+
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "ultron.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "offline"
+            cfg.filesystem.allowed_directories = [str(proj)]
+
+            b = UltronBrain(cfg)
+            try:
+                # Security blocks
+                self.assertEqual(b.fs.list_directory(str(outside))["error_kind"], "access_denied")
+                self.assertEqual(b.fs.read_file(str(proj / ".." / "outside_secret" / "secret.txt"))["error_kind"], "access_denied")
+                self.assertEqual(b.fs.read_file(str(proj / ".env"))["error_kind"], "sensitive_file_blocked")
+                self.assertEqual(b.fs.read_file(str(proj / "id_rsa"))["error_kind"], "sensitive_file_blocked")
+                self.assertEqual(b.fs.read_file(str(proj / ".git" / "config"))["error_kind"], "excluded_directory")
+                self.assertEqual(b.fs.read_file(str(proj / "binary.exe"))["error_kind"], "binary_file")
+                self.assertEqual(b.fs.read_file(str(proj / "missing.py"))["error_kind"], "not_found")
+                self.assertEqual(b.fs.extract_document_content(str(proj / "notes.xyz"))["error_kind"], "unsupported_format")
+
+                # Read/list/tree/search/metadata/inspect
+                ls = b.fs.list_directory(str(proj))
+                self.assertTrue(ls["ok"])
+                names = [e["name"] for e in ls["entries"]]
+                self.assertIn("main.py", names)
+                self.assertNotIn(".env", names)
+                self.assertNotIn(".git", names)
+                self.assertGreaterEqual(ls["skipped_excluded_dirs"], 4)
+                self.assertGreaterEqual(ls["skipped_sensitive_files"], 2)
+
+                tree = b.fs.explore_tree(str(proj), max_depth=5)
+                self.assertTrue(tree["ok"])
+                self.assertIn("ultron_avatar_3d.js", tree["tree"])
+                self.assertNotIn(".env", tree["tree"])
+
+                rf = b.fs.read_file(str(proj / "ultron" / "core" / "memory.py"))
+                self.assertTrue(rf["ok"])
+                self.assertIn("QuantumVaultMemory", rf["content"])
+                self.assertNotIn(fake_key, rf["content"])
+                self.assertIn("[REDACTED_SECRET]", rf["content"])
+
+                srch = b.fs.search_files(str(proj), pattern="*.py", content_query="QuantumVaultMemory")
+                self.assertTrue(srch["ok"])
+                self.assertEqual(srch["match_count"], 1)
+
+                meta = b.fs.get_file_metadata(str(proj / "main.py"))
+                self.assertTrue(meta["ok"])
+                self.assertEqual(meta["category"], "source_code")
+                self.assertIn("sha256", meta)
+
+                insp = b.fs.inspect_project_structure(str(proj))
+                self.assertTrue(insp["ok"])
+                self.assertIn("Python", insp["stack"])
+                self.assertIn("main.py", insp["entry_points"])
+                self.assertIn("ultron/core/llm_providers.py", insp["subsystems"]["llm_integrations"])
+
+                # Learn + SHA-256 dedup
+                l1 = b.fs.learn_from_directory(str(proj))
+                self.assertTrue(l1["ok"])
+                self.assertGreaterEqual(l1["files_indexed"], 5)
+                self.assertGreaterEqual(l1["architecture_entries_saved"], 2)
+                self.assertGreaterEqual(l1["secrets_redacted"], 1)
+                self.assertNotIn(fake_key, json.dumps(b.butler.rag.query("QuantumVaultMemory")))
+
+                l2 = b.fs.learn_from_directory(str(proj))
+                self.assertTrue(l2["ok"])
+                self.assertEqual(l2["files_indexed"], 0)
+                self.assertEqual(l2["files_skipped_unchanged"], l1["files_indexed"])
+
+                # Confirmation gate for destructive/mutating operations
+                del_res = b.process(f'delete "{proj / "main.py"}"')
+                self.assertIn("read-only mode", del_res.reply.lower())
+                self.assertTrue((proj / "main.py").is_file())
+            finally:
+                b.butler.close()
+
+            # Simulate restart: brand-new UltronBrain retrieves persisted self-knowledge
+            cfg2 = UltronConfig(output_dir=str(tp / "out"))
+            cfg2.butler.db_path = str(tp / "ultron.db")
+            cfg2.butler.rag_db_path = str(tp / "rag.db")
+            cfg2.ai.provider = "offline"
+            cfg2.filesystem.allowed_directories = [str(proj)]
+            b2 = UltronBrain(cfg2)
+            try:
+                ctx, srcs = b2.butler.learning.retrieve_for_query("QuantumVaultMemory EdgeVoiceHost architecture")
+                self.assertIn("QuantumVaultMemory", ctx)
+                self.assertTrue(any("mini_ultron" in str(s.get("source_ref", "")) for s in srcs))
+            finally:
+                b2.butler.close()
+
+    def test_llm_function_calling_loop_executes_real_fs_tools(self) -> None:
+        from unittest.mock import patch
+        from ultron.config import UltronConfig
+        from ultron.core.brain import UltronBrain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            proj = tp / "ultron_demo"
+            (proj / "ultron" / "core").mkdir(parents=True)
+            (proj / "ARCHITECTURE.md").write_text("# Demo ULTRON\nUses StarlightRouter core.\n", encoding="utf-8")
+            (proj / "main.py").write_text("def start():\n    return 'ok'\n", encoding="utf-8")
+            (proj / "ultron" / "core" / "router.py").write_text("class StarlightRouter:\n    pass\n", encoding="utf-8")
+
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "ultron.db")
+            cfg.butler.rag_db_path = str(tp / "rag.db")
+            cfg.ai.provider = "groq"
+            cfg.ai.groq_api_key = "test-placeholder-for-mock"
+            cfg.ai.groq_model = "openai/gpt-oss-120b"
+            cfg.filesystem.allowed_directories = [str(proj)]
+
+            calls_seen: list[dict[str, Any]] = []
+
+            class _FakeResp:
+                def __init__(self, body: dict[str, Any]) -> None:
+                    self.ok = True
+                    self.status_code = 200
+                    self.text = json.dumps(body)
+                    self.headers = {}
+
+                def json(self) -> dict[str, Any]:
+                    return json.loads(self.text)
+
+            def _fake_post(url: str, headers=None, json=None, timeout=None):  # noqa: A002
+                calls_seen.append(dict(json or {}))
+                if len(calls_seen) == 1:
+                    return _FakeResp(
+                        {
+                            "choices": [
+                                {
+                                    "finish_reason": "tool_calls",
+                                    "message": {
+                                        "role": "assistant",
+                                        "content": "",
+                                        "tool_calls": [
+                                            {
+                                                "id": "call_1",
+                                                "type": "function",
+                                                "function": {
+                                                    "name": "fs_inspect_project",
+                                                    "arguments": '{"path": ' + __import__("json").dumps(str(proj)) + "}",
+                                                },
+                                            },
+                                            {
+                                                "id": "call_2",
+                                                "type": "function",
+                                                "function": {
+                                                    "name": "fs_read_file",
+                                                    "arguments": '{"path": ' + __import__("json").dumps(str(proj / "ARCHITECTURE.md")) + "}",
+                                                },
+                                            },
+                                        ],
+                                    },
+                                }
+                            ]
+                        }
+                    )
+                # Verify real tool outputs were sent back as role="tool" messages!
+                tool_msgs = [m for m in (json or {}).get("messages", []) if m.get("role") == "tool"]
+                self.assertEqual(len(tool_msgs), 2)
+                self.assertIn("StarlightRouter", tool_msgs[1]["content"])
+                return _FakeResp(
+                    {
+                        "choices": [
+                            {
+                                "finish_reason": "stop",
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "I inspected your folder and learned it uses StarlightRouter.",
+                                },
+                            }
+                        ]
+                    }
+                )
+
+            b = UltronBrain(cfg)
+            try:
+                with patch.object(b.butler.llm, "_post", side_effect=_fake_post):
+                    res = b.process(f"ULTRON, access {proj} and learn about yourself.")
+                self.assertIn("StarlightRouter", res.reply)
+                self.assertIn("Persistent Knowledge Stored", res.reply)
+                self.assertGreaterEqual(len(calls_seen), 2)
+                self.assertTrue(calls_seen[0].get("tools"))
+                # Backend auto-persisted knowledge because the LLM didn't call fs_learn_directory itself
+                self.assertTrue(any(e["tool"] == "fs_learn_directory" and e["ok"] for e in b.fs.recent_logs()))
+                self.assertTrue(b.butler.learning.last_sources)
+                self.assertNotIn("don't have direct access", res.reply.lower())
             finally:
                 b.butler.close()
 

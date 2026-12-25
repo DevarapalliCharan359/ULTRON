@@ -297,6 +297,7 @@ class RAGEngine:
         collection: str = "documents",
         *,
         skip_if_unchanged: bool = True,
+        compute_embeddings: bool = True,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Index a single text, code, PDF, DOCX, CSV, XLSX, or OCR-readable image file incrementally."""
@@ -339,6 +340,7 @@ class RAGEngine:
             source_type=src_type,
             content_hash=digest,
             skip_if_duplicate=False,
+            compute_embeddings=compute_embeddings,
             metadata=meta,
         )
         res["file_hash"] = digest
@@ -357,6 +359,7 @@ class RAGEngine:
         retrieved_at: str = "",
         content_hash: str = "",
         skip_if_duplicate: bool = True,
+        compute_embeddings: bool = True,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Index cleaned text with optional SHA-256 deduplication, local embeddings, and provenance metadata."""
@@ -383,7 +386,7 @@ class RAGEngine:
                     }
         pieces = _chunk_text(clean_content)
         embeddings: list[list[float]] | None = None
-        if self.llm_router is not None and pieces and hasattr(self.llm_router, "embed_texts"):
+        if compute_embeddings and self.llm_router is not None and pieces and hasattr(self.llm_router, "embed_texts"):
             try:
                 backend, vecs = self.llm_router.embed_texts(pieces)
                 if backend in {"ollama", "transformers"} and vecs and len(vecs) == len(pieces):
