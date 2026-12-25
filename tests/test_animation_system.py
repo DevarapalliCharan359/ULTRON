@@ -23,8 +23,8 @@ class TestAnimationSystem(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = QApplication.instance() or QApplication(["ultron-animation-tests"])
 
-    def test_all_ten_core_states_render_distinct_frames(self) -> None:
-        states = ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error")
+    def test_all_eleven_core_states_render_distinct_frames(self) -> None:
+        states = ("idle", "listening", "processing", "thinking", "researching", "responding", "speaking", "interrupted", "executing", "success", "error")
         core = NeuralCoreWidget(size=128)
         core.set_reduced_motion(True)
         core.show()
@@ -222,16 +222,16 @@ class TestAnimationSystem(unittest.TestCase):
               const liveTransform = getComputedStyle(core).transform;
               const audioScale = getComputedStyle(document.body).getPropertyValue('--audio-scale').trim();
               const face = document.getElementById('ambient-face');
-              const faceDuration = getComputedStyle(face).animationDuration;
+              const faceDuration = getComputedStyle(face.querySelector('.face-shell')).animationDuration;
               const faceOpacity = Number(getComputedStyle(face).opacity);
               window.ultronSetCoreState('speaking');
               const mouth = face.querySelector('.face-mouth-cavity');
               mouth.style.transition = 'none';
               window.ultronSetAudioLevel(0);
-              const closedMouth = getComputedStyle(mouth).transform;
+              const closedMouth = mouth.getAttribute('d');
               window.ultronSetAudioLevel(.42);
               const speakingScale = getComputedStyle(core).transform;
-              const openMouth = getComputedStyle(mouth).transform;
+              const openMouth = mouth.getAttribute('d');
               const mouthOpen = getComputedStyle(document.body).getPropertyValue('--mouth-open').trim();
               window.ultronSetCoreState('interrupted');
               const interruptedName = getComputedStyle(avatar.querySelector('.mini-core-core')).animationName;
@@ -272,8 +272,8 @@ class TestAnimationSystem(unittest.TestCase):
         self.assertNotEqual(result["quietTransform"], result["liveTransform"])
         self.assertGreater(float(result["audioScale"]), 1.08)
         self.assertNotEqual(result["liveTransform"], result["speakingScale"])
-        self.assertEqual(result["faceDuration"], "17s")
-        self.assertGreater(result["faceOpacity"], .1)
+        self.assertEqual(result["faceDuration"], "5.4s")
+        self.assertEqual(result["faceOpacity"], 1)
         self.assertNotEqual(result["closedMouth"], result["openMouth"])
         self.assertGreater(float(result["mouthOpen"]), .4)
         self.assertEqual(result["interruptedName"], "mini-core-interrupt")
@@ -282,7 +282,7 @@ class TestAnimationSystem(unittest.TestCase):
         self.assertEqual(result["cursorName"], "blinkCursor")
         self.assertEqual(result["finishedText"], "Finished response")
         self.assertEqual(result["reducedName"], "none")
-        self.assertEqual(result["backgroundMotion"], "ambient-drift")
+        self.assertEqual(result["backgroundMotion"], "none")
         self.assertTrue(result["onlyLatestMoves"])
 
 
@@ -316,7 +316,7 @@ class TestAnimationSystem(unittest.TestCase):
                 const open = mouth.getAttribute('d');
                 return JSON.stringify({
                   present: true,
-                  faceAnimation: getComputedStyle(face).animationName,
+                  faceAnimation: getComputedStyle(face.querySelector('.face-shell')).animationName,
                   mouthOpen: getComputedStyle(document.body).getPropertyValue('--mouth-open').trim(),
                   jawShift: getComputedStyle(document.body).getPropertyValue('--jaw-shift').trim(),
                   jawTransform: face.querySelector('.face-jaw').getAttribute('transform'),
@@ -340,10 +340,10 @@ class TestAnimationSystem(unittest.TestCase):
         view.close()
 
         self.assertTrue(result.get("present"), result)
-        self.assertEqual(result["faceAnimation"], "face-drift")
+        self.assertEqual(result["faceAnimation"], "face-breath")
         self.assertGreater(float(result["mouthOpen"]), .6)
         self.assertEqual(result["jawShift"], "2.58px")
-        self.assertEqual(result["jawTransform"], "translate(0 2.58)")
+        self.assertEqual(result["jawTransform"], "translate(0 2.38) rotate(4.08 180 285)")
         self.assertNotEqual(result["closed"], result["open"])
         self.assertGreater(float(result["speakingOpacity"]), .2)
         self.assertTrue(result["hiddenFromInput"])

@@ -3,26 +3,27 @@
 from __future__ import annotations
 
 STATE_META: dict[str, dict[str, str]] = {
-    "idle": {"label": "Ready", "accent": "#a69aff", "glow": "#a69aff", "badge": "READY"},
-    "listening": {"label": "Listening", "accent": "#67c8c1", "glow": "#67c8c1", "badge": "LISTENING"},
-    "processing": {"label": "Processing", "accent": "#38bdf8", "glow": "#38bdf8", "badge": "PROCESSING"},
-    "thinking": {"label": "Thinking", "accent": "#9294ff", "glow": "#9294ff", "badge": "THINKING"},
-    "responding": {"label": "Responding", "accent": "#9e8df8", "glow": "#9e8df8", "badge": "RESPONDING"},
-    "speaking": {"label": "Speaking", "accent": "#7da8f7", "glow": "#7da8f7", "badge": "SPEAKING"},
-    "interrupted": {"label": "Interrupted", "accent": "#f59e0b", "glow": "#f59e0b", "badge": "INTERRUPTED"},
-    "executing": {"label": "Working", "accent": "#d5ad70", "glow": "#d5ad70", "badge": "WORKING"},
+    "idle": {"label": "Ready", "accent": "#bd4650", "glow": "#bd4650", "badge": "READY"},
+    "listening": {"label": "Listening", "accent": "#da626b", "glow": "#bd4650", "badge": "LISTENING"},
+    "processing": {"label": "Processing", "accent": "#c94c56", "glow": "#a63742", "badge": "PROCESSING"},
+    "thinking": {"label": "Thinking", "accent": "#cf535d", "glow": "#ad3b46", "badge": "THINKING"},
+    "researching": {"label": "Researching", "accent": "#b84852", "glow": "#9b303a", "badge": "RESEARCHING"},
+    "responding": {"label": "Responding", "accent": "#c64c56", "glow": "#ad3944", "badge": "RESPONDING"},
+    "speaking": {"label": "Speaking", "accent": "#ec636c", "glow": "#b9404b", "badge": "SPEAKING"},
+    "interrupted": {"label": "Interrupted", "accent": "#b8a2a4", "glow": "#77676a", "badge": "INTERRUPTED"},
+    "executing": {"label": "Working", "accent": "#d27a69", "glow": "#a54840", "badge": "WORKING"},
     "success": {"label": "Complete", "accent": "#72b99a", "glow": "#72b99a", "badge": "COMPLETE"},
-    "error": {"label": "Needs attention", "accent": "#e28d95", "glow": "#e28d95", "badge": "ERROR"},
+    "error": {"label": "Needs attention", "accent": "#e76a72", "glow": "#a8343e", "badge": "ERROR"},
 }
 
-_ACCENTS = {"violet": "#a69aff", "blue": "#7da8f7", "green": "#72b99a"}
+_ACCENTS = {"crimson": "#b94752", "violet": "#a69aff", "blue": "#7da8f7", "green": "#72b99a"}
 
 PERSONALITY_PRESENTATION = {
-    "ultron_classic": ("Classic Gentleman", "#a69aff"),
-    "friendly_companion": ("Friendly Companion", "#67c8c1"),
-    "executive_concise": ("Professional Assistant", "#7da8f7"),
-    "witty_strategist": ("Playful Companion", "#e8a0ce"),
-    "calm_mentor": ("Calm Mentor", "#d5ad70"),
+    "ultron_classic": ("Classic Gentleman", "#bd4650"),
+    "friendly_companion": ("Friendly Companion", "#ba7375"),
+    "executive_concise": ("Professional Assistant", "#a8adb4"),
+    "witty_strategist": ("Playful Companion", "#c8848a"),
+    "calm_mentor": ("Calm Mentor", "#ba9b86"),
 }
 
 
@@ -30,21 +31,21 @@ def get_state_meta(state: str) -> dict[str, str]:
     return STATE_META.get((state or "idle").strip().lower(), STATE_META["idle"])
 
 
-def build_ultron_stylesheet(theme: str = "dark", accent: str = "violet") -> str:
+def build_ultron_stylesheet(theme: str = "dark", accent: str = "crimson") -> str:
     """Return the restrained desktop stylesheet in the selected appearance."""
     light = (theme or "dark").lower() == "light"
-    accent_color = _ACCENTS.get((accent or "violet").lower(), _ACCENTS["violet"])
+    accent_color = _ACCENTS.get((accent or "crimson").lower(), _ACCENTS["crimson"])
     colors = {
-        "base": "#f6f5fa" if light else "#10121b",
-        "side": "#efedf6" if light else "#171a26",
-        "surface": "#ffffff" if light else "#1b1e2c",
-        "raised": "#f0eef8" if light else "#25283a",
-        "input": "#ffffff" if light else "#1b1e2c",
-        "hover": "#e8e5f6" if light else "#303349",
-        "border": "#dedce9" if light else "#303449",
-        "text": "#252437" if light else "#f2f0fa",
-        "secondary": "#625f73" if light else "#b0aec4",
-        "muted": "#777388" if light else "#89879f",
+        "base": "#f4f3f2" if light else "#0b0d10",
+        "side": "#ebeae9" if light else "#111419",
+        "surface": "#ffffff" if light else "#161a1f",
+        "raised": "#f1efee" if light else "#1d2228",
+        "input": "#ffffff" if light else "#101419",
+        "hover": "#e7e4e2" if light else "#272d34",
+        "border": "#d7d4d2" if light else "#292f36",
+        "text": "#242528" if light else "#e7e8ea",
+        "secondary": "#5e6267" if light else "#a8adb4",
+        "muted": "#777a7f" if light else "#747b83",
     }
     return f"""
     QMainWindow, QDialog, QWidget {{
@@ -52,7 +53,7 @@ def build_ultron_stylesheet(theme: str = "dark", accent: str = "violet") -> str:
         font-family: "Segoe UI Variable", "Segoe UI"; font-size: 13px;
     }}
     QWidget#CentralRoot {{ background: {colors['base']}; }}
-    QFrame#TopNavBar {{ background: {colors['base']}; border-bottom: 1px solid {colors['border']}; }}
+    QFrame#TopNavBar {{ background: {colors['base']}; border-bottom: 1px solid {colors['border']}; min-height: 58px; }}
     QFrame#SidebarPanel, QFrame#InspectorPanel {{ background: {colors['side']}; border: none; }}
     QFrame#SidebarPanel {{ border-right: 1px solid {colors['border']}; }}
     QFrame#InspectorPanel {{ border-left: 1px solid {colors['border']}; }}
@@ -69,7 +70,8 @@ def build_ultron_stylesheet(theme: str = "dark", accent: str = "violet") -> str:
     QFrame#AttachmentChip {{ background: {colors['raised']}; border: 1px solid {colors['border']}; border-radius: 9px; }}
     QFrame#SectionDivider {{ background: {colors['border']}; max-height: 1px; min-height: 1px; border: none; }}
     QLabel {{ background: transparent; border: none; }}
-    QLabel#BrandTitle {{ font-size: 15px; font-weight: 700; letter-spacing: .2px; color: {colors['text']}; }}
+    QLabel#BrandTitle {{ font-size: 15px; font-weight: 750; letter-spacing: 1.1px; color: {colors['text']}; }}
+    QWidget#BrandMark {{ background: transparent; border: none; }}
     QLabel#BrandSubtitle, QLabel#ShortcutHint {{ font-size: 11px; color: {colors['secondary']}; }}
     QLabel#SectionLabel {{ font-size: 10px; font-weight: 700; letter-spacing: 1px; color: {colors['muted']}; }}
     QLabel#StateBadge {{ background: {colors['raised']}; border: 1px solid {colors['border']}; border-radius: 8px; }}
@@ -80,7 +82,7 @@ def build_ultron_stylesheet(theme: str = "dark", accent: str = "violet") -> str:
     QPushButton:hover, QToolButton:hover {{ background: {colors['hover']}; border-color: {accent_color}; }}
     QPushButton:pressed, QToolButton:pressed {{ background: {colors['hover']}; }}
     QPushButton#PrimaryBtn {{ background: {accent_color}; color: #fff; border: 1px solid {accent_color}; font-weight: 650; }}
-    QPushButton#PrimaryBtn:hover {{ background: {accent_color}; border-color: {accent_color}; }}
+    QPushButton#PrimaryBtn:hover {{ background: {accent_color}; border-color: #e07178; }}
     QPushButton#GhostIconBtn {{ background: transparent; border-color: transparent; }}
     QPushButton#QuickActionPill {{ background: {colors['raised']}; border-color: {colors['border']}; }}
     QPushButton#CrimsonBtn {{ background: #7f373b; color: #fff; border: 1px solid #7f373b; }}
@@ -95,10 +97,10 @@ def build_ultron_stylesheet(theme: str = "dark", accent: str = "violet") -> str:
     QListWidget#CompactCardList {{ background: transparent; border: none; }}
     QListWidget::item {{ color: {colors['secondary']}; border-radius: 7px; padding: 8px; }}
     QListWidget::item:hover {{ background: {colors['hover']}; color: {colors['text']}; }}
-    QListWidget::item:selected {{ background: {colors['raised']}; color: {colors['text']}; border-left: 2px solid {accent_color}; }}
+    QListWidget::item:selected {{ background: {colors['raised']}; color: {colors['text']}; border-left: 3px solid {accent_color}; }}
     QTabWidget::pane {{ border: 1px solid {colors['border']}; border-radius: 10px; top: -1px; background: {colors['surface']}; }}
-    QTabBar::tab {{ background: transparent; color: {colors['secondary']}; padding: 9px 12px; border-bottom: 2px solid transparent; }}
-    QTabBar::tab:selected {{ color: {colors['text']}; border-bottom-color: {accent_color}; }}
+    QTabBar::tab {{ background: transparent; color: {colors['secondary']}; padding: 10px 13px; border: none; border-left: 2px solid transparent; text-align: left; }}
+    QTabBar::tab:selected {{ color: {colors['text']}; background: {colors['raised']}; border-left: 3px solid {accent_color}; }}
     QTabBar::tab:hover {{ color: {colors['text']}; background: {colors['hover']}; }}
     QScrollBar:vertical {{ width: 7px; background: transparent; margin: 2px; }}
     QScrollBar::handle:vertical {{ background: {colors['border']}; border-radius: 3px; min-height: 24px; }}

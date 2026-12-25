@@ -1133,11 +1133,11 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after { animation: none !important; transition-duration: .01ms !important; }
   @media (max-width: 650px) { .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #viewport { padding: 22px 14px 30px; } }
 </style>
-<link rel="stylesheet" href="ultron_motion.css?v=neural-avatar-2"/>
+<link rel="stylesheet" href="ultron_motion.css?v=ultron-redesign-3"/>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="gsap.min.js"></script>
-<script src="ultron_anim.js?v=neural-avatar-2"></script>
-<script type="module" src="ultron_avatar_3d.js?v=neural-avatar-2"></script>
+<script src="ultron_anim.js?v=ultron-redesign-3"></script>
+<script type="module" src="ultron_avatar_3d.js?v=ultron-redesign-3"></script>
 </head>
 <body data-state="idle" data-theme="dark">
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -1148,52 +1148,79 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     <symbol id="icon-analyze" viewBox="0 0 24 24"><path d="M4 19h16M6 15v-4m5 4V5m5 10V8m4 7v-3"/></symbol>
     <symbol id="icon-explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
   </svg>
-  <svg id="ambient-face" viewBox="0 0 360 420" aria-hidden="true" focusable="false">
-    <defs>
-      <radialGradient id="face-aura">
-        <stop offset="0%" stop-color="currentColor" stop-opacity=".14"/>
-        <stop offset="72%" stop-color="currentColor" stop-opacity=".025"/>
-        <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
-      </radialGradient>
-      <linearGradient id="face-glass" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#d9d2ff" stop-opacity=".13"/>
-        <stop offset="52%" stop-color="#8374d8" stop-opacity=".035"/>
-        <stop offset="100%" stop-color="#66c4c2" stop-opacity=".08"/>
-      </linearGradient>
-      <clipPath id="face-clip">
-        <path d="M180 39C112 39 75 89 75 158v73c0 68 42 121 105 151 63-30 105-83 105-151v-73c0-69-37-119-105-119Z"/>
-      </clipPath>
-    </defs>
-    <ellipse class="face-aura" cx="180" cy="210" rx="172" ry="202" fill="url(#face-aura)"/>
-    <g class="face-orbit" fill="none" stroke="currentColor">
-      <ellipse cx="180" cy="210" rx="157" ry="188" stroke-width=".7" stroke-dasharray="2 10" opacity=".37"/>
-      <path d="M37 144a157 188 0 0 1 286 0" stroke-width="1.25" stroke-dasharray="40 460" opacity=".72"/>
-      <circle cx="81" cy="78" r="2.2" fill="currentColor" stroke="none"/>
-      <circle cx="302" cy="310" r="1.8" fill="currentColor" stroke="none"/>
-    </g>
-    <g class="face-shell">
-      <path class="face-head" d="M180 39C112 39 75 89 75 158v73c0 68 42 121 105 151 63-30 105-83 105-151v-73c0-69-37-119-105-119Z"/>
-      <path class="face-inner" d="M180 57c-57 0-87 43-87 101v71c0 55 34 99 87 126 53-27 87-71 87-126v-71c0-58-30-101-87-101Z"/>
-      <path class="face-brow" d="M110 155c18-16 39-20 61-9m18 0c22-11 43-7 61 9"/>
-      <path class="face-eye" d="M106 180c15-15 38-17 55 0-17 17-40 15-55 0Zm93 0c17-17 40-15 55 0-15 15-38 17-55 0Z"/>
-      <circle class="face-pupil" cx="135" cy="180" r="5"/>
-      <circle class="face-pupil" cx="225" cy="180" r="5"/>
-      <circle class="face-eye-light" cx="137" cy="178" r="1.5"/>
-      <circle class="face-eye-light" cx="227" cy="178" r="1.5"/>
-      <path class="face-nose" d="m180 183-8 47c5 6 11 6 16 0m-27 12c12 7 26 7 38 0"/>
-      <path class="face-cheek" d="M105 218c7 10 17 16 29 18m121-18c-7 10-17 16-29 18"/>
-      <g class="face-mouth">
-        <path class="face-mouth-cavity" d="M146 266c17-7 51-7 68 0-5 24-63 24-68 0Z"/>
-        <path class="face-mouth-line" d="M145 266c20-12 50-12 70 0"/>
-        <path class="face-mouth-lower" d="M157 279c13 6 33 6 46 0"/>
+  <aside id="ultron-avatar-stage" aria-label="ULTRON identity and activity">
+    <svg id="ambient-face" viewBox="0 0 360 420" role="img" aria-label="ULTRON angular metallic face">
+      <defs>
+        <radialGradient id="face-aura">
+          <stop offset="0%" stop-color="#b83e49" stop-opacity=".2"/>
+          <stop offset="65%" stop-color="#711e28" stop-opacity=".055"/>
+          <stop offset="100%" stop-color="#090b0e" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="face-metal" x1="0" y1="0" x2=".88" y2="1">
+          <stop offset="0%" stop-color="#e1e4e8"/>
+          <stop offset="24%" stop-color="#777f89"/>
+          <stop offset="52%" stop-color="#343a42"/>
+          <stop offset="76%" stop-color="#9aa1a9"/>
+          <stop offset="100%" stop-color="#343a41"/>
+        </linearGradient>
+        <linearGradient id="face-plate" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#aeb4bc"/>
+          <stop offset="48%" stop-color="#69717b"/>
+          <stop offset="100%" stop-color="#282e35"/>
+        </linearGradient>
+        <radialGradient id="eye-glow">
+          <stop offset="0%" stop-color="#f0525d" stop-opacity=".58"/>
+          <stop offset="100%" stop-color="#ed4a55" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="eye-bloom" x="-80%" y="-100%" width="260%" height="300%">
+          <feGaussianBlur stdDeviation="4" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <clipPath id="face-clip">
+          <path d="M180 33 237 45 278 81 299 130 295 224 274 278 246 313 211 337 180 348 149 337 114 313 86 278 65 224 61 130 82 81 123 45Z"/>
+        </clipPath>
+      </defs>
+      <ellipse class="face-aura" cx="180" cy="210" rx="177" ry="203" fill="url(#face-aura)"/>
+      <g class="face-orbit" fill="none" stroke="#9da4ac">
+        <path d="M42 170V131l24-13m252 52v-39l-24-13M57 258v31l28 13m218-44v31l-28 13" stroke-width="1" opacity=".42"/>
+        <path d="M180 18v12m0 360v12" stroke-width="1.2" opacity=".48"/>
       </g>
-      <path class="face-jaw" d="M133 307c14 12 30 18 47 18s33-6 47-18"/>
-      <path class="face-temple" d="M84 157h-18m18 11H58m218-11h18m-18 11h26M90 241l-17 8m197-8 17 8"/>
-      <path class="face-crown" d="M180 74v22m-10-11h20"/>
-      <path class="face-scan" d="M82 205h196"/>
-    </g>
-  </svg>
-  <canvas id="ultron-avatar-canvas" aria-hidden="true"></canvas>
+      <g class="face-shell">
+        <path class="face-head" d="M180 33 237 45 278 81 299 130 295 224 274 278 246 313 211 337 180 348 149 337 114 313 86 278 65 224 61 130 82 81 123 45Z"/>
+        <path class="face-inner" d="M180 50 228 61 264 93 281 136 278 218 259 264 231 294 204 314 180 321 156 314 129 294 101 264 82 218 79 136 96 93 132 61Z"/>
+        <path class="face-plate-shadow" d="M78 136 104 104 123 118 111 200 94 244 78 221ZM282 136 256 104 237 118 249 200 266 244 282 221Z"/>
+        <path class="face-plate" d="M104 109 145 80 170 91 160 135 123 153 98 145ZM256 109 215 80 190 91 200 135 237 153 262 145Z"/>
+        <path class="face-brow" d="M98 150 128 132 168 144 160 160 124 158 104 170ZM262 150 232 132 192 144 200 160 236 158 256 170Z"/>
+        <path class="face-eye-well" d="M101 169 124 154 161 161 154 184 124 190 103 181ZM259 169 236 154 199 161 206 184 236 190 257 181Z"/>
+        <ellipse class="face-eye-halo" cx="132" cy="172" rx="29" ry="16" fill="url(#eye-glow)"/>
+        <ellipse class="face-eye-halo" cx="228" cy="172" rx="29" ry="16" fill="url(#eye-glow)"/>
+        <path class="face-eye-lens" d="M111 172 128 162 151 166 147 177 126 181 112 178ZM249 172 232 162 209 166 213 177 234 181 248 178Z"/>
+        <g class="face-eye-core face-eye-core-left"><path d="M118 171 131 166 146 168 143 174 128 176 119 175Z"/><path class="face-eye-glint" d="M126 167h9l-5 2h-7Z"/></g>
+        <g class="face-eye-core face-eye-core-right"><path d="M242 171 229 166 214 168 217 174 232 176 241 175Z"/><path class="face-eye-glint" d="M234 167h-9l5 2h7Z"/></g>
+        <path class="face-nose" d="M163 157 180 145 197 157 193 206 211 222 203 234 180 241 157 234 149 222 167 206Z"/>
+        <path class="face-seam" d="M180 154v55m-15 10 15 8 15-8M111 203l25 24 24-7m89-17-25 24-24-7"/>
+        <path class="face-plate" d="M106 197 132 191 150 217 143 249 117 259 98 239ZM254 197 228 191 210 217 217 249 243 259 262 239Z"/>
+        <path class="face-seam" d="M115 217l23 15m107-15-23 15M112 245l25-6m111 6-25-6"/>
+        <path class="face-mouth-cavity" d="M143 257 159 251 180 254 201 251 217 257 211 273 195 282 180 284 165 282 149 273Z"/>
+        <path class="face-mouth-teeth" d="M155 262h50m-43 7h36"/>
+        <path class="face-mouth-line" d="M143 257 160 250 180 253 200 250 217 257"/>
+        <path class="face-mouth-lower" d="M157 278 180 283 203 278"/>
+        <g class="face-jaw">
+          <path class="face-plate" d="M119 269 143 280 160 291 180 296 200 291 217 280 241 269 247 300 224 323 198 337 180 341 162 337 136 323 113 300Z"/>
+          <path class="face-seam" d="M130 292 151 301 180 307 209 301 230 292M145 317l35 12 35-12"/>
+        </g>
+        <path class="face-temple" d="M83 160h17v28H78m199-28h-17v28h22M91 222h16v26H86m183-26h-16v26h21"/>
+        <path class="face-vent" d="M114 305l12 7m-8-15 14 8m102 0 14-8m-10 15 12-7M167 91l13-7 13 7"/>
+        <path class="face-seam" d="M180 40v39M172 70h16M105 115l22 12m128-12-22 12"/>
+        <circle cx="92" cy="198" r="2" fill="#c5c9ce"/><circle cx="268" cy="198" r="2" fill="#c5c9ce"/>
+      </g>
+    </svg>
+    <canvas id="ultron-avatar-canvas" aria-hidden="true"></canvas>
+    <div class="avatar-presence">
+      <span class="avatar-status-led"></span>
+      <span class="avatar-presence-copy"><strong>ULTRON</strong><span class="avatar-state-label" aria-live="polite">Core · Ready</span></span>
+    </div>
+  </aside>
   <div id="viewport">
     <div id="welcome-hero">
       <div class="hero-intro">
@@ -1206,15 +1233,15 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
           <svg viewBox="0 0 180 180" aria-hidden="true">
             <defs>
               <radialGradient id="identity-halo">
-                <stop offset="0%" stop-color="#a69aff" stop-opacity=".42"/>
-                <stop offset="70%" stop-color="#a69aff" stop-opacity=".10"/>
+                <stop offset="0%" stop-color="#bd4650" stop-opacity=".30"/>
+                <stop offset="70%" stop-color="#bd4650" stop-opacity=".08"/>
                 <stop offset="100%" stop-color="#a69aff" stop-opacity="0"/>
               </radialGradient>
               <radialGradient id="identity-core-fill" cx="32%" cy="24%" r="85%">
-                <stop offset="0%" stop-color="#f5f0ff"/>
-                <stop offset="26%" stop-color="#a69aff"/>
-                <stop offset="70%" stop-color="#493b78"/>
-                <stop offset="100%" stop-color="#211d36"/>
+                <stop offset="0%" stop-color="#e9ecef"/>
+                <stop offset="26%" stop-color="#b9bec5"/>
+                <stop offset="70%" stop-color="#4a3035"/>
+                <stop offset="100%" stop-color="#1b1d20"/>
               </radialGradient>
             </defs>
             <circle cx="90" cy="90" r="88" fill="url(#identity-halo)"/>
@@ -1602,7 +1629,7 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
 
   window.ultronSetTheme = function(theme, accent) {
     document.body.dataset.theme = theme === "light" ? "light" : "dark";
-    document.body.dataset.accent = ["violet", "blue", "green"].includes(accent) ? accent : "violet";
+    document.body.dataset.accent = ["crimson", "violet", "blue", "green"].includes(accent) ? accent : "crimson";
   };
 
   window.ultronSetCoreState = function(state) {
@@ -1611,9 +1638,11 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
     document.body.setAttribute("data-state", active);
     if (window.UltronAvatar3D) window.UltronAvatar3D.setState(active);
     syncMotionAvatar();
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setState(active);
     const captions = {
       idle: "Neural lattice synchronized · standing by",
       listening: "Listening · acoustic field open",
+      researching: "Researching · tracing verified sources",
       thinking: "Thinking · tracing neural pathways",
       responding: "Responding · synthesizing answer",
       speaking: "Speaking · voice stream active",
@@ -1634,6 +1663,35 @@ _CHAT_PAGE_HTML = """<!DOCTYPE html>
   window.ultronSetAudioLevel = function(level) {
     if (window.UltronAnim) window.UltronAnim.setAudioLevel(level);
     if (window.UltronAvatar3D) window.UltronAvatar3D.setAudioLevel(level);
+  };
+
+  window.ultronSetAvatarVisible = function(enabled) {
+    const visible = !!enabled;
+    document.body.classList.toggle("avatar-hidden", !visible);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setVisible(visible);
+  };
+
+  window.ultronSetVoiceVisualization = function(enabled) {
+    const visible = !!enabled;
+    if (window.UltronAnim) window.UltronAnim.setVoiceVisualization(visible);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setVoiceVisualization(visible);
+  };
+
+  window.ultronSetAvatarMotionIntensity = function(value) {
+    const intensity = ["subtle", "balanced", "expressive"].includes(value) ? value : "balanced";
+    if (window.UltronAnim) window.UltronAnim.setMotionIntensity(intensity);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setMotionIntensity(intensity);
+  };
+
+  window.ultronSetVisualQuality = function(value) {
+    const quality = value === "performance" ? "performance" : "balanced";
+    document.body.classList.toggle("visual-quality-performance", quality === "performance");
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setVisualQuality(quality);
+  };
+
+  window.ultronSetPointerAttention = function(enabled) {
+    if (window.UltronAnim) window.UltronAnim.setPointerAttention(!!enabled);
+    if (window.UltronAvatar3D) window.UltronAvatar3D.setPointerAttention(!!enabled);
   };
 
   document.addEventListener("visibilitychange", function() {
@@ -1760,7 +1818,7 @@ class ChatCanvasWidget(QWebEngineView):
         # vector fallback there; the normal Windows desktop keeps the procedural 3D layer.
         if QApplication.platformName().strip().lower() == "offscreen":
             page_html = page_html.replace(
-                '<script type="module" src="ultron_avatar_3d.js?v=neural-avatar-2"></script>',
+                '<script type="module" src="ultron_avatar_3d.js?v=ultron-redesign-3"></script>',
                 "<script>window.ULTRON_DISABLE_3D = true;</script>",
             )
         self.setHtml(page_html, base_url)
@@ -1867,9 +1925,9 @@ class ChatCanvasWidget(QWebEngineView):
     def set_reduced_motion(self, enabled: bool) -> None:
         self._run_js(f"window.ultronSetReducedMotion && window.ultronSetReducedMotion({json.dumps(bool(enabled))});")
 
-    def set_theme(self, theme: str = "dark", accent: str = "violet") -> None:
+    def set_theme(self, theme: str = "dark", accent: str = "crimson") -> None:
         normalized = "light" if (theme or "dark").lower() == "light" else "dark"
-        accent_name = accent if accent in {"violet", "blue", "green"} else "violet"
+        accent_name = accent if accent in {"crimson", "violet", "blue", "green"} else "crimson"
         self.page().setBackgroundColor(QColor("#f7f7fa" if normalized == "light" else "#111116"))
         self._run_js(
             f"window.ultronSetTheme && window.ultronSetTheme({json.dumps(normalized)}, {json.dumps(accent_name)});"
@@ -1885,6 +1943,23 @@ class ChatCanvasWidget(QWebEngineView):
     def set_audio_level(self, level: float) -> None:
         val = max(0.0, min(1.0, float(level)))
         self._run_js(f"window.ultronSetAudioLevel && window.ultronSetAudioLevel({val:.3f});")
+
+    def set_avatar_visible(self, visible: bool) -> None:
+        self._run_js(f"window.ultronSetAvatarVisible && window.ultronSetAvatarVisible({json.dumps(bool(visible))});")
+
+    def set_voice_visualization_enabled(self, enabled: bool) -> None:
+        self._run_js(f"window.ultronSetVoiceVisualization && window.ultronSetVoiceVisualization({json.dumps(bool(enabled))});")
+
+    def set_avatar_motion_intensity(self, intensity: str) -> None:
+        value = intensity if intensity in {"subtle", "balanced", "expressive"} else "balanced"
+        self._run_js(f"window.ultronSetAvatarMotionIntensity && window.ultronSetAvatarMotionIntensity({json.dumps(value)});")
+
+    def set_visual_quality(self, quality: str) -> None:
+        value = "performance" if quality == "performance" else "balanced"
+        self._run_js(f"window.ultronSetVisualQuality && window.ultronSetVisualQuality({json.dumps(value)});")
+
+    def set_pointer_attention_enabled(self, enabled: bool) -> None:
+        self._run_js(f"window.ultronSetPointerAttention && window.ultronSetPointerAttention({json.dumps(bool(enabled))});")
 
     def message_count(self) -> int:
         return len(self._messages)

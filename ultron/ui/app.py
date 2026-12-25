@@ -134,8 +134,8 @@ def _load_ultron_avatar_pixmap(size: int = 52, ring_color: str = "#ef4444") -> Q
         painter.setClipping(False)
     else:
         grad = QRadialGradient(size / 2, size / 2, size / 2)
-        grad.setColorAt(0.0, QColor("#38bdf8"))
-        grad.setColorAt(0.5, QColor("#ef4444"))
+        grad.setColorAt(0.0, QColor("#aeb4bc"))
+        grad.setColorAt(0.5, QColor("#bd4650"))
         grad.setColorAt(1.0, QColor("#070b14"))
         painter.setBrush(grad)
         painter.drawEllipse(margin, margin, inner, inner)
@@ -156,35 +156,30 @@ def _create_orb_icon() -> QIcon:
     painter = QPainter(icon_pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     tile = QRadialGradient(23, 17, 58)
-    tile.setColorAt(0.0, QColor("#35304c"))
-    tile.setColorAt(0.68, QColor("#1b1a27"))
-    tile.setColorAt(1.0, QColor("#101116"))
-    painter.setPen(QPen(QColor("#7568ba"), 1.6))
+    tile.setColorAt(0.0, QColor("#3b3033"))
+    tile.setColorAt(0.62, QColor("#1a1b20"))
+    tile.setColorAt(1.0, QColor("#0c0e11"))
+    painter.setPen(QPen(QColor("#6d747d"), 1.6))
     painter.setBrush(tile)
     painter.drawRoundedRect(4, 4, 56, 56, 15, 15)
 
-    orbit_pen = QPen(QColor("#9586ef"), 1.15)
-    painter.setPen(orbit_pen)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawArc(8, 8, 48, 48, 34 * 16, 284 * 16)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#a99bff"))
-    painter.drawEllipse(45, 14, 3, 3)
-
     face = QPainterPath()
     face.moveTo(32, 12)
-    face.cubicTo(21, 12, 16, 20, 17, 31)
-    face.lineTo(19, 42)
-    face.cubicTo(22, 48, 28, 52, 32, 53)
-    face.cubicTo(36, 52, 42, 48, 45, 42)
-    face.lineTo(47, 31)
-    face.cubicTo(48, 20, 43, 12, 32, 12)
+    face.lineTo(43, 17)
+    face.lineTo(49, 27)
+    face.lineTo(46, 42)
+    face.lineTo(38, 51)
+    face.lineTo(32, 54)
+    face.lineTo(26, 51)
+    face.lineTo(18, 42)
+    face.lineTo(15, 27)
+    face.lineTo(21, 17)
     face.closeSubpath()
-    painter.setPen(QPen(QColor("#c0b7ff"), 1.35))
-    painter.setBrush(QColor(132, 115, 218, 22))
+    painter.setPen(QPen(QColor("#c1c5ca"), 1.35))
+    painter.setBrush(QColor(146, 153, 162, 30))
     painter.drawPath(face)
 
-    detail_pen = QPen(QColor("#eeeaff"), 1.55)
+    detail_pen = QPen(QColor("#ef6570"), 2.05)
     detail_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     detail_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     painter.setPen(detail_pen)
@@ -197,7 +192,7 @@ def _create_orb_icon() -> QIcon:
     painter.drawPath(left_eye)
     painter.drawPath(right_eye)
 
-    accent_pen = QPen(QColor("#a99bff"), 1.25)
+    accent_pen = QPen(QColor("#a9afb8"), 1.15)
     accent_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     accent_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     painter.setPen(accent_pen)
@@ -418,7 +413,7 @@ class SettingsDialog(QDialog):
         self.theme_combo.addItem("Light", "light")
         self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(cfg.appearance.theme)))
         self.accent_combo = QComboBox()
-        for name, label in (("violet", "Soft violet"), ("blue", "Clear blue"), ("green", "Sage green")):
+        for name, label in (("crimson", "ULTRON crimson"), ("violet", "Soft violet"), ("blue", "Clear blue"), ("green", "Sage green")):
             self.accent_combo.addItem(label, name)
         self.accent_combo.setCurrentIndex(max(0, self.accent_combo.findData(cfg.appearance.accent)))
         self.reduced_motion_chk = QCheckBox("Reduce non-essential movement")
@@ -442,7 +437,7 @@ class SettingsDialog(QDialog):
         self.provider_combo.setCurrentText(cfg.ai.provider)
         self.behaviour_combo = QComboBox()
         for key in BEHAVIOUR_MODES:
-            label, color = PERSONALITY_PRESENTATION.get(key, (key, "#a69aff"))
+            label, color = PERSONALITY_PRESENTATION.get(key, (key, "#bd4650"))
             self.behaviour_combo.addItem(label, key)
         current_mode = getattr(cfg.ai, "behaviour_mode", "ultron_classic") or "ultron_classic"
         self.behaviour_combo.setCurrentIndex(max(0, self.behaviour_combo.findData(current_mode)))
@@ -495,15 +490,49 @@ class SettingsDialog(QDialog):
         memory_form.addRow("Project context results", self.rag_top_k)
         add_settings_tab(memory_tab, "Memory")
 
+        avatar_tab = QWidget()
+        avatar_form = QFormLayout(avatar_tab)
+        avatar_form.setContentsMargins(18, 18, 18, 18)
+        avatar_form.setSpacing(14)
+        self.avatar_visible_chk = QCheckBox("Show the ambient 3D avatar")
+        self.avatar_visible_chk.setChecked(cfg.appearance.avatar_visible)
+        self.voice_visualization_chk = QCheckBox("Show live microphone and voice activity")
+        self.voice_visualization_chk.setChecked(cfg.appearance.voice_visualization)
+        self.avatar_attention_chk = QCheckBox("Let the avatar follow the pointer subtly")
+        self.avatar_attention_chk.setChecked(cfg.appearance.avatar_pointer_attention)
+        self.avatar_intensity_combo = QComboBox()
+        for label, value in (("Subtle", "subtle"), ("Balanced", "balanced"), ("Expressive", "expressive")):
+            self.avatar_intensity_combo.addItem(label, value)
+        self.avatar_intensity_combo.setCurrentIndex(
+            max(0, self.avatar_intensity_combo.findData(cfg.appearance.avatar_motion_intensity))
+        )
+        self.visual_quality_combo = QComboBox()
+        for label, value in (("Performance", "performance"), ("Balanced", "balanced")):
+            self.visual_quality_combo.addItem(label, value)
+        self.visual_quality_combo.setCurrentIndex(
+            max(0, self.visual_quality_combo.findData(cfg.appearance.visual_quality))
+        )
+        avatar_form.addRow("Presence", self.avatar_visible_chk)
+        avatar_form.addRow("Live audio", self.voice_visualization_chk)
+        avatar_form.addRow("Attention", self.avatar_attention_chk)
+        avatar_form.addRow("Movement", self.avatar_intensity_combo)
+        avatar_form.addRow("Rendering", self.visual_quality_combo)
+        attention_hint = QLabel("Pointer attention uses local mouse movement only. ULTRON does not access the webcam.")
+        attention_hint.setWordWrap(True)
+        avatar_form.addRow("", attention_hint)
+        add_settings_tab(avatar_tab, "Avatar")
+
         performance_tab = QWidget()
         performance_form = QFormLayout(performance_tab)
         performance_form.setContentsMargins(18, 18, 18, 18)
         performance_form.setSpacing(14)
         performance_form.addRow("Motion", self.reduced_motion_chk)
-        performance_hint = QLabel("Motion pauses when the workspace is inactive. Reduced motion also stops decorative movement.")
+        performance_hint = QLabel("ULTRON pauses decorative rendering when hidden or inactive. Reduced motion preserves live voice feedback while stopping ambient movement.")
         performance_hint.setWordWrap(True)
         performance_form.addRow("", performance_hint)
         add_settings_tab(performance_tab, "Performance")
+        tabs.setTabPosition(QTabWidget.TabPosition.West)
+        tabs.setUsesScrollButtons(True)
 
         # --- Tab 2: Behaviour Personas (Card Gallery + Voice Preview) ---
         persona_tab = QWidget()
@@ -531,7 +560,7 @@ class SettingsDialog(QDialog):
             cl.setContentsMargins(12, 8, 10, 8)
             cl.setSpacing(10)
 
-            label, color = PERSONALITY_PRESENTATION.get(key, (str(meta.get("name", key)), "#a69aff"))
+            label, color = PERSONALITY_PRESENTATION.get(key, (str(meta.get("name", key)), "#bd4650"))
             mark = QLabel()
             mark.setPixmap(personality_icon(color, index).pixmap(28, 28))
             cl.addWidget(mark)
@@ -836,6 +865,11 @@ class SettingsDialog(QDialog):
         self.cfg.appearance.accent = str(self.accent_combo.currentData() or "violet")
         self.cfg.appearance.reduced_motion = self.reduced_motion_chk.isChecked()
         self.cfg.appearance.compact_sidebar = self.compact_sidebar_chk.isChecked()
+        self.cfg.appearance.avatar_visible = self.avatar_visible_chk.isChecked()
+        self.cfg.appearance.voice_visualization = self.voice_visualization_chk.isChecked()
+        self.cfg.appearance.avatar_pointer_attention = self.avatar_attention_chk.isChecked()
+        self.cfg.appearance.avatar_motion_intensity = str(self.avatar_intensity_combo.currentData() or "balanced")
+        self.cfg.appearance.visual_quality = str(self.visual_quality_combo.currentData() or "balanced")
         self.cfg.user_name = self.user_name.text().strip() or "Sir"
         self.cfg.ai.provider = self.provider_combo.currentText()
         self.cfg.ai.behaviour_mode = str(self.behaviour_combo.currentData() or "ultron_classic")
@@ -902,6 +936,8 @@ class UltronWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.cfg = load_config()
+        if self.cfg.appearance.accent == "violet":
+            self.cfg.appearance.accent = "crimson"
         self.brain = UltronBrain(self.cfg)
         self.voice = VoiceEngine(self.cfg.voice, transformers_engine=self.brain.butler.llm.transformers)
         self._audio_level_relay = AudioLevelRelay(self)
@@ -941,6 +977,7 @@ class UltronWindow(QMainWindow):
         self._stream_tts_mood: tuple[str, str, int] = ("neutral", "neutral", 0)
         self._current_ui_state: str | None = None
         self._last_visual_audio_level = 0.0
+        self._voice_audio_started = False
 
         self._orb_icon = _create_orb_icon()
         self.setWindowIcon(self._orb_icon)
@@ -950,6 +987,7 @@ class UltronWindow(QMainWindow):
         self.setAcceptDrops(True)
 
         self._build_ui()
+        self._apply_visual_preferences()
         if self.cfg.appearance.compact_sidebar:
             self.sidebar.setMaximumWidth(self._sidebar_width())
         self.toast = ToastBanner(self)
@@ -1010,8 +1048,8 @@ class UltronWindow(QMainWindow):
         hero_l = QHBoxLayout(hero_card)
         hero_l.setContentsMargins(4, 4, 4, 8)
         hero_l.setSpacing(10)
-        self.side_orb = NeuralCoreWidget(size=48, avatar_pixmap=_get_raw_avatar_pixmap())
-        self.side_orb.hide()
+        self.side_orb = NeuralCoreWidget(size=48, avatar_pixmap=self._orb_icon.pixmap(48, 48))
+        self.side_orb.setObjectName("BrandMark")
         self.side_orb.setToolTip("ULTRON Core Identity")
         hero_meta = QVBoxLayout()
         hero_meta.setSpacing(2)
@@ -1066,7 +1104,7 @@ class UltronWindow(QMainWindow):
         ctx_l.addWidget(personality_label)
         self.personality_quick = QComboBox()
         for index, key in enumerate(BEHAVIOUR_MODES):
-            label, color = PERSONALITY_PRESENTATION.get(key, (key, "#a69aff"))
+            label, color = PERSONALITY_PRESENTATION.get(key, (key, "#bd4650"))
             self.personality_quick.addItem(personality_icon(color, index), label, key)
         self.personality_quick.setCurrentIndex(
             max(0, self.personality_quick.findData(self.cfg.ai.behaviour_mode))
@@ -1689,6 +1727,17 @@ class UltronWindow(QMainWindow):
             self.toast.set_reduced_motion(self._reduced_motion)
         save_config(self.cfg)
 
+    def _apply_visual_preferences(self) -> None:
+        appearance = self.cfg.appearance
+        self.chat_view.set_avatar_visible(appearance.avatar_visible)
+        self.chat_view.set_voice_visualization_enabled(appearance.voice_visualization)
+        self.chat_view.set_avatar_motion_intensity(appearance.avatar_motion_intensity)
+        self.chat_view.set_visual_quality(appearance.visual_quality)
+        self.chat_view.set_pointer_attention_enabled(appearance.avatar_pointer_attention)
+        self.voice_bar.set_mode("off")
+        if not appearance.voice_visualization:
+            self._set_audio_level(0.0)
+
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
         etype = event.type()
@@ -2104,7 +2153,7 @@ class UltronWindow(QMainWindow):
         self.brain.startup_ai_status = validate_startup_ai_config(self.cfg)
         self.brain.butler.llm.connection_status = STATUS_DISCONNECTED
         self._refresh_provider_indicator()
-        self._set_status(f"AI Backend set to {provider.upper()}", "#38bdf8", state="idle")
+        self._set_status(f"AI Backend set to {provider.upper()}", "#bd4650", state="idle")
 
     def _on_quick_personality_changed(self, _index: int) -> None:
         key = self.personality_quick.currentData()
@@ -2273,11 +2322,11 @@ class UltronWindow(QMainWindow):
             return "listening"
         if clr == "#f59e0b":
             return "executing"
-        if clr == "#38bdf8":
+        if clr == "#bd4650":
             return "idle"
         return "idle"
 
-    def _set_status(self, text: str, orb_color: str = "#38bdf8", state: str | None = None) -> None:
+    def _set_status(self, text: str, orb_color: str = "#bd4650", state: str | None = None) -> None:
         core_state = state or self._infer_core_state(text, orb_color)
         if core_state != "success" and hasattr(self, "_success_revert_timer"):
             self._success_revert_timer.stop()
@@ -2309,13 +2358,22 @@ class UltronWindow(QMainWindow):
             self._success_revert_timer.start(max(400, int(duration_ms)))
 
     def _revert_from_success_state(self) -> None:
-        if self.voice.is_speaking:
-            self._set_status("Speaking response...", "#a78bfa", state="speaking")
+        if self.voice.is_speaking and self._voice_audio_started:
+            self._set_status("Speaking response...", "#ec636c", state="speaking")
+        elif self.voice.is_speaking:
+            self._set_status("Preparing voice response…", "#ec636c", state="responding")
         else:
-            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
+            self._set_status("Ready · Ctrl+Alt+U", "#bd4650", state="idle")
 
     def _set_audio_level(self, level: float) -> None:
-        lvl = max(0.0, min(1.0, float(level)))
+        raw_lvl = max(0.0, min(1.0, float(level)))
+        if raw_lvl > 0.008 and self.voice.is_speaking and not self._voice_audio_started:
+            self._voice_audio_started = True
+            if self.cfg.appearance.voice_visualization and hasattr(self, "voice_bar"):
+                self.voice_bar.set_mode("speaking", "Speaking response…")
+            if hasattr(self, "core_orb") and self.core_orb.state != "speaking":
+                self._set_status("Speaking response…", "#ec636c", state="speaking")
+        lvl = raw_lvl if self.cfg.appearance.voice_visualization else 0.0
         if abs(lvl - self._last_visual_audio_level) < 0.002:
             return
         self._last_visual_audio_level = lvl
@@ -2391,6 +2449,7 @@ class UltronWindow(QMainWindow):
             self._speech_turn_id += 1
             self._stream_tts_active = False
             self._speech_suppressed_for_turn = True
+            self._voice_audio_started = False
             self.voice.barge_in()
             self._voice_poll_timer.stop()
             self.voice_bar.set_mode("off")
@@ -2425,7 +2484,7 @@ class UltronWindow(QMainWindow):
             existing = getattr(self, "_wake_worker", None)
             if existing is not None and existing.isRunning():
                 existing.wait(500)
-            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
+            self._set_status("Ready · Ctrl+Alt+U", "#bd4650", state="idle")
 
     def _open_settings(self) -> None:
         dlg = SettingsDialog(self.cfg, self)
@@ -2434,6 +2493,7 @@ class UltronWindow(QMainWindow):
             self.setStyleSheet(build_ultron_stylesheet(self.cfg.appearance.theme, self.cfg.appearance.accent))
             self.chat_view.set_theme(self.cfg.appearance.theme, self.cfg.appearance.accent)
             self._toggle_reduced_motion(self.cfg.appearance.reduced_motion)
+            self._apply_visual_preferences()
             if self._sidebar_open:
                 self.sidebar.setMaximumWidth(self._sidebar_width())
             self.tts_btn.setChecked(self.cfg.voice.tts_enabled)
@@ -2532,7 +2592,7 @@ class UltronWindow(QMainWindow):
         auto_mode = bool(hasattr(self, "goal_mode_btn") and self.goal_mode_btn.isChecked())
         self._set_status(
             "Autonomous Goal Planning..." if auto_mode else "Processing...",
-            "#f59e0b" if auto_mode else "#38bdf8",
+            "#f59e0b" if auto_mode else "#bd4650",
             state="executing" if auto_mode else "processing",
         )
         self._stream_chunks.clear()
@@ -2545,6 +2605,7 @@ class UltronWindow(QMainWindow):
             self.send_btn.hide()
             self.stop_btn.show()
         self.voice.stop_speaking()
+        self._voice_audio_started = False
         # Text-first & separate-summary architecture: never stream raw written text/code directly to TTS during typing.
         self._stream_tts_active = False
         self.chat_view.start_stream()
@@ -2576,6 +2637,7 @@ class UltronWindow(QMainWindow):
         self._speech_turn_id += 1
         self._stream_tts_active = False
         self._speech_suppressed_for_turn = True
+        self._voice_audio_started = False
         self.voice.barge_in()
         self._voice_poll_timer.stop()
         self._set_audio_level(0.0)
@@ -2626,28 +2688,38 @@ class UltronWindow(QMainWindow):
         self._voice_chat_active = False
         self._stream_tts_active = False
         self._speech_suppressed_for_turn = True
+        self._voice_audio_started = False
         self.voice.barge_in()
         self._voice_poll_timer.stop()
         self.voice.stop_wake_loop()
         if hasattr(self, "voice_bar"):
             self.voice_bar.set_mode("off")
         self._set_audio_level(0.0)
-        self._set_status("Voice muted", "#38bdf8", state="idle")
+        self._set_status("Voice muted", "#bd4650", state="idle")
 
     def _sync_voice_playback_ui(self) -> None:
         if not self.voice.is_speaking:
+            self._voice_audio_started = False
             if hasattr(self, "_voice_poll_timer"):
                 self._voice_poll_timer.stop()
             if hasattr(self, "voice_bar"):
                 self.voice_bar.set_mode("off")
             self._set_audio_level(0.0)
-            if self.core_orb.state == "speaking":
-                self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
-        else:
-            if hasattr(self, "voice_bar") and self.voice_bar.mode != "speaking":
-                self.voice_bar.set_mode("speaking", "Speaking response…")
+            if self.core_orb.state in {"speaking", "responding"}:
+                self._set_status("Ready · Ctrl+Alt+U", "#bd4650", state="idle")
+        elif self._voice_audio_started:
+            if hasattr(self, "voice_bar"):
+                if self.cfg.appearance.voice_visualization and self.voice_bar.mode != "speaking":
+                    self.voice_bar.set_mode("speaking", "Speaking response…")
+                elif not self.cfg.appearance.voice_visualization:
+                    self.voice_bar.set_mode("off")
             if self.core_orb.state != "speaking":
-                self._set_status("Speaking response…", "#a78bfa", state="speaking")
+                self._set_status("Speaking response…", "#ec636c", state="speaking")
+        else:
+            if hasattr(self, "voice_bar"):
+                self.voice_bar.set_mode("off")
+            if self.core_orb.state != "responding":
+                self._set_status("Preparing voice response…", "#ec636c", state="responding")
 
     def _on_goal_progress(self, data: dict[str, Any]) -> None:
         goal_txt = html.escape(str(data.get("goal", ""))[:90])
@@ -2683,7 +2755,7 @@ class UltronWindow(QMainWindow):
             if queued > 0:
                 if self._ui_speech_gen_start_ms == 0.0 and self._query_started_at:
                     self._ui_speech_gen_start_ms = round((time.monotonic() - self._query_started_at) * 1000.0, 2)
-                if hasattr(self, "voice_bar"):
+                if self._voice_audio_started and self.cfg.appearance.voice_visualization and hasattr(self, "voice_bar"):
                     self.voice_bar.set_mode("speaking", "Speaking response…")
                 if hasattr(self, "_voice_poll_timer") and not self._voice_poll_timer.isActive():
                     self._voice_poll_timer.start()
@@ -2697,10 +2769,10 @@ class UltronWindow(QMainWindow):
             self._ui_first_text_displayed_ms = round((now - self._query_started_at) * 1000.0, 2)
         if self.core_orb.state == "listening":
             return
-        if self._stream_tts_active and self.voice.is_speaking:
-            self._set_status("Speaking response…", "#a78bfa", state="speaking")
+        if self._stream_tts_active and self.voice.is_speaking and self._voice_audio_started:
+            self._set_status("Speaking response…", "#ec636c", state="speaking")
         else:
-            self._set_status("Writing response…", "#38bdf8", state="responding")
+            self._set_status("Writing response…", "#bd4650", state="responding")
 
     def _on_mic_clicked(self) -> None:
         if self._cancel_event is not None:
@@ -2708,6 +2780,7 @@ class UltronWindow(QMainWindow):
         self._speech_turn_id += 1
         self._stream_tts_active = False
         self._speech_suppressed_for_turn = True
+        self._voice_audio_started = False
         self._voice_poll_timer.stop()
         self._set_audio_level(0.0)
         if self.voice.is_speaking:
@@ -2717,8 +2790,10 @@ class UltronWindow(QMainWindow):
             self.voice.stop_speaking()
         self.mic_btn.setEnabled(False)
         self._set_status("Listening on connected microphone...", "#22c55e", state="listening")
-        if hasattr(self, "voice_bar"):
+        if hasattr(self, "voice_bar") and self.cfg.appearance.voice_visualization:
             self.voice_bar.set_mode("listening", "Listening on microphone…")
+        elif hasattr(self, "voice_bar"):
+            self.voice_bar.set_mode("off")
         worker = TaskWorker(self.voice.listen_once)
         worker.finished_with_result.connect(self._on_voice_heard)
         worker.failed.connect(self._on_worker_error)
@@ -2731,7 +2806,7 @@ class UltronWindow(QMainWindow):
             self.voice_bar.set_mode("off")
         self._set_audio_level(0.0)
         if not res.ok:
-            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
+            self._set_status("Ready · Ctrl+Alt+U", "#bd4650", state="idle")
             self._append_message("ULTRON", f"Voice input: {res.error}", badge="VOICE", is_error=True)
             return
         self._submit_text(res.text, interaction_mode="voice")
@@ -2795,14 +2870,16 @@ class UltronWindow(QMainWindow):
             self.pending_action = None
             self.confirm_panel.hide()
             if self.core_orb.state != "listening":
-                if was_stream_tts and self.voice.is_speaking:
-                    self._set_status("Speaking response…", "#a78bfa", state="speaking")
+                if was_stream_tts and self.voice.is_speaking and self._voice_audio_started:
+                    self._set_status("Speaking response…", "#ec636c", state="speaking")
+                elif was_stream_tts and self.voice.is_speaking:
+                    self._set_status("Preparing voice response…", "#ec636c", state="responding")
                 elif comp_status in {"truncated", "stream_interrupted"}:
                     self._set_status("Response interrupted — type 'continue' to resume", "#f59e0b", state="error")
                 elif comp_status == "cancelled":
-                    self._set_status("Generation stopped · Ctrl+Alt+U", "#38bdf8", state="idle")
+                    self._set_status("Generation stopped · Ctrl+Alt+U", "#bd4650", state="idle")
                 else:
-                    self._set_status(f"Ready • Responded in {speed_badge} • Ctrl+Alt+U", "#38bdf8", state="idle")
+                    self._set_status(f"Ready • Responded in {speed_badge} • Ctrl+Alt+U", "#bd4650", state="idle")
 
         self._stream_tts_active = False
         should_speak = bool(getattr(res, "should_speak", False))
@@ -2840,7 +2917,7 @@ class UltronWindow(QMainWindow):
     def _cancel_pending(self) -> None:
         self.pending_action = None
         self.confirm_panel.hide()
-        self._set_status("Ctrl+Alt+U Ready", "#38bdf8", state="idle")
+        self._set_status("Ctrl+Alt+U Ready", "#bd4650", state="idle")
         self._append_message("ULTRON", "Action cancelled.")
 
     def _on_action_executed(self, result: dict[str, Any]) -> None:
@@ -2916,9 +2993,10 @@ class UltronWindow(QMainWindow):
     def _speak_async(self, text: str, emotion: str = "neutral", tone_mode: str = "neutral") -> None:
         mode_cfg = resolve_behaviour_mode(getattr(self.cfg.ai, "behaviour_mode", "ultron_classic"))
         pitch = int(mode_cfg.get("pitch_pct", 0))
+        self._voice_audio_started = False
         if hasattr(self, "voice_bar"):
-            self.voice_bar.set_mode("speaking", "Speaking response…")
-        self._set_status("Speaking response…", "#a78bfa", state="speaking")
+            self.voice_bar.set_mode("off")
+        self._set_status("Preparing voice response…", "#ec636c", state="responding")
         worker = TaskWorker(
             lambda: self.voice.speak_sentences(
                 text,
@@ -2931,8 +3009,8 @@ class UltronWindow(QMainWindow):
             lambda: (
                 self.voice_bar.set_mode("off") if hasattr(self, "voice_bar") and not self.voice.is_speaking else None,
                 self._set_audio_level(0.0) if not self.voice.is_speaking else None,
-            self._set_status("Ready · Ctrl+Alt+U", "#38bdf8", state="idle")
-                if not self.voice.is_speaking and self.core_orb.state == "speaking"
+            self._set_status("Ready · Ctrl+Alt+U", "#bd4650", state="idle")
+                if not self.voice.is_speaking and self.core_orb.state in {"speaking", "responding"}
                 else None,
             )
         )

@@ -99,6 +99,7 @@ class NeuralCoreWidget(QWidget):
             "listening",
             "processing",
             "thinking",
+            "researching",
             "responding",
             "speaking",
             "interrupted",
@@ -550,14 +551,10 @@ class _WaveCanvas(QWidget):
         step = w / n
         bar_w = max(2.0, min(4.2, step * 0.56))
         grad = QLinearGradient(0.0, 0.0, w, 0.0)
-        if self._mode == "listening":
-            grad.setColorAt(0.0, QColor("#7798d8"))
-            grad.setColorAt(0.5, QColor("#83a6ed"))
-            grad.setColorAt(1.0, QColor("#91b7d9"))
-        else:
-            grad.setColorAt(0.0, QColor("#9388d3"))
-            grad.setColorAt(0.5, QColor("#9b8afb"))
-            grad.setColorAt(1.0, QColor("#b3a7e6"))
+        tint = QColor(get_state_meta("listening" if self._mode == "listening" else "speaking")["accent"])
+        grad.setColorAt(0.0, tint.darker(118))
+        grad.setColorAt(0.5, tint.lighter(112))
+        grad.setColorAt(1.0, tint)
         painter.setPen(Qt.PenStyle.NoPen)
         for i, level in enumerate(self._bars):
             bh = max(3.0, (0.08 if self._reduced_motion else level) * (h - 4.0))
@@ -586,7 +583,7 @@ class VoiceWaveformBar(QFrame):
         layout.setSpacing(10)
 
         self.status_lbl = QLabel("Voice Standby")
-        self.status_lbl.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #7dd3fc;")
+        self.status_lbl.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #dc626b;")
 
         self.canvas = _WaveCanvas(bars=28, parent=self)
 
@@ -634,17 +631,21 @@ class VoiceWaveformBar(QFrame):
 
     def set_mode(self, mode: str, label: str = "") -> None:
         norm = mode if mode in {"off", "listening", "speaking"} else "off"
+        if norm == "off":
+            self._mode = "off"
+            self.canvas.set_mode("off", self._reduced_motion)
+            if label:
+                self.status_lbl.setText(label)
+            if self._timer.isActive():
+                self._timer.stop()
+            self.hide()
+            return
         if norm == self._mode:
             if label:
                 self.status_lbl.setText(label)
             return
         self._mode = norm
         self.canvas.set_mode(norm, self._reduced_motion)
-        if norm == "off":
-            if self._timer.isActive():
-                self._timer.stop()
-            self.hide()
-            return
         self.status_lbl.setText(
             label or ("Listening on microphone…" if norm == "listening" else "Speaking response…")
         )

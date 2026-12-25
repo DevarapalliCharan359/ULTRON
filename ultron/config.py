@@ -238,9 +238,14 @@ class AppearanceConfig:
     """Persistent presentation preferences for the desktop and chat canvas."""
 
     theme: str = "dark"  # dark | light
-    accent: str = "violet"  # violet | blue | green
+    accent: str = "crimson"  # crimson | violet | blue | green
     reduced_motion: bool = False
     compact_sidebar: bool = False
+    avatar_visible: bool = True
+    voice_visualization: bool = True
+    avatar_pointer_attention: bool = True
+    avatar_motion_intensity: str = "balanced"  # subtle | balanced | expressive
+    visual_quality: str = "balanced"  # performance | balanced
 
 
 @dataclass

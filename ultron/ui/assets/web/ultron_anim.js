@@ -3,7 +3,7 @@
   "use strict";
 
   const labels = {
-    idle: "Ready", listening: "Listening", processing: "Processing", thinking: "Thinking",
+    idle: "Ready", listening: "Listening", processing: "Processing", thinking: "Thinking", researching: "Researching",
     responding: "Responding", speaking: "Speaking", interrupted: "Interrupted", executing: "Working",
     success: "Complete", error: "Needs attention"
   };
@@ -13,23 +13,23 @@
   let active = true;
   let state = "idle";
   let audio = 0;
+  let voiceVisualization = true;
+  let avatarIntensity = 1;
+  let pointerAttention = true;
+  let pointerX = 0;
+  let pointerY = 0;
   const tweens = new Set();
-  const faceOpacity = {
-    idle: 0.135, listening: 0.17, processing: 0.16, thinking: 0.18,
-    responding: 0.235, speaking: 0.235, interrupted: 0.17,
-    executing: 0.18, success: 0.18, error: 0.18
-  };
-
   function syncFace() {
     const face = document.getElementById("ambient-face");
     if (!face) return;
-    face.style.opacity = String(faceOpacity[state] || faceOpacity.idle);
+    face.style.opacity = "1";
     const mouth = face.querySelector(".face-mouth-cavity");
     const mouthLine = face.querySelector(".face-mouth-lower");
     const jaw = face.querySelector(".face-jaw");
-    const level = !reduced && state === "speaking" ? audio : 0;
-    const opening = 0.45 + level * 15;
-    const jawShift = (level * 3.8).toFixed(2);
+    const level = state === "speaking" && voiceVisualization ? audio : 0;
+    const opening = 0.3 + level * 9;
+    const jawShift = (level * 3.5 * avatarIntensity).toFixed(2);
+    const jawRotation = (level * 6 * avatarIntensity).toFixed(2);
     if (mouth) {
       mouth.setAttribute(
         "d",
@@ -43,7 +43,26 @@
       mouthLine.setAttribute("d", "M157 " + lowerY.toFixed(2) + " Q180 " +
         (266 + opening * 0.92).toFixed(2) + " 203 " + lowerY.toFixed(2));
     }
-    if (jaw) jaw.setAttribute("transform", "translate(0 " + jawShift + ")");
+    if (jaw) jaw.setAttribute("transform", "translate(0 " + jawShift + ") rotate(" + jawRotation + " 180 285)");
+    const stageLabel = document.querySelector(".avatar-state-label");
+    if (stageLabel) stageLabel.textContent = "Core · " + labels[state];
+    const stateLook = state === "thinking" ? [0.15, -0.22] : state === "researching" ? [-0.14, -0.1] : [0, 0];
+    const gazeX = (((pointerAttention && !reduced) ? pointerX : 0) + stateLook[0]) * avatarIntensity;
+    const gazeY = (((pointerAttention && !reduced) ? pointerY : 0) + stateLook[1]) * avatarIntensity;
+    const leftEye = face.querySelector(".face-eye-core-left");
+    const rightEye = face.querySelector(".face-eye-core-right");
+    if (leftEye) leftEye.setAttribute("transform", "translate(" + (gazeX * 3.2).toFixed(2) + " " + (gazeY * 2).toFixed(2) + ")");
+    if (rightEye) rightEye.setAttribute("transform", "translate(" + (gazeX * 3.2).toFixed(2) + " " + (gazeY * 2).toFixed(2) + ")");
+  }
+
+  function onPointerMove(event) {
+    if (!pointerAttention || !active || document.hidden) return;
+    const stage = document.getElementById("ultron-avatar-stage");
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    pointerX = Math.max(-0.8, Math.min(0.8, (event.clientX - (rect.left + rect.width / 2)) / Math.max(1, rect.width)));
+    pointerY = Math.max(-0.8, Math.min(0.8, (event.clientY - (rect.top + rect.height / 2)) / Math.max(1, rect.height)));
+    syncFace();
   }
 
   function canAnimate() {
@@ -103,12 +122,14 @@
         if (state !== "listening" && state !== "speaking") this.setAudioLevel(0);
         const caption = document.querySelector(".identity-caption");
         if (caption) caption.textContent = labels[state];
+        syncFace();
       }
       syncFace();
       return clean;
     },
     setAudioLevel: function (level) {
-      const value = Math.max(0, Math.min(1, Number(level) || 0));
+      const rawValue = Math.max(0, Math.min(1, Number(level) || 0));
+      const value = voiceVisualization ? rawValue : 0;
       if (Math.abs(value - audio) < 0.002 && value !== 0) {
         syncFace();
         return;
@@ -117,10 +138,23 @@
       const style = document.body.style;
       style.setProperty("--audio-level", String(value));
       style.setProperty("--audio-scale", String(1 + value * 0.13));
-      const mouthOpen = 0.025 + value * 1.01;
+      const mouthOpen = 0.025 + value * 1.2;
       const jawShift = (value * 3.8).toFixed(2) + "px";
       style.setProperty("--mouth-open", String(mouthOpen));
       style.setProperty("--jaw-shift", jawShift);
+      syncFace();
+    },
+    setVoiceVisualization: function (enabled) {
+      voiceVisualization = !!enabled;
+      if (!voiceVisualization) this.setAudioLevel(0);
+    },
+    setMotionIntensity: function (value) {
+      avatarIntensity = value === "subtle" ? 0.55 : value === "expressive" ? 1.3 : 1;
+      syncFace();
+    },
+    setPointerAttention: function (enabled) {
+      pointerAttention = !!enabled;
+      if (!pointerAttention) { pointerX = 0; pointerY = 0; }
       syncFace();
     },
     setReducedMotion: function (enabled) {
@@ -144,6 +178,8 @@
   };
 
   if (media.addEventListener) media.addEventListener("change", updateMotionPreference);
+  window.addEventListener("pointermove", onPointerMove, { passive: true });
+  window.addEventListener("pagehide", function () { window.removeEventListener("pointermove", onPointerMove); }, { once: true });
   document.addEventListener("visibilitychange", function () {
     window.UltronAnim.setWindowActive(!document.hidden);
   });

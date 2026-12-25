@@ -13,7 +13,7 @@ from unittest.mock import PropertyMock, patch
 
 from PySide6.QtCore import QAbstractAnimation, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTabWidget
 
 from ultron.config import UltronConfig
 from ultron.core.brain import BrainResponse
@@ -59,7 +59,7 @@ class TestDesktopMotion(unittest.TestCase):
         core.show()
         self.app.processEvents()
         frames = set()
-        states = ("idle", "listening", "processing", "thinking", "responding", "speaking", "interrupted", "executing", "success", "error")
+        states = ("idle", "listening", "processing", "thinking", "researching", "responding", "speaking", "interrupted", "executing", "success", "error")
         for state in states:
             core.set_state(state)
             self.app.processEvents()
@@ -97,7 +97,9 @@ class TestDesktopMotion(unittest.TestCase):
         button.close()
 
         bar = VoiceWaveformBar()
+        self.assertFalse(bar.isVisible(), "idle voice visualizer should not occupy the composer")
         bar.set_mode("listening")
+        self.assertTrue(bar.isVisible())
         self.assertFalse(bar._timer.isActive())
         bar.set_audio_level(0.0)
         for _ in range(10):
@@ -112,6 +114,11 @@ class TestDesktopMotion(unittest.TestCase):
         bar.set_reduced_motion(True)
         bar.set_window_active(True)
         self.assertFalse(bar._timer.isActive())
+        bar.set_mode("off", "Voice Standby")
+        self.assertFalse(bar.isVisible(), "standby must hide the voice visualizer")
+        bar.show()
+        bar.set_mode("off")
+        self.assertFalse(bar.isVisible(), "an off state must hide it even when already off")
         bar.close()
 
     def test_settings_preserve_personality_and_memory(self) -> None:
@@ -120,8 +127,9 @@ class TestDesktopMotion(unittest.TestCase):
              patch("ultron.ui.app.save_config"):
             dialog = SettingsDialog(cfg)
             labels = [dialog.settings_tabs.tabText(i) for i in range(dialog.settings_tabs.count())]
-            for label in ("General", "Appearance", "AI Models", "Memory", "Performance", "Personality", "Voice"):
+            for label in ("General", "Appearance", "AI Models", "Memory", "Avatar", "Performance", "Personality", "Voice"):
                 self.assertIn(label, labels)
+            self.assertEqual(dialog.settings_tabs.tabPosition(), QTabWidget.TabPosition.West)
             for index in range(dialog.settings_tabs.count()):
                 dialog.settings_tabs.setCurrentIndex(index)
                 self.assertEqual(dialog.settings_tabs.currentIndex(), index)
@@ -131,9 +139,19 @@ class TestDesktopMotion(unittest.TestCase):
             dialog._select_behaviour_card("friendly_companion")
             self.assertTrue(dialog._behaviour_cards["friendly_companion"].property("selected"))
             dialog.rag_top_k.setValue(7)
+            dialog.avatar_visible_chk.setChecked(False)
+            dialog.voice_visualization_chk.setChecked(False)
+            dialog.avatar_attention_chk.setChecked(False)
+            dialog.avatar_intensity_combo.setCurrentIndex(dialog.avatar_intensity_combo.findData("subtle"))
+            dialog.visual_quality_combo.setCurrentIndex(dialog.visual_quality_combo.findData("performance"))
             dialog.apply_to_config()
             self.assertEqual(cfg.ai.behaviour_mode, "friendly_companion")
             self.assertEqual(cfg.ai.rag_top_k, 7)
+            self.assertFalse(cfg.appearance.avatar_visible)
+            self.assertFalse(cfg.appearance.voice_visualization)
+            self.assertFalse(cfg.appearance.avatar_pointer_attention)
+            self.assertEqual(cfg.appearance.avatar_motion_intensity, "subtle")
+            self.assertEqual(cfg.appearance.visual_quality, "performance")
             dialog.show()
             self.assertIsNotNone(dialog._dialog_motion)
             self.assertEqual(dialog._dialog_motion.state(), QAbstractAnimation.State.Running)
@@ -151,7 +169,7 @@ class TestDesktopMotion(unittest.TestCase):
         self.assertTrue(loaded[0])
         observed = self.run_js(view, """
           (() => {
-            const states = ['idle','listening','thinking','responding','speaking','executing','success','error'];
+            const states = ['idle','listening','processing','thinking','researching','responding','speaking','interrupted','executing','success','error'];
             const captions = states.map(s => {
               window.ultronSetCoreState(s);
               return document.querySelector('.identity-caption').textContent;
@@ -190,7 +208,8 @@ class TestDesktopMotion(unittest.TestCase):
           })()
         """)
         self.assertEqual(observed["captions"], [
-            "Ready", "Listening", "Thinking", "Responding", "Speaking", "Working", "Complete", "Needs attention"
+                "Ready", "Listening", "Processing", "Thinking", "Researching", "Responding",
+                "Speaking", "Interrupted", "Working", "Complete", "Needs attention"
         ])
         self.assertEqual(observed["level"], "0.75")
         self.assertTrue(observed["reduced"])
@@ -236,6 +255,7 @@ class TestDesktopMotion(unittest.TestCase):
             self.wait_until(lambda: window.chat_view._ready)
             self.assertFalse(window.windowIcon().isNull())
             self.assertTrue(window.core_orb.isVisible())
+            self.assertFalse(window.voice_bar.isVisible(), "standby audio should not reserve composer space")
             window.sidebar_btn.click()
             self.assertEqual(window.sidebar._width_anim.state(), QAbstractAnimation.State.Running)
             self.wait_until(lambda: not window.sidebar.isVisible())

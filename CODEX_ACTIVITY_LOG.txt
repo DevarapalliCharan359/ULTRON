@@ -9592,3 +9592,360 @@ TESTS  Passed: voice-motion suite 5 passed / 1 skipped (real neural audio sample
 MODEL / VOICE / COST  Existing Groq model openai/gpt-oss-120b and provider configuration are unchanged. Default neural voice is en-US-GuyNeural with a modest lower pitch bias; settings retain voice choices and allow selection. No new external service or dependency was added. Edge TTS still needs its existing online service. Spoken summaries for eligible voice turns over 42 words can make one extra request through the existing configured LLM and may consume provider tokens.
 KNOWN LIMITATIONS  The application has not been observed running in this environment, and no live audio sample or microphone output could be validated. The mouth responds to measured PCM playback amplitude; it is amplitude-synchronized jaw motion, not phoneme-level visemes. WebGL performance, visual fidelity in the live window, browser console output, and listener cleanup under a real long-running session remain unverified.
 GIT STATUS  Changes are local and uncommitted on the existing main branch. No push, PR, or external sync performed.
+
+
+[CHANGE #092]
+RELATED PROMPT  #085
+DATE  2026-12-22 23:14:46 +05:30
+CHECKOUT  Assigned worktree `workspaces/ultron-codex`, branch `feature/voice-ui`.
+The prior local main merge is committed as 88077e0 (includes merge f03337c).
+FIX  Added an original procedural Three.js metallic ULTRON face behind the chat,
+with restrained idle motion, state-tinted eyes, pointer gaze, audio-level mouth
+and jaw movement, cleanup, context-loss fallback to the existing SVG face, and
+30 FPS/20 FPS quality caps. Wired the existing VoiceEngine PCM callback through
+the existing chat bridge and UI states; the avatar does not invent audio levels.
+Added persistent display, voice visualisation, pointer attention, movement
+intensity, and quality controls under Performance settings. Added processing and
+researching visual state coverage across the native and web layers. No backend,
+model, memory, voice configuration, or secret files were modified.
+TESTS  Eight focused native checks passed: all 11 native states render distinct
+frames; idle pixels move and reduced motion pauses; capture audio callback and
+RMS mapping; app logo; identity/audio/pause; button and voice meter; settings
+controls save into config. Python compilation, JS syntax checks, Three.js r187
+module import, and `git diff --check` passed. Attempted the browser canvas test
+and `python main.py`; both exited 1 before producing output, consistent with the
+existing QWebEngine startup failure seen before these changes. The actual 3D
+render, face proportions, live mouth motion, browser console and GPU usage could
+not be tested in this environment. `researching` is presentation-ready, but no
+current application/backend event emits it. Lip motion tracks PCM amplitude,
+not phoneme/viseme data.
+FILES  ultron/config.py; ultron/ui/app.py; ultron/ui/chat_canvas.py;
+ultron/ui/assets/web/ultron_avatar_3d.js; ultron/ui/assets/web/ultron_anim.js;
+ultron/ui/assets/web/ultron_motion.css; ultron/ui/theme.py; ultron/ui/widgets.py;
+tests/test_animation_system.py; tests/test_ui_motion.py; this activity log.
+STATUS  Implemented for review, not fully runtime-verified. No feature commit
+made because the assigned instructions require commits to contain verified
+changes and the WebEngine-backed visual path could not start. Existing merge
+commits are local; GitHub fetch/push remains unavailable due DNS failure.
+============================================================
+[PROMPT #093]
+DATE  2026-12-25 08:33 UTC
+SOURCE  User-pasted attachment `C:\Users\DEVARAPALLI CHARAN\.codex\attachments\ee14ff5b-f228-4243-88e4-a6a932af04ae\Pasted text.txt`.
+EXACT AVAILABLE WORDING
+# PROJECT: ULTRON — COMPLETE USER INTERFACE REDESIGN
+
+I want a complete redesign of the ULTRON application.
+
+The current interface should not simply receive minor styling improvements.
+
+Reconsider the entire visual experience, layout, interaction design and presentation.
+
+The objective is to create an application that genuinely feels like interacting with Marvel's ULTRON: an extraordinarily intelligent, powerful and advanced artificial intelligence.
+
+This should look like a professionally designed, premium AI product.
+
+## 1. DESIGN PHILOSOPHY
+
+ULTRON is not an ordinary chatbot.
+
+Its interface should communicate:
+
+- Intelligence.
+- Authority.
+- Precision.
+- Confidence.
+- Awareness.
+- Sophistication.
+- Technological superiority.
+
+The design should be cinematic, elegant, minimal and powerful.
+
+Use Marvel's ULTRON-inspired visual identity without copying movie interface screenshots.
+
+Avoid generic chatbot layouts and generic AI dashboard designs.
+
+## 2. COMPLETE VISUAL REDESIGN
+
+Reconsider:
+
+- Main application layout.
+- Sidebar.
+- Chat interface.
+- Message presentation.
+- Avatar placement.
+- Header.
+- Input area.
+- Settings.
+- Navigation.
+- Animations.
+- Typography.
+- Icons.
+- Background.
+- Colours.
+- Spacing.
+- Responsive behaviour.
+
+Create a consistent design system.
+
+Do not preserve poor design decisions simply because they already exist.
+
+However, preserve all existing application functionality.
+
+## 3. COLOUR AND VISUAL IDENTITY
+
+Use a sophisticated palette inspired by ULTRON.
+
+Preferred direction:
+
+- Deep charcoal.
+- Near-black backgrounds.
+- Metallic silver.
+- Dark chrome.
+- Controlled crimson-red accents.
+- Subtle highlights.
+- Restrained reflections.
+
+Avoid:
+
+- Excessive neon.
+- Bright gradients everywhere.
+- Cartoon-like effects.
+- Excessive glowing borders.
+- Unnecessary visual clutter.
+
+Red should be used deliberately to reinforce ULTRON's identity.
+
+## 4. MAIN INTERFACE
+
+Create a redesigned main workspace.
+
+It should balance:
+
+- Conversation.
+- ULTRON's avatar.
+- Voice interaction.
+- Application controls.
+- Current activity.
+
+The interface must remain comfortable for long conversations.
+
+The avatar should have a dedicated visual area without consuming excessive space.
+
+Messages should remain readable and easy to navigate.
+
+## 5. CHAT EXPERIENCE
+
+Completely redesign message presentation.
+
+Implement:
+
+- Distinct user and ULTRON messages.
+- Excellent typography.
+- Readable paragraph spacing.
+- Proper code formatting.
+- Syntax highlighting.
+- Copy controls.
+- Message actions.
+- Streaming responses.
+- Clear loading indicators.
+- Conversation navigation.
+- Searchable history.
+
+Long answers should be presented elegantly.
+
+Avoid unnecessary containers around every paragraph.
+
+## 6. ULTRON'S IDENTITY AND STATUS
+
+Give ULTRON a clear visual presence.
+
+Display appropriate activity states:
+
+- Idle.
+- Listening.
+- Thinking.
+- Speaking.
+- Researching.
+- Executing tasks.
+- Interrupted.
+- Error.
+
+These states must reflect actual application activity.
+
+Provide subtle visual feedback rather than distracting effects.
+
+## 7. CONVERSATION HISTORY
+
+Create a polished conversation-history interface.
+
+Support:
+
+- Previous conversations.
+- Search.
+- Conversation titles.
+- Recent activity.
+- Date grouping.
+- Project grouping where appropriate.
+- Easy navigation between conversations.
+- Conversation deletion controls.
+- Clear active-conversation indication.
+
+This interface must integrate with the permanent memory and conversation archive implemented by the backend developer.
+
+Do not create a separate disconnected history system.
+
+## 8. ADVANCED AI CAPABILITIES INTERFACE
+
+Provide a clear way to access ULTRON's capabilities.
+
+Where supported by the backend, include access to:
+
+- Research.
+- Coding.
+- File analysis.
+- Computer vision.
+- Autonomous tasks.
+- Memory.
+- Specialist agents.
+- System awareness.
+- Personal assistant features.
+
+Do not fill the interface with buttons for features that do not work.
+
+Use a clean, organised navigation structure.
+
+## 9. VOICE EXPERIENCE
+
+Redesign voice interaction.
+
+Include:
+
+- Microphone activation.
+- Listening indication.
+- Speaking indication.
+- Audio visualisation.
+- Voice interruption.
+- Clear microphone status.
+- Voice settings.
+- Wake-word configuration where supported.
+
+Voice interaction should feel integrated into ULTRON rather than added as an afterthought.
+
+## 10. SETTINGS
+
+Completely redesign the settings experience.
+
+Organise settings into logical categories:
+
+- General.
+- Appearance.
+- Personality.
+- Voice.
+- AI models.
+- Memory.
+- Privacy.
+- Avatar.
+- Animations.
+- Integrations.
+- Autonomous capabilities.
+
+Only expose settings that are actually supported.
+
+## 11. RESPONSIVENESS AND ACCESSIBILITY
+
+Ensure the interface works correctly at different window sizes.
+
+Support:
+
+- Desktop.
+- Resizable application windows.
+- Different display resolutions.
+- Appropriate scaling.
+- Keyboard navigation.
+- Readable typography.
+- Reduced-motion settings.
+
+The primary design target is my HP Victus laptop.
+
+## 12. PERFORMANCE
+
+Optimise:
+
+- Component rendering.
+- UI transitions.
+- Message rendering.
+- Long conversation scrolling.
+- Sidebar navigation.
+- Memory usage.
+- Animation integration.
+
+Do not sacrifice responsiveness for decorative effects.
+
+## 13. PRESERVE FUNCTIONALITY
+
+This is extremely important.
+
+Do not break:
+
+- Chat functionality.
+- LLM integration.
+- Streaming.
+- Conversation history.
+- Persistent memory.
+- Voice input.
+- TTS.
+- API settings.
+- Provider selection.
+- File uploads.
+- Existing integrations.
+
+The redesign must integrate with the existing application architecture.
+
+Do not replace working functionality with static demonstrations.
+
+## 14. TEST THE COMPLETE APPLICATION
+
+Launch the actual application.
+
+Test:
+
+- Main interface.
+- Navigation.
+- Conversation history.
+- Long responses.
+- Streaming.
+- Code formatting.
+- Voice interaction.
+- Settings.
+- Avatar integration.
+- Responsive layout.
+- Application performance.
+
+Check for console errors and broken interactions.
+
+## 15. GIT AND IMPLEMENTATION RULES
+
+- Work in the assigned Codex worktree.
+- Coordinate with the avatar developer.
+- Do not modify backend LLM architecture.
+- Do not overwrite another developer's work.
+- Preserve existing functionality.
+- Avoid destructive Git operations.
+- Commit only verified changes.
+- Never expose API credentials.
+
+## FINAL OBJECTIVE
+
+Completely transform ULTRON's visual identity.
+
+The finished application should feel like a premium interface built specifically for an advanced artificial intelligence.
+
+It must not look like a ChatGPT clone with a different colour scheme.
+
+It must have its own recognisable identity, visual hierarchy and interaction experience.
+
+Make every design decision reinforce the idea that the user is interacting with ULTRON.
+
+OBJECTIVE  Rework the existing app's visual identity, avatar presentation, chat, settings and interactions while retaining its backend and real voice/audio signals.
+STATUS  Implementation in progress; see later change entry.
+============================================================
