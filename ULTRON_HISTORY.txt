@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 94 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 95 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -106,6 +106,7 @@ PROMPT INDEX
 [#092] 25-12-2026 | L773    | Persistent Learning & Knowledge System
 [#093] 25-12-2026 | L782    | Real Read-Only Windows Filesystem Access & LLM Tool Calling
 [#094] 25-12-2026 | L790    | Complete Intelligence & Backend Evolution (ULTRON CORE)
+[#095] 25-12-2026 | L798    | Organize Repository Folders, Remove Scratch Files & Sync All Worktrees
 
 ============================================================
 PROMPT LOG
@@ -793,3 +794,11 @@ CHANGE:
   - Integrated and verified 9 modular backend subsystems sharing ultron.db & rag.db: knowledge_graph.py, planning.py, task_manager.py, diagnostics.py, research_intel.py, workflows.py, cross_device.py, eval_framework.py, and ultron_core.py, plus additive hooks in learning.py, butler.py, provider_verify.py (/api/core/*), and EVENT_CONTRACT.md.
   - Fixed 5 real bugs during audit & testing: (1) awareness.py recurring_error_episodes min_count -> min_hits; (2) ultron_core.py status_summary() resolved active provider model ID instead of missing config.ai.model; (3) filesystem_tool.py extract_windows_paths() excluded URL schemes (https:// etc.) across quoted/unquoted/trailing branches and brain.py preserved analyze file/profile data offline intents; (4) learning.py removed volatile (retrieved {now}) timestamp from hashed research content so dedup is deterministic across second boundaries; (5) brain.py wired live events/research/fs/request_logger into self.core, added _try_core_command() (fixing run diagnostics fallback, TaskPlan attribute names, and eval accuracy% key), and injected KG subgraph context into butler.prepare_chat_payload().
   - Verified: compileall exit 0; tests.test_ultron_evolution 15/15 OK (4.75s); full tests.test_ultron 135/135 (134/135 initial -> fixed research dedup -> re-run OK 7.10s); evolution eval 10/10 (100%, 363.78 ms, auto_deploy_enabled=False). Zero secrets, zero local models/Ollama, zero UI/Codex files modified.
+
+[#095] Organize Repository Folders, Remove Scratch Files & Sync All Worktrees (25-12-2026)
+PROMPT: Check C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron, sort files into their respective folders (docs/ & logs/), remove clearly unnecessary scratch/temp files, and sync main/workspaces.
+CHANGE:
+  - Moved reference docs (BUG_TRACKER.md, DATASETS.md, IMPROVEMENTS.md, INTELLIGENCE_BENCHMARK.md, TEST_RESULTS.md, VOICE_PROVIDER_EVALUATION.md) to docs/ and ITERATION_LOG.md to logs/ via git mv (preserving rename history).
+  - Kept core/tool-referenced files at root (main.py, requirements.txt, run_ultron.bat, .env.example, .gitignore, AGENTS.md, CODEX_WORKFLOW.md, ULTRON_AGENT_WORKFLOW.md, CODEX_ACTIVITY_LOG.txt, README.md, ARCHITECTURE.md, EVENT_CONTRACT.md, CHANGELOG.md, ULTRON_HISTORY.txt).
+  - Removed verified obsolete scratch/stale files (asd.txt, text.txt, ULTRON.txt, repo-root rag.db/ultron.db, stray root ULTRON_Hotkey.lnk, outputs/tmp_ds_pre22/*) and cleared __pycache__ dirs across all 3 worktrees (active DBs in ~/.ultron and .env untouched).
+  - Verified: compileall exit 0; 37 tests across evolution, filesystem, animation, UI motion, and voice motion passed (36 passed, 1 optional dep skipped, 0 failed). Fast-forwarded main and workspaces\ultron-codex to match feature/llm-improvements and pushed all 3 branches.
