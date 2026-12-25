@@ -9,6 +9,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from ultron.core.archive_search import (
+    detect_message_flags,
+    extract_message_topics,
+    parse_temporal_filter_days,
+    safe_fts_query,
+    score_archive_candidates,
+)
+
+MAX_STORED_MESSAGE_CHARS = 200_000
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -134,6 +144,20 @@ class ButlerMemory:
             cols = [r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
             if "session_id" not in cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN session_id TEXT DEFAULT 'default'")
+            if "attachments_json" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN attachments_json TEXT DEFAULT '[]'")
+            if "provider" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN provider TEXT DEFAULT ''")
+            if "model" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN model TEXT DEFAULT ''")
+            if "topics" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN topics TEXT DEFAULT ''")
+            if "is_decision" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN is_decision INTEGER DEFAULT 0")
+            if "is_instruction" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN is_instruction INTEGER DEFAULT 0")
+            if "completion_status" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN completion_status TEXT DEFAULT 'completed'")
             session_cols = [r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
             if "summary" not in session_cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN summary TEXT DEFAULT ''")
@@ -145,6 +169,38 @@ class ButlerMemory:
                 conn.execute("ALTER TABLE sessions ADD COLUMN summary_msg_count INTEGER DEFAULT 0")
             if "pinned" not in session_cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN pinned INTEGER DEFAULT 0")
+            if "last_provider" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN last_provider TEXT DEFAULT ''")
+            if "last_model" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN last_model TEXT DEFAULT ''")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS archive_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO archive_settings (key, value, updated_at) VALUES ('retention_days', '0', ?)",
+                (_utc_now(),),
+            )
+            # Optional FTS5 full-text search index synced in Python (graceful fallback if unavailable)
+            self._has_fts5 = False
+            try:
+                conn.execute(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, topics, session_id UNINDEXED, content='messages', content_rowid='id')"
+                )
+                fts_cnt = int(conn.execute("SELECT COUNT(*) FROM messages_fts").fetchone()[0])
+                msg_cnt = int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0])
+                if msg_cnt > 0 and fts_cnt == 0:
+                    conn.execute(
+                        "INSERT INTO messages_fts(rowid, content, topics, session_id) SELECT id, content, coalesce(topics, ''), coalesce(session_id, 'default') FROM messages"
+                    )
+                self._has_fts5 = True
+            except sqlite3.OperationalError:
+                self._has_fts5 = False
             sub_cols = [r["name"] for r in conn.execute("PRAGMA table_info(subconscious_memories)").fetchall()]
             if "project_name" not in sub_cols:
                 conn.execute("ALTER TABLE subconscious_memories ADD COLUMN project_name TEXT DEFAULT ''")
@@ -363,31 +419,130 @@ class ButlerMemory:
             return bool(cur.rowcount)
 
     def delete_session(self, session_id: str) -> bool:
-        """Delete a non-default conversation session and its messages."""
+        """Delete a non-default conversation session and its messages (user-controlled)."""
         sid = (session_id or "").strip()
         if not sid or sid == "default":
             return False
         with self._connect() as conn:
+            if getattr(self, "_has_fts5", False):
+                try:
+                    conn.execute(
+                        "INSERT INTO messages_fts(messages_fts, rowid, content, topics, session_id) SELECT 'delete', id, content, coalesce(topics, ''), coalesce(session_id, 'default') FROM messages WHERE coalesce(session_id, 'default') = ?",
+                        (sid,),
+                    )
+                except sqlite3.OperationalError:
+                    pass
             conn.execute("DELETE FROM messages WHERE coalesce(session_id, 'default') = ?", (sid,))
             cur = conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
             return bool(cur.rowcount)
 
-    def log_message(self, role: str, content: str, session_id: str = "default") -> None:
+    def delete_message(self, message_id: int) -> bool:
+        """Delete a single archived message by ID (user-controlled)."""
+        mid = int(message_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, content, coalesce(topics, '') AS topics, coalesce(session_id, 'default') AS session_id FROM messages WHERE id = ?",
+                (mid,),
+            ).fetchone()
+            if not row:
+                return False
+            if getattr(self, "_has_fts5", False):
+                try:
+                    conn.execute(
+                        "INSERT INTO messages_fts(messages_fts, rowid, content, topics, session_id) VALUES ('delete', ?, ?, ?, ?)",
+                        (mid, row["content"], row["topics"], row["session_id"]),
+                    )
+                except sqlite3.OperationalError:
+                    pass
+            cur = conn.execute("DELETE FROM messages WHERE id = ?", (mid,))
+            return bool(cur.rowcount)
+
+    def log_message(
+        self,
+        role: str,
+        content: str,
+        session_id: str = "default",
+        *,
+        attachments: list[Any] | None = None,
+        provider: str = "",
+        model: str = "",
+        topics: str = "",
+        completion_status: str = "completed",
+        project_name: str = "",
+    ) -> int:
         now = _utc_now()
         sid = session_id.strip() or "default"
+        full_content = str(content or "")[:MAX_STORED_MESSAGE_CHARS]
+        topic_str = (topics or "").strip()[:240] or ", ".join(extract_message_topics(full_content))
+        is_dec, is_ins = detect_message_flags(role, full_content)
+        att_json = json.dumps(attachments or [], ensure_ascii=False)
+        clean_prov = str(provider or "").strip()[:60]
+        clean_model = str(model or "").strip()[:120]
+        clean_status = str(completion_status or "completed").strip()[:40]
+        clean_proj = str(project_name or "").strip()[:120]
         with self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                (sid, "General Butler" if sid == "default" else content[:40], now, now),
+                (sid, "General Butler" if sid == "default" else full_content[:40].replace("\n", " "), now, now),
             )
             conn.execute(
-                "UPDATE sessions SET updated_at = ? WHERE id = ?",
-                (now, sid),
+                """
+                UPDATE sessions
+                SET updated_at = ?,
+                    last_provider = CASE WHEN ? != '' THEN ? ELSE last_provider END,
+                    last_model = CASE WHEN ? != '' THEN ? ELSE last_model END,
+                    project_name = CASE WHEN ? != '' AND coalesce(project_name, '') = '' THEN ? ELSE project_name END,
+                    topics = CASE WHEN coalesce(topics, '') = '' AND ? != '' THEN ? ELSE topics END
+                WHERE id = ?
+                """,
+                (now, clean_prov, clean_prov, clean_model, clean_model, clean_proj, clean_proj, topic_str, topic_str, sid),
             )
-            conn.execute(
-                "INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                (sid, role, content[:8000], now),
+            cur = conn.execute(
+                """
+                INSERT INTO messages
+                (session_id, role, content, attachments_json, provider, model, topics, is_decision, is_instruction, completion_status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (sid, role, full_content, att_json, clean_prov, clean_model, topic_str, int(is_dec), int(is_ins), clean_status, now),
             )
+            rowid = int(cur.lastrowid or 0)
+            if getattr(self, "_has_fts5", False) and rowid > 0:
+                try:
+                    conn.execute(
+                        "INSERT INTO messages_fts(rowid, content, topics, session_id) VALUES (?, ?, ?, ?)",
+                        (rowid, full_content, topic_str, sid),
+                    )
+                except sqlite3.OperationalError:
+                    pass
+            return rowid
+
+    def recent_messages_full(self, limit: int = 20, session_id: str = "default") -> list[dict[str, Any]]:
+        """Return recent messages with full archival metadata (id, attachments, provider, model, topics, flags)."""
+        safe_limit = max(1, min(500, int(limit)))
+        sid = session_id.strip() or "default"
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, session_id, role, content, coalesce(attachments_json, '[]') AS attachments_json,
+                       coalesce(provider, '') AS provider, coalesce(model, '') AS model,
+                       coalesce(topics, '') AS topics, coalesce(is_decision, 0) AS is_decision,
+                       coalesce(is_instruction, 0) AS is_instruction,
+                       coalesce(completion_status, 'completed') AS completion_status, created_at
+                FROM messages
+                WHERE coalesce(session_id, 'default') = ?
+                ORDER BY id DESC LIMIT ?
+                """,
+                (sid, safe_limit),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in reversed(rows):
+            d = dict(r)
+            try:
+                d["attachments"] = json.loads(d.pop("attachments_json", "[]") or "[]")
+            except ValueError:
+                d["attachments"] = []
+            out.append(d)
+        return out
 
     def recent_messages(self, limit: int = 12, session_id: str = "default") -> list[dict[str, Any]]:
         safe_limit = max(1, min(500, int(limit)))
@@ -434,6 +589,14 @@ class ButlerMemory:
                 return None
             uid = int(row["id"])
             prompt = str(row["content"])
+            if getattr(self, "_has_fts5", False):
+                try:
+                    conn.execute(
+                        "INSERT INTO messages_fts(messages_fts, rowid, content, topics, session_id) SELECT 'delete', id, content, coalesce(topics, ''), coalesce(session_id, 'default') FROM messages WHERE coalesce(session_id, 'default') = ? AND id >= ?",
+                        (sid, uid),
+                    )
+                except sqlite3.OperationalError:
+                    pass
             conn.execute(
                 "DELETE FROM messages WHERE coalesce(session_id, 'default') = ? AND id >= ?",
                 (sid, uid),
@@ -1045,6 +1208,305 @@ class ButlerMemory:
             if len(results) >= limit:
                 break
         return results
+
+    def search_messages_hybrid(
+        self,
+        query: str = "",
+        *,
+        days: int | None = None,
+        date_from: str = "",
+        date_to: str = "",
+        project_name: str = "",
+        topic: str = "",
+        role: str = "",
+        exclude_session_id: str = "",
+        decisions_only: bool = False,
+        limit: int = 8,
+    ) -> list[dict[str, Any]]:
+        """Hybrid FTS5 + semantic concept/TF-IDF search across the permanent conversation archive."""
+        clean_q = (query or "").strip()
+        eff_days = days if (days is not None and int(days) > 0) else parse_temporal_filter_days(clean_q)
+        clauses: list[str] = []
+        params: list[Any] = []
+        if eff_days is not None and int(eff_days) > 0:
+            clauses.append("m.created_at >= datetime('now', ?)")
+            params.append(f"-{int(eff_days)} days")
+        if date_from.strip():
+            clauses.append("m.created_at >= ?")
+            params.append(date_from.strip())
+        if date_to.strip():
+            clauses.append("m.created_at <= ?")
+            params.append(date_to.strip())
+        if project_name.strip():
+            clauses.append("lower(coalesce(s.project_name, '')) = lower(?)")
+            params.append(project_name.strip())
+        if role.strip():
+            clauses.append("lower(m.role) = lower(?)")
+            params.append(role.strip())
+        if exclude_session_id.strip():
+            clauses.append("coalesce(m.session_id, 'default') != ?")
+            params.append(exclude_session_id.strip())
+        if decisions_only:
+            clauses.append("(coalesce(m.is_decision, 0) = 1 OR coalesce(m.is_instruction, 0) = 1)")
+
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        base_sql = f"""
+            SELECT m.id, coalesce(m.session_id, 'default') AS session_id, m.role, m.content,
+                   coalesce(m.topics, '') AS topics, coalesce(m.provider, '') AS provider,
+                   coalesce(m.model, '') AS model, coalesce(m.attachments_json, '[]') AS attachments_json,
+                   coalesce(m.is_decision, 0) AS is_decision, coalesce(m.is_instruction, 0) AS is_instruction,
+                   coalesce(m.completion_status, 'completed') AS completion_status, m.created_at,
+                   coalesce(s.title, '') AS title, coalesce(s.summary, '') AS summary,
+                   coalesce(s.topics, '') AS session_topics, coalesce(s.project_name, '') AS project_name
+            FROM messages m
+            LEFT JOIN sessions s ON s.id = coalesce(m.session_id, 'default')
+            {where_sql}
+            ORDER BY m.id DESC
+            LIMIT 250
+        """
+        fts_ids: set[int] = set()
+        if clean_q and getattr(self, "_has_fts5", False):
+            fq = safe_fts_query(clean_q)
+            if fq:
+                try:
+                    with self._connect() as conn:
+                        fts_rows = conn.execute(
+                            "SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? LIMIT 60",
+                            (fq,),
+                        ).fetchall()
+                        fts_ids = {int(r[0]) for r in fts_rows}
+                except sqlite3.OperationalError:
+                    fts_ids = set()
+
+        with self._connect() as conn:
+            rows = [dict(r) for r in conn.execute(base_sql, params).fetchall()]
+            if fts_ids:
+                seen_ids = {int(r["id"]) for r in rows}
+                missing = [fid for fid in fts_ids if fid not in seen_ids][:40]
+                if missing:
+                    ph = ",".join("?" for _ in missing)
+                    extra = conn.execute(
+                        f"""
+                        SELECT m.id, coalesce(m.session_id, 'default') AS session_id, m.role, m.content,
+                               coalesce(m.topics, '') AS topics, coalesce(m.provider, '') AS provider,
+                               coalesce(m.model, '') AS model, coalesce(m.attachments_json, '[]') AS attachments_json,
+                               coalesce(m.is_decision, 0) AS is_decision, coalesce(m.is_instruction, 0) AS is_instruction,
+                               coalesce(m.completion_status, 'completed') AS completion_status, m.created_at,
+                               coalesce(s.title, '') AS title, coalesce(s.summary, '') AS summary,
+                               coalesce(s.topics, '') AS session_topics, coalesce(s.project_name, '') AS project_name
+                        FROM messages m
+                        LEFT JOIN sessions s ON s.id = coalesce(m.session_id, 'default')
+                        WHERE m.id IN ({ph})
+                        """,
+                        missing,
+                    ).fetchall()
+                    for er in extra:
+                        ed = dict(er)
+                        if exclude_session_id.strip() and ed["session_id"] == exclude_session_id.strip():
+                            continue
+                        if project_name.strip() and ed["project_name"].lower() != project_name.strip().lower():
+                            continue
+                        rows.append(ed)
+
+        for r in rows:
+            r["_fts_match"] = int(r["id"]) in fts_ids
+            try:
+                r["attachments"] = json.loads(r.pop("attachments_json", "[]") or "[]")
+            except ValueError:
+                r["attachments"] = []
+        ranked = score_archive_candidates(
+            clean_q,
+            rows,
+            topic_filter=topic,
+            project_filter=project_name,
+            limit=max(1, min(30, int(limit))),
+        )
+        return ranked
+
+    def reconstruct_conversation_context(
+        self,
+        query: str,
+        *,
+        current_session_id: str = "",
+        project_name: str = "",
+        max_sessions: int = 2,
+        max_msgs_per_session: int = 4,
+        max_chars: int = 2000,
+    ) -> dict[str, Any]:
+        """Find relevant prior conversations and pull original messages around each match."""
+        hits = self.search_messages_hybrid(
+            query,
+            project_name=project_name,
+            exclude_session_id=current_session_id,
+            limit=12,
+        )
+        if not hits and project_name:
+            hits = self.search_messages_hybrid(
+                query,
+                exclude_session_id=current_session_id,
+                limit=12,
+            )
+        if not hits:
+            return {"sessions": [], "context_text": "", "total_messages": 0}
+
+        picked_sessions: list[str] = []
+        anchor_by_sess: dict[str, dict[str, Any]] = {}
+        for h in hits:
+            sid = str(h.get("session_id") or "default")
+            if sid not in anchor_by_sess:
+                picked_sessions.append(sid)
+                anchor_by_sess[sid] = h
+            if len(picked_sessions) >= max(1, max_sessions):
+                break
+
+        reconstructed: list[dict[str, Any]] = []
+        blocks: list[str] = []
+        total_msgs = 0
+        used_chars = 0
+        half_win = max(1, max_msgs_per_session // 2)
+
+        with self._connect() as conn:
+            for sid in picked_sessions:
+                anchor = anchor_by_sess[sid]
+                anchor_id = int(anchor["id"])
+                srow = conn.execute("SELECT id, title, updated_at, coalesce(project_name, '') AS project_name, coalesce(topics, '') AS topics FROM sessions WHERE id = ?", (sid,)).fetchone()
+                title = str(srow["title"]) if srow and srow["title"] else sid
+                updated = str(srow["updated_at"]) if srow else str(anchor.get("created_at") or "")
+                window_rows = conn.execute(
+                    """
+                    SELECT id, role, content, created_at, coalesce(is_decision, 0) AS is_decision,
+                           coalesce(is_instruction, 0) AS is_instruction
+                    FROM messages
+                    WHERE coalesce(session_id, 'default') = ?
+                      AND id BETWEEN ? AND ?
+                    ORDER BY id ASC
+                    LIMIT ?
+                    """,
+                    (sid, max(1, anchor_id - half_win), anchor_id + half_win + 1, max_msgs_per_session),
+                ).fetchall()
+                msgs = [dict(r) for r in window_rows]
+                if not msgs:
+                    continue
+                total_msgs += len(msgs)
+                reconstructed.append({"session_id": sid, "title": title, "updated_at": updated, "messages": msgs})
+                lines = [f"[Past Conversation: \"{title}\" | session `{sid}` | updated {updated}]"]
+                for m in msgs:
+                    role_tag = "User" if m["role"] == "user" else "ULTRON"
+                    flag = " (decision)" if m.get("is_decision") else (" (instruction)" if m.get("is_instruction") else "")
+                    snippet = str(m["content"] or "").strip().replace("\n", " ")[:320]
+                    lines.append(f"  - [{m['created_at']}] {role_tag}{flag}: {snippet}")
+                block = "\n".join(lines)
+                if used_chars + len(block) > max_chars and blocks:
+                    break
+                blocks.append(block)
+                used_chars += len(block)
+
+        text = ""
+        if blocks:
+            text = (
+                "Relevant Past Conversations (from permanent archive; prefer newer dates if older decisions changed):\n"
+                + "\n".join(blocks)
+            )
+        return {"sessions": reconstructed, "context_text": text, "total_messages": total_msgs}
+
+    def export_full_archive(
+        self,
+        fmt: str = "json",
+        dest_path: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Export the complete permanent conversation archive (sessions, messages, memories, projects) to JSON or Markdown."""
+        export_fmt = "markdown" if (fmt or "").strip().lower() in {"md", "markdown"} else "json"
+        if dest_path is None:
+            export_dir = self.db_path.parent / "exports"
+            export_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            ext = "md" if export_fmt == "markdown" else "json"
+            target = export_dir / f"ultron_archive_{stamp}.{ext}"
+        else:
+            target = Path(dest_path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+
+        with self._connect() as conn:
+            sessions = [dict(r) for r in conn.execute("SELECT * FROM sessions ORDER BY updated_at DESC").fetchall()]
+            messages = [dict(r) for r in conn.execute("SELECT * FROM messages ORDER BY id ASC").fetchall()]
+            mems = [dict(r) for r in conn.execute("SELECT * FROM subconscious_memories ORDER BY id ASC").fetchall()]
+            projects = [dict(r) for r in conn.execute("SELECT * FROM projects ORDER BY name ASC").fetchall()]
+
+        if export_fmt == "json":
+            payload = {
+                "exported_at": _utc_now(),
+                "format": "ultron_permanent_archive_v1",
+                "retention_days": self.get_retention_policy(),
+                "sessions": sessions,
+                "messages": messages,
+                "subconscious_memories": mems,
+                "projects": projects,
+            }
+            target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        else:
+            by_sess: dict[str, list[dict[str, Any]]] = {}
+            for m in messages:
+                by_sess.setdefault(str(m.get("session_id") or "default"), []).append(m)
+            lines = [f"# ULTRON Permanent Conversation Archive", f"_Exported: {_utc_now()} | Sessions: {len(sessions)} | Messages: {len(messages)}_", ""]
+            for s in sessions:
+                sid = str(s["id"])
+                lines.append(f"## {s.get('title') or sid} (`{sid}`)")
+                if s.get("summary"):
+                    lines.append(f"> {s['summary']}")
+                lines.append("")
+                for m in by_sess.get(sid, []):
+                    rl = "YOU" if m.get("role") == "user" else "ULTRON"
+                    lines.append(f"### {rl} ({m.get('created_at', '')})")
+                    lines.append(str(m.get("content") or ""))
+                    lines.append("")
+            target.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
+        return {"ok": True, "path": str(target), "format": export_fmt, "sessions": len(sessions), "messages": len(messages)}
+
+    def get_retention_policy(self) -> int:
+        """Return user-configured retention days (0 = keep every conversation forever)."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM archive_settings WHERE key = 'retention_days'").fetchone()
+        try:
+            return max(0, int(row["value"])) if row else 0
+        except (TypeError, ValueError):
+            return 0
+
+    def set_retention_policy(self, days: int) -> int:
+        """Set explicit user-controlled retention days (0 = keep forever; never deletes automatically)."""
+        safe = max(0, int(days or 0))
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO archive_settings (key, value, updated_at) VALUES ('retention_days', ?, ?)",
+                (str(safe), _utc_now()),
+            )
+        return safe
+
+    def apply_retention_policy(self) -> int:
+        """Manually prune messages older than the user-configured retention window (no-op when retention_days == 0)."""
+        days = self.get_retention_policy()
+        if days <= 0:
+            return 0
+        with self._connect() as conn:
+            victims = conn.execute(
+                "SELECT id, content, coalesce(topics, '') AS topics, coalesce(session_id, 'default') AS session_id FROM messages WHERE created_at < datetime('now', ?)",
+                (f"-{days} days",),
+            ).fetchall()
+            if not victims:
+                return 0
+            if getattr(self, "_has_fts5", False):
+                for v in victims:
+                    try:
+                        conn.execute(
+                            "INSERT INTO messages_fts(messages_fts, rowid, content, topics, session_id) VALUES ('delete', ?, ?, ?, ?)",
+                            (int(v["id"]), v["content"], v["topics"], v["session_id"]),
+                        )
+                    except sqlite3.OperationalError:
+                        pass
+            cur = conn.execute(
+                "DELETE FROM messages WHERE created_at < datetime('now', ?)",
+                (f"-{days} days",),
+            )
+            return int(cur.rowcount or 0)
 
     def backup_database(self, dest_path: str | Path | None = None) -> Path:
         """Create a consistent hot SQLite backup of the persistent memory database."""

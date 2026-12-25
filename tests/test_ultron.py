@@ -5501,5 +5501,183 @@ class TestReliableResponseCompletion(unittest.TestCase):
                 brain.butler.close()
 
 
+class TestAdvancedIntelligenceAndPermanentArchive(unittest.TestCase):
+    def test_permanent_archive_restart_full_length_hybrid_search_and_export(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "ultron.db"
+            rag_path = Path(tmp) / "rag.db"
+            cfg = UltronConfig(output_dir=tmp)
+            cfg.ai.provider = "offline"
+            cfg.butler.db_path = str(db_path)
+            cfg.butler.rag_db_path = str(rag_path)
+            cfg.web.enabled = False
+            cfg.voice.tts_enabled = False
+
+            # Session 1: voice decision + >12k char message (must not clip at 8,000!)
+            long_body = ("Chapter section. " * 900) + "UNIQUE_END_MARKER_12345"
+            self.assertGreater(len(long_body), 12000)
+
+            b1 = UltronBrain(cfg)
+            try:
+                s_voice = b1.new_session("Voice Upgrade")
+                b1.butler.memory.log_message(
+                    "user",
+                    "Let's discuss making speech sound natural with Edge-TTS and keeping text chat silent.",
+                    session_id=s_voice["id"],
+                    attachments=[{"name": "voice_notes.md"}],
+                    project_name="ULTRON",
+                )
+                b1.butler.memory.log_message(
+                    "assistant",
+                    "Decision: we switched default Edge-TTS to en-US-GuyNeural and kept silent_by_default mode.",
+                    session_id=s_voice["id"],
+                    provider="groq",
+                    model="openai/gpt-oss-120b",
+                    completion_status="completed",
+                    project_name="ULTRON",
+                )
+                b1.butler.memory.log_message(
+                    "assistant",
+                    long_body,
+                    session_id=s_voice["id"],
+                    provider="openai",
+                    model="gpt-4o-mini",
+                )
+                self.assertEqual(b1.butler.memory.get_retention_policy(), 0)
+                self.assertEqual(b1.butler.memory.apply_retention_policy(), 0)
+            finally:
+                b1.butler.close()
+
+            # Simulate complete app restart + provider switch to openai
+            cfg2 = UltronConfig(output_dir=tmp)
+            cfg2.ai.provider = "openai"
+            cfg2.butler.db_path = str(db_path)
+            cfg2.butler.rag_db_path = str(rag_path)
+            cfg2.web.enabled = False
+            cfg2.voice.tts_enabled = False
+            b2 = UltronBrain(cfg2)
+            try:
+                # 1. Full >12k message survived restart untruncated
+                full_msgs = b2.butler.memory.recent_messages_full(limit=10, session_id=s_voice["id"])
+                self.assertTrue(any("UNIQUE_END_MARKER_12345" in m["content"] for m in full_msgs))
+                self.assertEqual(full_msgs[0]["attachments"][0]["name"], "voice_notes.md")
+                self.assertEqual(full_msgs[1]["provider"], "groq")
+                self.assertEqual(full_msgs[2]["provider"], "openai")
+                self.assertEqual(full_msgs[1]["is_decision"], 1)
+
+                # 2. Semantic concept recall ("improving voice" matches "Edge-TTS speech")
+                b2.new_session("Fresh Session")
+                rec = b2.butler.memory.reconstruct_conversation_context(
+                    "Remember the discussion we had about improving ULTRON's voice?",
+                    current_session_id=b2.session_id,
+                )
+                self.assertGreater(rec["total_messages"], 0)
+                self.assertIn("en-US-GuyNeural", rec["context_text"])
+                self.assertIn("silent_by_default", rec["context_text"])
+
+                # 3. Export JSON & Markdown + archive chat commands
+                exp_json = b2.butler.memory.export_full_archive("json", Path(tmp) / "arch.json")
+                exp_md = b2.butler.memory.export_full_archive("markdown", Path(tmp) / "arch.md")
+                self.assertTrue(Path(exp_json["path"]).is_file())
+                self.assertTrue(Path(exp_md["path"]).is_file())
+                self.assertIn("UNIQUE_END_MARKER_12345", Path(exp_json["path"]).read_text(encoding="utf-8"))
+
+                sr = b2.process("search conversations for Edge-TTS")
+                self.assertIn("Voice Upgrade", sr.reply)
+                rp = b2.process("retention policy")
+                self.assertIn("forever", rp.reply.lower())
+
+                # 4. User-controlled single message deletion syncs FTS5
+                victim_id = full_msgs[2]["id"]
+                self.assertTrue(b2.butler.memory.delete_message(victim_id))
+                after = b2.butler.memory.search_messages_hybrid("UNIQUE_END_MARKER_12345")
+                self.assertEqual(after, [])
+            finally:
+                b2.butler.close()
+
+    def test_deep_intent_reference_constraints_style_learning_and_role_models(self) -> None:
+        from ultron.config import AIConfig
+        from ultron.core.cognition import analyze_cognition
+        from ultron.core.llm_providers import LLMRouter
+
+        hist = [
+            {"role": "user", "content": "Our response-generation pipeline feels sluggish right now."},
+            {"role": "assistant", "content": "We can profile TTFT and reduce redundant context work in the response-generation pipeline."},
+        ]
+        c_pron = analyze_cognition("Make it faster.", history=hist)
+        self.assertIn("response-generation pipeline", c_pron.resolved_subject.lower())
+        self.assertEqual(c_pron.speech_act, "command")
+
+        c_ref = analyze_cognition("Remember the discussion we had about improving ULTRON's voice?")
+        self.assertTrue(c_ref.references_past_conversation)
+        self.assertEqual(c_ref.speech_act, "reference_recall")
+
+        c_hyp = analyze_cognition("What if we replaced SQLite with DuckDB?")
+        self.assertEqual(c_hyp.speech_act, "hypothetical")
+
+        c_multi = analyze_cognition(
+            "Write a thread-safe TTL cache in Python without external dependencies and include unit tests."
+        )
+        self.assertTrue(any("python" in x.lower() for x in c_multi.constraints))
+        self.assertTrue(any("thread" in x.lower() for x in c_multi.constraints))
+        self.assertTrue(any("dependenc" in x.lower() for x in c_multi.constraints))
+        self.assertGreaterEqual(len(c_multi.sub_goals), 2)
+
+        # Verify role_models override works through select_model_for_tier
+        router = LLMRouter(AIConfig(provider="groq", groq_model="openai/gpt-oss-120b", role_models={"programming": "qwen/qwen3.8-27b"}))
+        self.assertEqual(router.select_model_for_tier("groq", "programming")[0], "qwen/qwen3.8-27b")
+        self.assertEqual(router.select_model_for_tier("groq", "fast")[0], "openai/gpt-oss-120b")
+
+        # Verify subconscious.learn_fact accepts session_id & project_name (fixes silent TypeError!)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UltronConfig(output_dir=tmp)
+            cfg.ai.provider = "offline"
+            cfg.butler.db_path = str(Path(tmp) / "m.db")
+            cfg.butler.rag_db_path = str(Path(tmp) / "r.db")
+            b = UltronBrain(cfg)
+            try:
+                rec = b.butler.subconscious.learn_fact(
+                    "Prefer concise answers.",
+                    kind="preference",
+                    topic="explanation_length",
+                    session_id="sess1",
+                    project_name="ULTRON",
+                )
+                self.assertEqual(rec.get("source_session_id"), "sess1")
+                self.assertEqual(rec.get("project_name"), "ULTRON")
+            finally:
+                b.butler.close()
+
+    def test_self_correction_revises_material_errors_and_skips_clean_answers(self) -> None:
+        from ultron.core.orchestrator import revise_answer_with_self_correction, self_check_response
+        from ultron.core.llm_providers import LLMResult
+
+        class _FakeLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def generate(self, prompt, **kwargs):
+                self.calls += 1
+                return LLMResult(ok=True, provider="groq", model="openai/gpt-oss-120b", text="The total is 12 * 12 = 144.")
+
+        llm = _FakeLLM()
+        clean_rep = self_check_response("Tokyo is the capital of Japan.", user_text="Capital of Japan?")
+        txt_clean, _, revised_clean = revise_answer_with_self_correction(
+            clean_rep.sanitized_text, clean_rep, user_text="Capital of Japan?", llm_router=llm
+        )
+        self.assertFalse(revised_clean)
+        self.assertEqual(llm.calls, 0)  # Zero extra latency on clean answer!
+
+        bad_rep = self_check_response("The total is 12 * 12 = 150.", user_text="What is 12 * 12?")
+        self.assertIn("math_mismatch", bad_rep.quality_flags)
+        txt_fixed, rep_fixed, was_rev = revise_answer_with_self_correction(
+            bad_rep.sanitized_text, bad_rep, user_text="What is 12 * 12?", llm_router=llm
+        )
+        self.assertTrue(was_rev)
+        self.assertEqual(llm.calls, 1)
+        self.assertIn("144", txt_fixed)
+        self.assertTrue(rep_fixed.passed)
+
+
 if __name__ == "__main__":
     unittest.main()

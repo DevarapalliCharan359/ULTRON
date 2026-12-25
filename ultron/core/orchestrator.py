@@ -119,7 +119,7 @@ class SelfCheckReport:
 
 
 _RE_MATH_EQ_CLAIM = re.compile(
-    r"(?<![a-zA-Z0-9_.])(-?\d+(?:\.\d+)?)\s*([+\-*×])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![a-zA-Z0-9_.])"
+    r"(?<![a-zA-Z0-9_.])(-?\d+(?:\.\d+)?)\s*([+\-*×])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![a-zA-Z0-9_]|\.\d)"
 )
 _RE_ALWAYS_NEVER = re.compile(r"\b([a-z][a-z0-9_\s]{2,28})\s+is\s+(always|never)\b", re.IGNORECASE)
 _RE_DESTRUCTIVE_PERM = re.compile(
@@ -340,6 +340,63 @@ def self_check_response(
         quality_flags=flags,
         sanitized_text=txt,
     )
+
+
+_MATERIAL_SELF_CHECK_FLAGS = frozenset(
+    {"math_mismatch", "contradiction_detected", "unverified_tool_claim", "too_brief"}
+)
+
+
+def revise_answer_with_self_correction(
+    draft_text: str,
+    report: SelfCheckReport,
+    *,
+    user_text: str,
+    llm_router: Any,
+    model_role: str = "reasoning",
+    max_tokens: int = 2048,
+) -> tuple[str, SelfCheckReport, bool]:
+    """Run one targeted LLM revision pass ONLY when material self-check issues are detected.
+
+    Returns (final_text, updated_report, was_revised). Zero latency on clean answers.
+    """
+    if (
+        llm_router is None
+        or not (draft_text or "").strip()
+        or not report.issues
+        or not (_MATERIAL_SELF_CHECK_FLAGS & set(report.quality_flags))
+    ):
+        return report.sanitized_text, report, False
+    # Strip appended self-check footnotes before feeding the draft back for clean rewriting
+    clean_draft = re.sub(r"(?:\n\n\*\(Self-check:[^*]+\)\*)+$", "", draft_text or "").strip()
+    issues_bullet = "\n".join(f"- {iss}" for iss in report.issues)
+    try:
+        rev = llm_router.generate(
+            (
+                f"Original user question:\n{user_text[:1500]}\n\n"
+                f"Draft answer:\n{clean_draft[:6000]}\n\n"
+                f"Issues detected by verification:\n{issues_bullet}\n\n"
+                "Rewrite ONLY what is needed to fix every detected issue cleanly, accurately, and naturally. "
+                "Preserve valid code blocks, formatting, tone, and length. "
+                "Do NOT apologize, mention self-checking, or add meta-commentary."
+            ),
+            system_prompt="You are ULTRON performing a silent factual & logical accuracy revision. Return ONLY the improved final answer.",
+            temperature=0.1,
+            max_tokens=max(512, int(max_tokens)),
+            background=True,
+        )
+        if not getattr(rev, "ok", False) or not (getattr(rev, "text", "") or "").strip():
+            return report.sanitized_text, report, False
+        candidate = rev.text.strip()
+        # Reject revision if it accidentally broke code fences
+        if candidate.count("```") % 2 == 1:
+            return report.sanitized_text, report, False
+        recheck = self_check_response(candidate, user_text=user_text, action_name="llm_stream")
+        if recheck.quality_score >= report.quality_score or (len(recheck.issues) < len(report.issues)):
+            return recheck.sanitized_text, recheck, True
+    except Exception:
+        pass
+    return report.sanitized_text, report, False
 
 
 def detect_explanation_style_preference(user_text: str) -> tuple[str, str] | None:

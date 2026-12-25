@@ -324,11 +324,25 @@ class LLMRouter:
             return {"ok": False, "model": target, "suggested_models": [], "message": f"Could not reach Groq to verify model: {exc}"}
 
     def select_model_for_tier(self, provider: str, route_tier: str = "normal") -> list[str]:
-        """Return ordered [primary_model, fallback_model] list honoring centralized config overrides."""
+        """Return ordered [primary_model, fallback_model] list honoring role_models and model_profiles overrides."""
         prov = (provider or "").lower().strip()
         raw_tier = (route_tier or "normal").lower().strip()
-        tier_key = "smart" if raw_tier in {"normal", "creative"} else raw_tier
+        role_map = {
+            "general": "fast",
+            "creative": "smart",
+            "research": "smart",
+            "programming": "coding",
+            "math": "deep",
+            "reasoning": "deep",
+            "vision": "smart",
+            "normal": "smart",
+        }
+        tier_key = role_map.get(raw_tier, raw_tier)
+        role_override = (getattr(self.config, "role_models", None) or {}).get(raw_tier, "").strip()
         overrides = (getattr(self.config, "model_profiles", None) or {}).get(prov, {})
+        if role_override:
+            base_cands = self.select_model_for_tier(prov, tier_key) if tier_key != raw_tier else []
+            return [role_override, *[m for m in base_cands if m != role_override]]
         reg = DEFAULT_MODEL_TIERS.get(prov, {})
         allow_fb = bool(getattr(self.config, "allow_model_fallback", True))
 

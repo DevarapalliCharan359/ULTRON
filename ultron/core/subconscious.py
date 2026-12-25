@@ -225,7 +225,7 @@ class SubconsciousEngine:
                 'Otherwise return {"memories":[]}.',
                 system_prompt="You are ULTRON's subconscious memory distiller. Return ONLY valid JSON.",
                 temperature=0.0,
-                max_tokens=160,
+                max_tokens=480,
                 background=True,
             )
             if res.ok:
@@ -393,11 +393,25 @@ class SubconsciousEngine:
             "insights": insights,
         }
 
-    def learn_fact(self, fact: str, kind: str = "fact", topic: str = "user") -> dict[str, Any]:
+    def learn_fact(
+        self,
+        fact: str,
+        kind: str = "fact",
+        topic: str = "user",
+        session_id: str = "default",
+        project_name: str = "",
+    ) -> dict[str, Any]:
         """Explicitly store a subconscious memory and index it in RAG."""
         if not isinstance(fact, str) or not fact.strip() or _looks_like_secret(fact):
             return {}
-        rec = self.memory.upsert_subconscious_memory(kind, topic, fact, confidence=1.0)
+        rec = self.memory.upsert_subconscious_memory(
+            kind,
+            topic,
+            fact,
+            confidence=1.0,
+            project_name=project_name,
+            source_session_id=session_id,
+        )
         self.rag.add_text_document(
             f"subconscious_{rec.get('id', 'manual')}", fact, collection="subconscious"
         )

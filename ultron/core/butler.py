@@ -164,8 +164,11 @@ class AIButler:
         session_id: str = "default",
         extra_history: list[dict[str, str]] | None = None,
         fast_mode: bool = False,
+        research_context: str = "",
+        model_role: str = "general",
+        reasoning_effort: str = "low",
     ) -> tuple[str, list[dict[str, str]], float, str]:
-        """Build emotionally aware system prompt, compacted multi-turn messages, and adaptive temperature."""
+        """Build emotionally aware system prompt, reconstructed archive context, compacted multi-turn messages, and adaptive temperature."""
         from concurrent.futures import ThreadPoolExecutor
         from ultron.core.cognition import (
             analyze_cognition,
@@ -179,8 +182,8 @@ class AIButler:
             style_instruction,
         )
 
-        msg_limit = 12 if fast_mode else 24
-        keep_recent = 6 if fast_mode else 8
+        msg_limit = 14 if fast_mode else 28
+        keep_recent = 6 if fast_mode else 10
         all_recent = self.memory.recent_messages(limit=msg_limit, session_id=session_id)
         if extra_history and len(all_recent) <= 1:
             all_recent = [*extra_history[-(keep_recent * 2):], *all_recent]
@@ -189,12 +192,23 @@ class AIButler:
         compacted_summary, recent = compact_conversation_messages(all_recent, keep_recent=keep_recent)
         sess_mem = extract_session_working_memory(all_recent[:-1] if all_recent else [])
 
-        proj = None if fast_mode else self.get_active_project()
+        proj = None if (fast_mode and not cog.references_past_conversation) else self.get_active_project()
         coll = proj["name"] if proj else ""
         rag_ctx = ""
         sub_ctx = ""
+        archive_ctx = ""
         want_rag = (not fast_mode) and self.config.ai.use_rag_by_default and not cog.suppress_project_rag
-        want_sub = (not fast_mode or cog.is_meta_memory_query) and (cog.intent_category != "emotional_support")
+        want_sub = (not fast_mode or cog.is_meta_memory_query or cog.references_past_conversation) and (cog.intent_category != "emotional_support")
+        want_archive = (
+            cog.references_past_conversation
+            or cog.is_meta_memory_query
+            or (
+                not fast_mode
+                and cog.intent_category != "emotional_support"
+                and cog.intent_category != "casual_conversation"
+            )
+            or (bool(cog.resolved_subject) and len(all_recent) <= 2)
+        )
         include_prefs = cog.intent_category not in {
             "casual_conversation",
             "emotional_support",
@@ -217,16 +231,43 @@ class AIButler:
                 project_name=coll,
             )
 
-        if want_rag and want_sub:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                f_rag = pool.submit(_fetch_rag)
-                f_sub = pool.submit(_fetch_sub)
-                rag_ctx = f_rag.result()
-                sub_ctx = f_sub.result()
-        elif want_rag:
+        def _fetch_archive() -> str:
+            try:
+                rec = self.memory.reconstruct_conversation_context(
+                    user_text,
+                    current_session_id=session_id,
+                    project_name=coll,
+                    max_sessions=3 if cog.references_past_conversation else 2,
+                    max_msgs_per_session=5 if cog.references_past_conversation else 3,
+                    max_chars=2400 if cog.references_past_conversation else 1400,
+                )
+                return str(rec.get("context_text") or "")
+            except Exception:
+                return ""
+
+        tasks_to_run: dict[str, Any] = {}
+        if want_rag:
+            tasks_to_run["rag"] = _fetch_rag
+        if want_sub:
+            tasks_to_run["sub"] = _fetch_sub
+        if want_archive:
+            tasks_to_run["archive"] = _fetch_archive
+
+        if len(tasks_to_run) >= 2:
+            with ThreadPoolExecutor(max_workers=min(3, len(tasks_to_run))) as pool:
+                futs = {k: pool.submit(fn) for k, fn in tasks_to_run.items()}
+                if "rag" in futs:
+                    rag_ctx = futs["rag"].result()
+                if "sub" in futs:
+                    sub_ctx = futs["sub"].result()
+                if "archive" in futs:
+                    archive_ctx = futs["archive"].result()
+        elif "rag" in tasks_to_run:
             rag_ctx = _fetch_rag()
-        elif want_sub:
+        elif "sub" in tasks_to_run:
             sub_ctx = _fetch_sub()
+        elif "archive" in tasks_to_run:
+            archive_ctx = _fetch_archive()
 
         skip_tasks_notes = fast_mode or cog.intent_category in {"emotional_support", "humor_sarcasm"}
         tasks = [] if skip_tasks_notes else self.memory.list_tasks(status="pending")[:5]
@@ -234,6 +275,8 @@ class AIButler:
 
         style = detect_response_style(user_text)
         context_parts: list[str] = []
+        if model_role and model_role != "general":
+            context_parts.append(f"Active Specialist Role: `{model_role}` | Reasoning Depth: `{reasoning_effort}`")
         if proj and not cog.suppress_project_rag:
             context_parts.append(f"Active project: {proj['name']} at {proj['path']} ({proj['stack']})")
         if sess_mem.get("temporary_context"):
@@ -242,12 +285,19 @@ class AIButler:
             context_parts.append(f"Resolved Conversation Subject: {cog.resolved_subject}")
         if sub_ctx:
             context_parts.append(sub_ctx)
+        if archive_ctx:
+            context_parts.append(archive_ctx)
         if compacted_summary:
             context_parts.append(compacted_summary)
         if tasks:
             context_parts.append("Pending tasks: " + "; ".join(f"#{t['id']} {t['title'][:120]}" for t in tasks))
         if notes:
             context_parts.append("Relevant notes: " + "; ".join(n["content"][:240] for n in notes))
+        if research_context:
+            context_parts.append(
+                "Verified Live Research Context (cite ONLY these verified URLs; distinguish verified facts from inference):\n"
+                + untrusted_wrap("live_research", research_context)
+            )
         if rag_ctx:
             context_parts.append(f"RAG Context:\n{untrusted_wrap('project_rag', rag_ctx)}")
 
@@ -277,13 +327,24 @@ class AIButler:
         fast_mode: bool = False,
         max_tokens: int = 1400,
         route_tier: str = "normal",
+        research_context: str = "",
+        model_role: str = "general",
+        reasoning_effort: str = "low",
     ) -> dict[str, Any]:
-        """Answer general work/project questions using persistent memory + RAG + multi-turn LLM."""
+        """Answer general work/project questions using persistent memory + archive recall + RAG + multi-turn LLM."""
         sys_prompt, msgs, temp, rag_ctx = self.prepare_chat_payload(
             user_text,
             session_id=session_id,
             extra_history=extra_history,
             fast_mode=fast_mode,
+            research_context=research_context,
+            model_role=model_role,
+            reasoning_effort=reasoning_effort,
+        )
+        effective_route = (
+            model_role
+            if (model_role and (getattr(self.config.ai, "role_models", None) or {}).get(model_role, "").strip())
+            else route_tier
         )
         res = self.llm.generate_messages(
             msgs,
@@ -291,7 +352,7 @@ class AIButler:
             provider_override=provider_override,
             temperature=temp,
             max_tokens=max_tokens,
-            route_tier=route_tier,
+            route_tier=effective_route,
         )
         if res.ok:
             return {

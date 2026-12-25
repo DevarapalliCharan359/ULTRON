@@ -46,6 +46,7 @@ from ultron.core.orchestrator import (
     EventBus,
     UltronOrchestrator,
     detect_explanation_style_preference,
+    revise_answer_with_self_correction,
     self_check_response,
 )
 from ultron.core.quality import run_quality_control
@@ -310,6 +311,19 @@ class UltronBrain:
             if cont_res is not None:
                 return cont_res
 
+        # Direct permanent archive management commands (search, export, backup, retention policy)
+        archive_res = self._try_archive_command(text)
+        if archive_res is not None:
+            self.history.append({"role": "user", "content": text})
+            self.butler.memory.log_message("user", text, session_id=self.session_id)
+            return self._finalize(
+                archive_res,
+                user_text=text,
+                action_name="archive_cmd",
+                route_tier="fast",
+                t_turn_start=t_turn_start,
+            )
+
         self.history.append({"role": "user", "content": text})
         self.butler.memory.log_message("user", text, session_id=self.session_id)
 
@@ -463,31 +477,74 @@ class UltronBrain:
                     cog=cog,
                     cancel_event=cancel_event,
                     route_tier=route_tier,
+                    model_role=decision.model_role,
+                    reasoning_effort=decision.reasoning_effort,
                     intent_ms=_intent_elapsed(),
                     t_turn_start=t_turn_start,
                 )
                 if streamed is not None:
                     return streamed
+            rag_prov = (self.config.ai.provider or "auto").strip().lower()
+            rag_models = (
+                self.butler.llm.select_model_for_role(rag_prov, decision.model_role)
+                if rag_prov in {"groq", "claude", "gemini", "openai", "ollama"}
+                else []
+            )
+            rag_max_tokens = resolve_max_output_tokens(
+                self.config.ai,
+                route_tier,
+                provider=rag_prov,
+                model=rag_models[0] if rag_models else "",
+                user_text=text,
+            )
             chat_res = self.butler.chat_with_context(
                 text,
                 session_id=self.session_id,
                 extra_history=self.history[:-1],
                 fast_mode=(route_tier == "fast"),
-                max_tokens=1600 if route_tier in {"deep", "coding"} else 900,
+                max_tokens=rag_max_tokens,
                 route_tier=route_tier,
+                model_role=decision.model_role,
+                reasoning_effort=decision.reasoning_effort,
             )
             if chat_res.get("ok"):
-                reply = str(chat_res["message"])
+                reply, comp_info = self._ensure_complete_nonstream(
+                    str(chat_res["message"]),
+                    original_messages=list(chat_res.get("messages_used") or []),
+                    system_prompt=str(chat_res.get("system_prompt_used") or ""),
+                    temperature=float(chat_res.get("temperature_used", 0.3)),
+                    user_text=text,
+                    route_tier=route_tier,
+                    provider=str(chat_res.get("provider") or rag_prov),
+                    model=str(chat_res.get("model") or ""),
+                    finish_reason=str(chat_res.get("finish_reason") or ""),
+                    saw_done=bool(chat_res.get("saw_done", True)),
+                    cancel_event=cancel_event,
+                )
                 speak = compose_spoken_response(reply, user_name=self.config.user_name)
                 return self._finalize(
-                    BrainResponse(reply=reply, speak_text=speak),
+                    BrainResponse(
+                        reply=reply,
+                        speak_text=speak,
+                        provider=str(chat_res.get("provider") or ""),
+                        model=str(chat_res.get("model") or ""),
+                        connection_status="CONNECTED",
+                        completion_status=comp_info["status"],
+                        finish_reason=comp_info["finish_reason"],
+                        truncated=comp_info["truncated"],
+                        recovered=comp_info["recovered"],
+                        continuation_attempts=comp_info["attempts"],
+                        can_continue=comp_info["can_continue"],
+                    ),
                     user_text=text,
                     action_name="rag_chat",
                     cog=cog,
                     route_tier=route_tier,
                     model_used=str(chat_res.get("model") or ""),
+                    provider_used=str(chat_res.get("provider") or ""),
                     fallback_from=str(chat_res.get("fallback_from") or ""),
                     intent_ms=_intent_elapsed(),
+                    interrupted=(comp_info["status"] == "cancelled"),
                     t_turn_start=t_turn_start,
                 )
 
@@ -509,10 +566,31 @@ class UltronBrain:
         )
         use_web_first = (
             self.config.web.enabled
-            and (not has_fast or wants_live_web)
+            and (not has_fast)
             and not (is_coding_spec and not wants_live_web)
             and not (cog.suppress_web_search and not wants_live_web)
         )
+        grounded_research_ctx = ""
+        grounded_sources: list[str] = []
+        if has_fast and self.config.web.enabled and (wants_live_web or decision.use_web_research) and not is_casual_greet and not cog.suppress_web_search:
+            try:
+                low_q = text.lower()
+                rmode = (
+                    "academic" if re.search(r"\b(?:paper|study|academic|arxiv|journal|research\s+paper)\b", low_q)
+                    else ("docs" if re.search(r"\b(?:docs?|documentation|api\s+reference|official)\b", low_q)
+                    else ("news" if re.search(r"\b(?:news|today|latest|current|who\s+won|price|stock|score)\b", low_q)
+                    else "general"))
+                )
+                rep = self.research.research(text, mode=rmode, max_sources=4)
+                if getattr(rep, "sources", None):
+                    grounded_sources = [str(s.url) for s in rep.sources if getattr(s, "url", "")]
+                    grounded_research_ctx = "\n".join(
+                        f"- [{s.reliability}] {s.title} ({s.url}): {(s.snippet or '')[:320]}"
+                        for s in rep.sources[:4]
+                    )
+            except Exception:
+                grounded_research_ctx = ""
+                grounded_sources = []
         from ultron.core import universal_assistant as ua
 
         ambig_reply = ua.detect_ambiguous_request(
@@ -592,6 +670,10 @@ class UltronBrain:
                     cog=cog,
                     cancel_event=cancel_event,
                     route_tier=route_tier,
+                    model_role=decision.model_role,
+                    reasoning_effort=decision.reasoning_effort,
+                    research_context=grounded_research_ctx,
+                    sources=grounded_sources,
                     intent_ms=_intent_elapsed(),
                     t_turn_start=t_turn_start,
                 )
@@ -606,7 +688,7 @@ class UltronBrain:
             if not llm_err:
                 active_prov_ns = (self.config.ai.provider or "auto").strip().lower()
                 ns_models = (
-                    self.butler.llm.select_model_for_tier(active_prov_ns, route_tier)
+                    self.butler.llm.select_model_for_role(active_prov_ns, decision.model_role)
                     if active_prov_ns in {"groq", "claude", "gemini", "openai", "ollama"}
                     else []
                 )
@@ -624,6 +706,9 @@ class UltronBrain:
                     fast_mode=(route_tier == "fast"),
                     max_tokens=ns_max_tokens,
                     route_tier=route_tier,
+                    research_context=grounded_research_ctx,
+                    model_role=decision.model_role,
+                    reasoning_effort=decision.reasoning_effort,
                 )
                 if chat_res.get("ok"):
                     reply, comp_info = self._ensure_complete_nonstream(
@@ -644,6 +729,7 @@ class UltronBrain:
                         BrainResponse(
                             reply=reply,
                             speak_text=speak,
+                            sources=grounded_sources,
                             provider=str(chat_res.get("provider") or ""),
                             model=str(chat_res.get("model") or ""),
                             connection_status="CONNECTED",
@@ -655,7 +741,7 @@ class UltronBrain:
                             can_continue=comp_info["can_continue"],
                         ),
                         user_text=text,
-                        action_name="llm_chat",
+                        action_name="research" if grounded_sources else "llm_chat",
                         cog=cog,
                         route_tier=route_tier,
                         model_used=str(chat_res.get("model") or ""),
@@ -1401,6 +1487,49 @@ class UltronBrain:
             "can_continue": assessment.can_continue,
         }
 
+    def _try_archive_command(self, text: str) -> BrainResponse | None:
+        """Handle explicit permanent conversation archive search, export, backup, and retention commands."""
+        raw = (text or "").strip()
+        low = raw.lower()
+        m_search = re.match(r"^(?:search|find\s+in)\s+(?:my\s+|past\s+)?(?:conversations?|archive|chat\s+history)(?:\s+for)?\s+(.+)$", raw, re.IGNORECASE)
+        if m_search:
+            q = m_search.group(1).strip().strip('"').strip("'")
+            hits = self.butler.memory.search_messages_hybrid(q, limit=6)
+            if not hits:
+                return BrainResponse(reply=f"No archived conversations matched `{q}`.")
+            lines = [f"**Archive search results for `{q}` ({len(hits)}):**"]
+            for h in hits:
+                role_lbl = "You" if h["role"] == "user" else "ULTRON"
+                tag = " *(decision)*" if h.get("is_decision") else ""
+                snippet = str(h["content"] or "").strip().replace("\n", " ")[:220]
+                lines.append(f"- **{h.get('title') or h['session_id']}** (`{h['session_id']}`, {h['created_at']}) — {role_lbl}{tag}: {snippet}")
+            return BrainResponse(reply="\n".join(lines))
+
+        m_exp = re.match(r"^export\s+(?:conversation\s+|chat\s+|full\s+)?archive(?:\s+(?:as|to)\s+(json|md|markdown))?$", low)
+        if m_exp:
+            fmt = m_exp.group(1) or "json"
+            res = self.butler.memory.export_full_archive(fmt=fmt)
+            return BrainResponse(
+                reply=f"Exported complete archive ({res['sessions']} session(s), {res['messages']} message(s)) as `{res['format']}` to:\n`{res['path']}`"
+            )
+
+        if re.match(r"^backup\s+(?:memory|conversations?|archive|database)$", low):
+            dest = self.butler.memory.backup_database()
+            ok, status = self.butler.memory.verify_integrity()
+            return BrainResponse(reply=f"Backed up memory database to `{dest}` (integrity: `{status.upper()}`, ok={ok}).")
+
+        m_ret = re.match(r"^set\s+retention(?:\s+policy)?\s+(?:to\s+)?(\d+)\s*(?:days?)?$", low)
+        if m_ret:
+            days = self.butler.memory.set_retention_policy(int(m_ret.group(1)))
+            note = "Keep every conversation forever." if days == 0 else f"Manual retention window set to {days} day(s); nothing is deleted automatically unless you run pruning."
+            return BrainResponse(reply=f"Archive retention policy updated (`retention_days={days}`). {note}")
+
+        if re.match(r"^(?:show\s+)?retention\s+policy$", low):
+            days = self.butler.memory.get_retention_policy()
+            note = "keep every conversation forever" if days == 0 else f"{days} days (manual only — zero auto-deletion)"
+            return BrainResponse(reply=f"Current archive retention policy: **{note}**.")
+        return None
+
     def _try_stream_chat(
         self,
         text: str,
@@ -1409,20 +1538,27 @@ class UltronBrain:
         cog: Any = None,
         cancel_event: Any = None,
         route_tier: str = "normal",
+        model_role: str = "general",
+        reasoning_effort: str = "low",
+        research_context: str = "",
+        sources: list[str] | None = None,
         intent_ms: float = 0.0,
         t_turn_start: float | None = None,
     ) -> BrainResponse | None:
-        """Stream multi-turn context-aware response with truncation detection and overlap-free auto-recovery."""
+        """Stream multi-turn context-aware response with archive recall, role routing, truncation detection, and overlap-free auto-recovery."""
         t_mem_start = time.perf_counter()
         sys_prompt, msgs, temp, _ = self.butler.prepare_chat_payload(
             text,
             session_id=self.session_id,
             extra_history=self.history[:-1],
             fast_mode=(route_tier == "fast"),
+            research_context=research_context,
+            model_role=model_role,
+            reasoning_effort=reasoning_effort,
         )
         memory_ms = round((time.perf_counter() - t_mem_start) * 1000.0, 2)
         active_prov = (self.config.ai.provider or "auto").strip().lower()
-        tier_models = self.butler.llm.select_model_for_tier(active_prov, route_tier) if active_prov in {"groq", "claude", "gemini", "openai", "ollama"} else []
+        tier_models = self.butler.llm.select_model_for_role(active_prov, model_role) if active_prov in {"groq", "claude", "gemini", "openai", "ollama"} else []
         stream_model_used = tier_models[0] if tier_models else ""
         max_tokens = resolve_max_output_tokens(
             self.config.ai,
@@ -1437,6 +1573,11 @@ class UltronBrain:
         api_request_start_ms = round((t_llm_start - t_turn_start) * 1000.0, 2) if t_turn_start else 0.0
         llm_ttft_ms = 0.0
         first_text_ms = 0.0
+        effective_route = (
+            model_role
+            if (model_role and (getattr(self.config.ai, "role_models", None) or {}).get(model_role, "").strip())
+            else route_tier
+        )
         for ch in self.butler.llm.generate_stream(
             text,
             system_prompt=sys_prompt,
@@ -1444,7 +1585,7 @@ class UltronBrain:
             max_tokens=max_tokens,
             messages=msgs,
             cancel_event=cancel_event,
-            route_tier=route_tier,
+            route_tier=effective_route,
         ):
             if cancel_event is not None and cancel_event.is_set():
                 stopped = True
@@ -1654,6 +1795,7 @@ class UltronBrain:
             BrainResponse(
                 reply=reply,
                 speak_text=compose_spoken_response(accumulated.strip(), user_name=self.config.user_name),
+                sources=list(sources or []),
                 provider=actual_provider,
                 model=actual_model,
                 connection_status="CONNECTED" if not cur_stream_err else "ERROR",
@@ -1666,7 +1808,7 @@ class UltronBrain:
                 error_kind=("" if assessment.complete else assessment.reason),
             ),
             user_text=text,
-            action_name=action_name,
+            action_name=("research" if sources else action_name),
             ok=assessment.complete,
             cog=cog,
             route_tier=route_tier,
@@ -1722,12 +1864,27 @@ class UltronBrain:
                 res.reply,
                 user_text=user_text,
                 action_name=action_name,
-                web_used=(action_name in {"web_surf", "research"}),
+                web_used=(action_name in {"web_surf", "research"} or bool(res.sources)),
                 model_used=model_used,
                 fallback_from=fallback_from,
                 disclose_fallback=bool(getattr(self.config.ai, "disclose_model_fallback", True)),
             )
-            res.reply = sc.sanitized_text
+            if (
+                sc.issues
+                and res.completion_status == "completed"
+                and action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "research"}
+                and self.butler.llm.has_fast_llm()
+            ):
+                rev_txt, sc, _was_rev = revise_answer_with_self_correction(
+                    res.reply,
+                    sc,
+                    user_text=user_text,
+                    llm_router=self.butler.llm,
+                    model_role=str((res.decision or self._last_decision or {}).get("model_role") or "reasoning"),
+                )
+                res.reply = rev_txt
+            else:
+                res.reply = sc.sanitized_text
             qc_score = sc.quality_score
             qc_flags = sc.quality_flags
             sc_issues = sc.issues
@@ -1771,7 +1928,17 @@ class UltronBrain:
         else:
             self.events.emit("idle", source="brain", payload={"action": action_name})
         self.history.append({"role": "assistant", "content": res.reply})
-        self.butler.memory.log_message("assistant", res.reply, session_id=self.session_id)
+        proj_meta = None if route_tier == "fast" else self.butler.get_active_project()
+        proj_name_meta = proj_meta["name"] if proj_meta else ""
+        self.butler.memory.log_message(
+            "assistant",
+            res.reply,
+            session_id=self.session_id,
+            provider=res.provider or provider_used,
+            model=res.model or model_used,
+            completion_status=res.completion_status,
+            project_name=proj_name_meta,
+        )
         if user_text:
             proj = None if route_tier == "fast" else self.butler.get_active_project()
             proj_name = proj["name"] if proj else ""
@@ -3710,7 +3877,17 @@ class UltronBrain:
             return {"action": "complete_task", "ref": self._last_task_ref}
 
         rem_note = re.search(r"^(?:remember(?:\s+that)?|save\s+note|note)\s+(.+)$", text, re.IGNORECASE)
-        if rem_note:
+        if rem_note and not (
+            re.match(r"^remember\b", text, re.IGNORECASE)
+            and (
+                "?" in text
+                or re.match(
+                    r"^remember\s+(?:the\s+(?:discussion|conversation|chat|talk|work|time|bug|issue|decision|plan)|our\s+(?:discussion|conversation|chat|decision|plan)|when\s+|what\s+|who\s+|where\s+|why\s+|how\s+|if\s+|preference\b)",
+                    text,
+                    re.IGNORECASE,
+                )
+            )
+        ):
             return {"action": "remember_note", "content": rem_note.group(1).strip()}
 
         recall = re.search(r"^(?:recall|search\s+notes|show\s+notes)(?:\s+(.+))?$", text, re.IGNORECASE)
