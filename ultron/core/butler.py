@@ -8,6 +8,7 @@ from typing import Any
 
 from ultron.config import UltronConfig, save_config
 from ultron.core.agent_builder import AgentBuilder
+from ultron.core.learning import LearningEngine
 from ultron.core.llm_providers import LLMRouter
 from ultron.core.memory import ButlerMemory
 from ultron.core.rag import RAGEngine
@@ -42,6 +43,7 @@ class AIButler:
         self.rag = RAGEngine(config.butler.rag_db_path, llm_router=self.llm)
         self.builder = AgentBuilder(self.llm, self.rag)
         self.subconscious = SubconsciousEngine(config, self.memory, self.rag, llm=self.llm)
+        self.learning = LearningEngine(config, self.memory, self.rag, llm=self.llm)
         self.task_runner = AutonomousTaskRunner(
             config, self.memory, self.rag, llm=self.llm, subconscious=self.subconscious
         )
@@ -197,8 +199,12 @@ class AIButler:
         rag_ctx = ""
         sub_ctx = ""
         archive_ctx = ""
+        learn_ctx = ""
         want_rag = (not fast_mode) and self.config.ai.use_rag_by_default and not cog.suppress_project_rag
         want_sub = (not fast_mode or cog.is_meta_memory_query or cog.references_past_conversation) and (cog.intent_category != "emotional_support")
+        want_learn = self.config.ai.use_rag_by_default and cog.intent_category not in {
+            "emotional_support", "casual_conversation", "humor_sarcasm"
+        }
         want_archive = (
             cog.references_past_conversation
             or cog.is_meta_memory_query
@@ -245,6 +251,17 @@ class AIButler:
             except Exception:
                 return ""
 
+        def _fetch_learn() -> str:
+            try:
+                ctx, _srcs = self.learning.retrieve_for_query(
+                    user_text,
+                    top_k=int(getattr(self.config.ai, "learning_top_k", 5) or 5),
+                    min_score=float(getattr(self.config.ai, "learning_min_score", 0.14) or 0.14),
+                )
+                return ctx
+            except Exception:
+                return ""
+
         tasks_to_run: dict[str, Any] = {}
         if want_rag:
             tasks_to_run["rag"] = _fetch_rag
@@ -252,9 +269,11 @@ class AIButler:
             tasks_to_run["sub"] = _fetch_sub
         if want_archive:
             tasks_to_run["archive"] = _fetch_archive
+        if want_learn:
+            tasks_to_run["learn"] = _fetch_learn
 
         if len(tasks_to_run) >= 2:
-            with ThreadPoolExecutor(max_workers=min(3, len(tasks_to_run))) as pool:
+            with ThreadPoolExecutor(max_workers=min(4, len(tasks_to_run))) as pool:
                 futs = {k: pool.submit(fn) for k, fn in tasks_to_run.items()}
                 if "rag" in futs:
                     rag_ctx = futs["rag"].result()
@@ -262,12 +281,16 @@ class AIButler:
                     sub_ctx = futs["sub"].result()
                 if "archive" in futs:
                     archive_ctx = futs["archive"].result()
+                if "learn" in futs:
+                    learn_ctx = futs["learn"].result()
         elif "rag" in tasks_to_run:
             rag_ctx = _fetch_rag()
         elif "sub" in tasks_to_run:
             sub_ctx = _fetch_sub()
         elif "archive" in tasks_to_run:
             archive_ctx = _fetch_archive()
+        elif "learn" in tasks_to_run:
+            learn_ctx = _fetch_learn()
 
         skip_tasks_notes = fast_mode or cog.intent_category in {"emotional_support", "humor_sarcasm"}
         tasks = [] if skip_tasks_notes else self.memory.list_tasks(status="pending")[:5]
@@ -298,6 +321,8 @@ class AIButler:
                 "Verified Live Research Context (cite ONLY these verified URLs; distinguish verified facts from inference):\n"
                 + untrusted_wrap("live_research", research_context)
             )
+        if learn_ctx:
+            context_parts.append(f"Persistent Knowledge Base:\n{untrusted_wrap('learned_knowledge', learn_ctx)}")
         if rag_ctx:
             context_parts.append(f"RAG Context:\n{untrusted_wrap('project_rag', rag_ctx)}")
 

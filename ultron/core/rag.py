@@ -22,7 +22,21 @@ INDEXABLE_EXTENSIONS = {
     ".yaml", ".yml", ".toml", ".ps1", ".bat", ".html", ".css", ".sql",
     ".pdf", ".docx", ".csv", ".tsv", ".xlsx",
 }
+IMAGE_TEXT_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build", ".mypy_cache"}
+
+
+def clean_document_text(text: str | None) -> str:
+    """Normalize line endings, drop non-printable control chars, and collapse excessive blank lines."""
+    raw = str(text or "")
+    if not raw:
+        return ""
+    raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+    raw = raw.replace("\u200b", "").replace("\u200c", "").replace("\u200d", "").replace("\ufeff", "")
+    # Remove stray binary control chars while keeping tabs and newlines
+    raw = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", raw)
+    raw = re.sub(r"\n{3,}", "\n\n", raw)
+    return raw.strip()
 
 
 def extract_document_text(path: Path, raw_bytes: bytes) -> str:
@@ -82,7 +96,17 @@ def extract_document_text(path: Path, raw_bytes: bytes) -> str:
             return "\n".join(rows_out)
         except Exception:
             return ""
-    return raw_bytes.decode("utf-8", errors="replace")
+    if ext in IMAGE_TEXT_EXTENSIONS:
+        try:
+            from ultron.skills import win11_settings
+
+            ocr = win11_settings.ocr_image(path)
+            if ocr.get("ok") and str(ocr.get("text") or "").strip():
+                return clean_document_text(str(ocr["text"]))
+        except Exception:
+            pass
+        return ""
+    return clean_document_text(raw_bytes.decode("utf-8", errors="replace"))
 
 
 def _tokenize(text: Any) -> list[str]:
@@ -169,6 +193,15 @@ class RAGEngine:
                 CREATE INDEX IF NOT EXISTS idx_rag_source ON rag_chunks(source_path);
                 """
             )
+            rcols = [r["name"] for r in conn.execute("PRAGMA table_info(rag_chunks)").fetchall()]
+            if "source_type" not in rcols:
+                conn.execute("ALTER TABLE rag_chunks ADD COLUMN source_type TEXT DEFAULT 'document'")
+            if "source_url" not in rcols:
+                conn.execute("ALTER TABLE rag_chunks ADD COLUMN source_url TEXT DEFAULT ''")
+            if "retrieved_at" not in rcols:
+                conn.execute("ALTER TABLE rag_chunks ADD COLUMN retrieved_at TEXT DEFAULT ''")
+            if "metadata_json" not in rcols:
+                conn.execute("ALTER TABLE rag_chunks ADD COLUMN metadata_json TEXT DEFAULT '{}'")
 
     def index_directory(
         self,
@@ -258,44 +291,186 @@ class RAGEngine:
             "message": f"Indexed '{coll}': scanned {files_scanned} files ({files_updated} updated, {chunks_stored} chunks added; {total} total chunks).",
         }
 
-    def index_file(self, file_path: str | Path, collection: str = "documents") -> dict[str, Any]:
-        """Index a single text, PDF, or DOCX file into RAG."""
+    def index_file(
+        self,
+        file_path: str | Path,
+        collection: str = "documents",
+        *,
+        skip_if_unchanged: bool = True,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Index a single text, code, PDF, DOCX, CSV, XLSX, or OCR-readable image file incrementally."""
         p = Path(file_path).expanduser().resolve()
         if not p.is_file():
             return {"ok": False, "message": f"File not found: {p}"}
-        text = extract_document_text(p, p.read_bytes())
+        ext = p.suffix.lower()
+        if ext not in INDEXABLE_EXTENSIONS and ext not in IMAGE_TEXT_EXTENSIONS:
+            return {"ok": False, "message": f"Unsupported file format `{ext}` for `{p.name}`."}
+        raw_bytes = p.read_bytes()
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+        if skip_if_unchanged:
+            with self._connect() as conn:
+                existing = conn.execute(
+                    "SELECT file_hash, COUNT(*) AS cnt FROM rag_chunks WHERE collection = ? AND source_path = ? GROUP BY file_hash LIMIT 1",
+                    (collection, str(p)),
+                ).fetchone()
+                if existing and existing["file_hash"] == digest:
+                    return {
+                        "ok": True,
+                        "skipped_duplicate": True,
+                        "collection": collection,
+                        "chunks": int(existing["cnt"]),
+                        "source": str(p),
+                        "file_hash": digest,
+                        "message": f"`{p.name}` is unchanged and already indexed ({int(existing['cnt'])} chunks).",
+                    }
+        text = clean_document_text(extract_document_text(p, raw_bytes))
         if not text.strip():
             return {"ok": False, "message": f"Could not extract readable text from `{p.name}`."}
-        res = self.add_text_document(str(p), text, collection=collection)
-        res["message"] = f"Indexed `{p.name}` ({res['chunks']} chunks) into RAG collection `{collection}`."
+        src_type = "image_ocr" if ext in IMAGE_TEXT_EXTENSIONS else "document"
+        meta = dict(metadata or {})
+        meta.setdefault("filename", p.name)
+        meta.setdefault("extension", ext)
+        meta.setdefault("size_bytes", len(raw_bytes))
+        res = self.add_text_document(
+            str(p),
+            text,
+            collection=collection,
+            source_type=src_type,
+            content_hash=digest,
+            skip_if_duplicate=False,
+            metadata=meta,
+        )
+        res["file_hash"] = digest
+        res["source_type"] = src_type
+        res["message"] = f"Indexed `{p.name}` ({res['chunks']} chunks, `{src_type}`) into collection `{collection}`."
         return res
 
     def add_text_document(
-        self, title: str, content: str, collection: str = "notes"
+        self,
+        title: str,
+        content: str,
+        collection: str = "notes",
+        *,
+        source_type: str = "note",
+        source_url: str = "",
+        retrieved_at: str = "",
+        content_hash: str = "",
+        skip_if_duplicate: bool = True,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Index an arbitrary text note or web summary into RAG."""
+        """Index cleaned text with optional SHA-256 deduplication, local embeddings, and provenance metadata."""
         clean_title = str(title).strip()
-        clean_content = str(content)
+        clean_content = clean_document_text(content)
         if not clean_title or not clean_content.strip():
             return {"ok": False, "collection": collection, "chunks": 0, "source": title, "message": "Title and content must be non-empty."}
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        digest = hashlib.sha256(clean_content.encode("utf-8")).hexdigest()
+        digest = content_hash or hashlib.sha256(clean_content.encode("utf-8")).hexdigest()
+        if skip_if_duplicate:
+            with self._connect() as conn:
+                dup = conn.execute(
+                    "SELECT source_path, COUNT(*) AS cnt FROM rag_chunks WHERE collection = ? AND file_hash = ? GROUP BY source_path LIMIT 1",
+                    (collection, digest),
+                ).fetchone()
+                if dup:
+                    return {
+                        "ok": True,
+                        "skipped_duplicate": True,
+                        "collection": collection,
+                        "chunks": int(dup["cnt"]),
+                        "source": str(dup["source_path"]),
+                        "file_hash": digest,
+                    }
         pieces = _chunk_text(clean_content)
+        embeddings: list[list[float]] | None = None
+        if self.llm_router is not None and pieces and hasattr(self.llm_router, "embed_texts"):
+            try:
+                backend, vecs = self.llm_router.embed_texts(pieces)
+                if backend in {"ollama", "transformers"} and vecs and len(vecs) == len(pieces):
+                    embeddings = vecs
+            except Exception:
+                embeddings = None
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        eff_retrieved = retrieved_at or now
         with self._connect() as conn:
             conn.execute(
                 "DELETE FROM rag_chunks WHERE collection = ? AND source_path = ?",
                 (collection, clean_title),
             )
             for idx, chunk in enumerate(pieces):
+                emb_str = json.dumps(embeddings[idx]) if embeddings else ""
                 conn.execute(
                     """
-                    INSERT INTO rag_chunks (collection, source_path, file_hash, chunk_index, content, embedding_json, updated_at)
-                    VALUES (?, ?, ?, ?, ?, '', ?)
+                    INSERT INTO rag_chunks
+                    (collection, source_path, file_hash, chunk_index, content, embedding_json, updated_at, source_type, source_url, retrieved_at, metadata_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (collection, clean_title, digest, idx, chunk, now),
+                    (collection, clean_title, digest, idx, chunk, emb_str, now, source_type, source_url, eff_retrieved, meta_json),
                 )
         self._corpus_cache.clear()
-        return {"ok": True, "collection": collection, "chunks": len(pieces), "source": clean_title}
+        return {
+            "ok": True,
+            "skipped_duplicate": False,
+            "collection": collection,
+            "chunks": len(pieces),
+            "source": clean_title,
+            "file_hash": digest,
+            "embedded": bool(embeddings),
+        }
+
+    def delete_source(self, source_path: str, collection: str = "") -> int:
+        """Delete indexed chunks for a specific source path/URL (optionally scoped to collection)."""
+        src = str(source_path or "").strip()
+        if not src:
+            return 0
+        with self._connect() as conn:
+            if collection.strip():
+                cur = conn.execute(
+                    "DELETE FROM rag_chunks WHERE lower(collection) = lower(?) AND source_path = ?",
+                    (collection.strip(), src),
+                )
+            else:
+                cur = conn.execute("DELETE FROM rag_chunks WHERE source_path = ?", (src,))
+            cnt = cur.rowcount
+        self._corpus_cache.clear()
+        return int(cnt)
+
+    def list_sources(self, collection: str = "", limit: int = 100) -> list[dict[str, Any]]:
+        """List indexed documents/sources with provenance metadata and chunk counts."""
+        safe_lim = max(1, min(500, int(limit)))
+        with self._connect() as conn:
+            if collection.strip():
+                rows = conn.execute(
+                    """
+                    SELECT collection, source_path, file_hash, COUNT(*) AS chunks,
+                           MAX(updated_at) AS updated_at,
+                           MAX(coalesce(source_type, 'document')) AS source_type,
+                           MAX(coalesce(source_url, '')) AS source_url,
+                           MAX(coalesce(retrieved_at, '')) AS retrieved_at
+                    FROM rag_chunks
+                    WHERE lower(collection) = lower(?)
+                    GROUP BY collection, source_path, file_hash
+                    ORDER BY MAX(updated_at) DESC
+                    LIMIT ?
+                    """,
+                    (collection.strip(), safe_lim),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT collection, source_path, file_hash, COUNT(*) AS chunks,
+                           MAX(updated_at) AS updated_at,
+                           MAX(coalesce(source_type, 'document')) AS source_type,
+                           MAX(coalesce(source_url, '')) AS source_url,
+                           MAX(coalesce(retrieved_at, '')) AS retrieved_at
+                    FROM rag_chunks
+                    GROUP BY collection, source_path, file_hash
+                    ORDER BY MAX(updated_at) DESC
+                    LIMIT ?
+                    """,
+                    (safe_lim,),
+                ).fetchall()
+        return [dict(r) for r in rows]
 
     def delete_collection(self, collection: str) -> int:
         """Delete all indexed chunks belonging to a collection and clear cache."""
@@ -320,7 +495,11 @@ class RAGEngine:
             }
 
     def query(
-        self, query_text: str, top_k: int = 4, collection: str = ""
+        self,
+        query_text: str,
+        top_k: int = 4,
+        collection: str = "",
+        min_score: float = 0.0,
     ) -> list[dict[str, Any]]:
         """Retrieve top-K relevant chunks using dense cosine (if present) + TF-IDF cosine."""
         top_k = max(1, min(100, int(4 if top_k is None else top_k)))
@@ -345,12 +524,12 @@ class RAGEngine:
             else:
                 if coll_str.strip():
                     rows = conn.execute(
-                        "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks WHERE lower(collection) = lower(?)",
+                        "SELECT id, collection, source_path, chunk_index, content, embedding_json, coalesce(source_type, 'document') AS source_type, coalesce(source_url, '') AS source_url, coalesce(retrieved_at, '') AS retrieved_at FROM rag_chunks WHERE lower(collection) = lower(?)",
                         (coll_str.strip(),),
                     ).fetchall()
                 else:
                     rows = conn.execute(
-                        "SELECT id, collection, source_path, chunk_index, content, embedding_json FROM rag_chunks"
+                        "SELECT id, collection, source_path, chunk_index, content, embedding_json, coalesce(source_type, 'document') AS source_type, coalesce(source_url, '') AS source_url, coalesce(retrieved_at, '') AS retrieved_at FROM rag_chunks"
                     ).fetchall()
                 doc_tokens = [_tokenize(r["content"]) for r in rows]
                 df = Counter()
@@ -402,7 +581,7 @@ class RAGEngine:
                     dense_sim = 0.0
 
             score = (0.55 * dense_sim + 0.45 * sparse_sim) if q_dense else sparse_sim
-            if score > 0:
+            if score > 0 and score >= float(min_score or 0.0):
                 scored.append((score, row))
 
         scored.sort(key=lambda item: item[0], reverse=True)
@@ -434,13 +613,16 @@ class RAGEngine:
                     "source_path": row["source_path"],
                     "chunk_index": row["chunk_index"],
                     "content": row["content"],
+                    "source_type": row["source_type"] if "source_type" in row.keys() else "document",
+                    "source_url": row["source_url"] if "source_url" in row.keys() else "",
+                    "retrieved_at": row["retrieved_at"] if "retrieved_at" in row.keys() else "",
                 }
             )
         return results
 
-    def format_context(self, query_text: str, top_k: int = 4, collection: str = "") -> str:
+    def format_context(self, query_text: str, top_k: int = 4, collection: str = "", min_score: float = 0.0) -> str:
         """Format retrieved chunks for injection into an LLM prompt."""
-        hits = self.query(query_text, top_k=top_k, collection=collection)
+        hits = self.query(query_text, top_k=top_k, collection=collection, min_score=min_score)
         if not hits:
             return ""
         blocks = []

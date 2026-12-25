@@ -188,6 +188,8 @@ class AIConfig:
     max_continuation_attempts: int = 3
     use_rag_by_default: bool = True
     rag_top_k: int = 4
+    learning_top_k: int = 5
+    learning_min_score: float = 0.14
     behaviour_mode: str = "ultron_classic"  # ultron_classic | friendly_companion | executive_concise | witty_strategist | calm_mentor
 
 

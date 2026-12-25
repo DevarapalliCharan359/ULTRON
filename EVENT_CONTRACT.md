@@ -67,3 +67,15 @@ No API keys, credentials, or raw private files are ever included in event payloa
 - `can_continue`: `bool` (`True` when sending `"continue"` or clicking a future UI Continue button can resume seamlessly from the exact stopping point)
 
 Recommended optional frontend enhancement for the UI developer: render an inline **Continue** button on assistant messages where `can_continue === true && completion_status !== "completed"` that submits `"continue"` (the backend handles overlap-free resumption automatically). Note: `chat_canvas.py`'s existing `ultronUpdateStream` / `ultronFinishStream` JS handlers were verified free of buffering truncation defects.
+
+## Learning Dashboard Backend API (For Future UI Integration)
+
+No UI redesign was performed here. The UI developer can call either the Python methods on `brain.butler.learning` or attach `learning_api=brain.butler.learning` to `ProviderDiagnosticServer` (localhost-only `127.0.0.1:51790`):
+
+- `GET /api/learning/status` → `learning.dashboard_status()` (counts, RAG stats, recent async jobs, errors, retention days)
+- `GET /api/learning/collections` → `learning.dashboard_collections()`
+- `GET /api/learning/history?limit=50` → `learning.dashboard_history(limit)`
+- `GET /api/learning/documents?collection=...` → `learning.dashboard_documents(collection)`
+- `GET /api/learning/search?q=...` → `learning.dashboard_search(query)`
+- `GET /api/learning/errors` → `learning.dashboard_errors()`
+- Python-only mutating methods: `learning.dashboard_source_detail(knowledge_id)`, `learning.dashboard_delete(target)`, `learning.learn_document(path, async_ingest=True)`, `learning.export_knowledge("json"|"markdown")`

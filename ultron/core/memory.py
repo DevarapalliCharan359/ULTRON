@@ -139,6 +139,46 @@ class ButlerMemory:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS knowledge_entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL,
+                    category TEXT DEFAULT 'general',
+                    topic TEXT DEFAULT 'general',
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    source_type TEXT DEFAULT 'manual',
+                    source_ref TEXT DEFAULT '',
+                    source_url TEXT DEFAULT '',
+                    retrieved_at TEXT DEFAULT '',
+                    verified INTEGER DEFAULT 0,
+                    confidence REAL DEFAULT 0.85,
+                    metadata_json TEXT DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_kind ON knowledge_entries(kind);
+                CREATE INDEX IF NOT EXISTS idx_knowledge_hash ON knowledge_entries(content_hash);
+                CREATE TABLE IF NOT EXISTS corrections (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT DEFAULT 'default',
+                    topic TEXT DEFAULT 'general',
+                    incorrect_claim TEXT DEFAULT '',
+                    correction_text TEXT NOT NULL,
+                    context_prompt TEXT DEFAULT '',
+                    verified_status TEXT DEFAULT 'unverified_user_claim',
+                    knowledge_id INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS learning_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_type TEXT NOT NULL,
+                    status TEXT DEFAULT 'ok',
+                    source_ref TEXT DEFAULT '',
+                    summary TEXT NOT NULL,
+                    error_message TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             cols = [r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
@@ -1431,16 +1471,22 @@ class ButlerMemory:
             messages = [dict(r) for r in conn.execute("SELECT * FROM messages ORDER BY id ASC").fetchall()]
             mems = [dict(r) for r in conn.execute("SELECT * FROM subconscious_memories ORDER BY id ASC").fetchall()]
             projects = [dict(r) for r in conn.execute("SELECT * FROM projects ORDER BY name ASC").fetchall()]
+            knowledge = [dict(r) for r in conn.execute("SELECT * FROM knowledge_entries ORDER BY id ASC").fetchall()]
+            corrections = [dict(r) for r in conn.execute("SELECT * FROM corrections ORDER BY id ASC").fetchall()]
+            learn_events = [dict(r) for r in conn.execute("SELECT * FROM learning_events ORDER BY id ASC").fetchall()]
 
         if export_fmt == "json":
             payload = {
                 "exported_at": _utc_now(),
-                "format": "ultron_permanent_archive_v1",
+                "format": "ultron_permanent_archive_v2",
                 "retention_days": self.get_retention_policy(),
                 "sessions": sessions,
                 "messages": messages,
                 "subconscious_memories": mems,
                 "projects": projects,
+                "knowledge_entries": knowledge,
+                "corrections": corrections,
+                "learning_events": learn_events,
             }
             target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         else:
@@ -1507,6 +1553,253 @@ class ButlerMemory:
                 (f"-{days} days",),
             )
             return int(cur.rowcount or 0)
+
+    # --- Persistent Knowledge Repository, Corrections & Learning Events ---
+    def upsert_knowledge_entry(
+        self,
+        *,
+        kind: str,
+        title: str,
+        content: str,
+        category: str = "general",
+        topic: str = "general",
+        source_type: str = "manual",
+        source_ref: str = "",
+        source_url: str = "",
+        retrieved_at: str = "",
+        verified: bool = False,
+        confidence: float = 0.85,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Insert or deduplicate a learned knowledge item by normalized SHA-256 content hash."""
+        import hashlib
+
+        clean_content = str(content or "").strip()
+        if not clean_content:
+            return {"ok": False, "error": "Knowledge content cannot be empty."}
+        clean_title = str(title or clean_content[:72]).strip()[:160]
+        norm = " ".join(clean_content.lower().split())
+        digest = hashlib.sha256(norm.encode("utf-8")).hexdigest()
+        now = _utc_now()
+        eff_ret = retrieved_at or now
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM knowledge_entries WHERE content_hash = ? LIMIT 1",
+                (digest,),
+            ).fetchone()
+            if existing:
+                row_d = dict(existing)
+                conn.execute(
+                    "UPDATE knowledge_entries SET updated_at = ?, confidence = MAX(confidence, ?), verified = MAX(verified, ?) WHERE id = ?",
+                    (now, float(confidence), int(bool(verified)), int(row_d["id"])),
+                )
+                row_d["duplicate"] = True
+                return row_d
+            cur = conn.execute(
+                """
+                INSERT INTO knowledge_entries
+                (kind, category, topic, title, content, content_hash, source_type, source_ref, source_url, retrieved_at, verified, confidence, metadata_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (kind or "learned").strip()[:40],
+                    (category or "general").strip()[:60],
+                    (topic or "general").strip()[:80],
+                    clean_title,
+                    clean_content[:MAX_STORED_MESSAGE_CHARS],
+                    digest,
+                    (source_type or "manual").strip()[:40],
+                    str(source_ref or "")[:500],
+                    str(source_url or "")[:500],
+                    eff_ret,
+                    int(bool(verified)),
+                    float(confidence),
+                    meta_json,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM knowledge_entries WHERE id = ?", (cur.lastrowid,)).fetchone()
+            out = dict(row) if row else {}
+            out["duplicate"] = False
+            return out
+
+    def update_knowledge_entry(self, entry_id: int, *, title: str | None = None, content: str | None = None, topic: str | None = None, verified: bool | None = None) -> dict[str, Any]:
+        import hashlib
+
+        eid = int(entry_id)
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM knowledge_entries WHERE id = ?", (eid,)).fetchone()
+            if not row:
+                return {}
+            new_title = row["title"] if title is None else str(title).strip()[:160]
+            new_content = row["content"] if content is None else str(content).strip()[:MAX_STORED_MESSAGE_CHARS]
+            new_topic = row["topic"] if topic is None else str(topic).strip()[:80]
+            new_ver = int(row["verified"]) if verified is None else int(bool(verified))
+            new_hash = hashlib.sha256(" ".join(new_content.lower().split()).encode("utf-8")).hexdigest()
+            conn.execute(
+                "UPDATE knowledge_entries SET title = ?, content = ?, content_hash = ?, topic = ?, verified = ?, updated_at = ? WHERE id = ?",
+                (new_title, new_content, new_hash, new_topic, new_ver, _utc_now(), eid),
+            )
+            upd = conn.execute("SELECT * FROM knowledge_entries WHERE id = ?", (eid,)).fetchone()
+            return dict(upd) if upd else {}
+
+    def list_knowledge(self, *, kind: str = "", topic: str = "", days: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if kind.strip():
+            clauses.append("lower(kind) = lower(?)")
+            params.append(kind.strip())
+        if topic.strip():
+            esc = self._escape_like(topic.strip().lower())
+            clauses.append("(lower(topic) LIKE ? ESCAPE '\\' OR lower(title) LIKE ? ESCAPE '\\' OR lower(content) LIKE ? ESCAPE '\\')")
+            params.extend([f"%{esc}%", f"%{esc}%", f"%{esc}%"])
+        if days is not None and int(days) > 0:
+            clauses.append("created_at >= datetime('now', ?)")
+            params.append(f"-{int(days)} days")
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        params.append(max(1, min(500, int(limit))))
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM knowledge_entries {where_sql} ORDER BY updated_at DESC, id DESC LIMIT ?",
+                params,
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["metadata"] = json.loads(d.pop("metadata_json", "{}") or "{}")
+            except ValueError:
+                d["metadata"] = {}
+            out.append(d)
+        return out
+
+    def search_knowledge(self, query: str, *, kind: str = "", limit: int = 8) -> list[dict[str, Any]]:
+        items = self.list_knowledge(kind=kind, limit=250)
+        if not (query or "").strip():
+            return items[:limit]
+        ranked = score_archive_candidates(query, items, limit=limit)
+        return ranked
+
+    def delete_knowledge_entry(self, entry_id: int) -> dict[str, Any] | None:
+        eid = int(entry_id)
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM knowledge_entries WHERE id = ?", (eid,)).fetchone()
+            if not row:
+                return None
+            out = dict(row)
+            conn.execute("DELETE FROM knowledge_entries WHERE id = ?", (eid,))
+            return out
+
+    def delete_knowledge_by_query(self, query: str) -> list[dict[str, Any]]:
+        q = (query or "").strip().lower()
+        if not q:
+            return []
+        esc = self._escape_like(q)
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM knowledge_entries WHERE lower(topic) LIKE ? ESCAPE '\\' OR lower(title) LIKE ? ESCAPE '\\' OR lower(content) LIKE ? ESCAPE '\\' OR lower(source_ref) LIKE ? ESCAPE '\\'",
+                (f"%{esc}%", f"%{esc}%", f"%{esc}%", f"%{esc}%"),
+            ).fetchall()
+            deleted = [dict(r) for r in rows]
+            if deleted:
+                ids = [int(d["id"]) for d in deleted]
+                ph = ",".join("?" for _ in ids)
+                conn.execute(f"DELETE FROM knowledge_entries WHERE id IN ({ph})", ids)
+            return deleted
+
+    def record_correction(
+        self,
+        *,
+        session_id: str = "default",
+        topic: str = "general",
+        incorrect_claim: str = "",
+        correction_text: str,
+        context_prompt: str = "",
+        verified_status: str = "unverified_user_claim",
+        knowledge_id: int = 0,
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO corrections
+                (session_id, topic, incorrect_claim, correction_text, context_prompt, verified_status, knowledge_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (session_id or "default").strip()[:60],
+                    (topic or "general").strip()[:80],
+                    str(incorrect_claim or "")[:2000],
+                    str(correction_text or "")[:4000],
+                    str(context_prompt or "")[:1000],
+                    str(verified_status or "unverified_user_claim")[:40],
+                    int(knowledge_id or 0),
+                    _utc_now(),
+                ),
+            )
+            row = conn.execute("SELECT * FROM corrections WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row) if row else {}
+
+    def list_corrections(self, topic: str = "", limit: int = 30) -> list[dict[str, Any]]:
+        safe_lim = max(1, min(200, int(limit)))
+        with self._connect() as conn:
+            if topic.strip():
+                esc = self._escape_like(topic.strip().lower())
+                rows = conn.execute(
+                    "SELECT * FROM corrections WHERE lower(topic) LIKE ? ESCAPE '\\' OR lower(correction_text) LIKE ? ESCAPE '\\' OR lower(incorrect_claim) LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?",
+                    (f"%{esc}%", f"%{esc}%", f"%{esc}%", safe_lim),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM corrections ORDER BY id DESC LIMIT ?", (safe_lim,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def log_learning_event(
+        self,
+        event_type: str,
+        summary: str,
+        *,
+        status: str = "ok",
+        source_ref: str = "",
+        error_message: str = "",
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO learning_events (event_type, status, source_ref, summary, error_message, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (event_type or "learn").strip()[:30],
+                    (status or "ok").strip()[:30],
+                    str(source_ref or "")[:500],
+                    str(summary or "")[:600],
+                    str(error_message or "")[:600],
+                    _utc_now(),
+                ),
+            )
+            row = conn.execute("SELECT * FROM learning_events WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row) if row else {}
+
+    def list_learning_events(self, *, status: str = "", event_type: str = "", limit: int = 50) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status.strip():
+            clauses.append("lower(status) = lower(?)")
+            params.append(status.strip())
+        if event_type.strip():
+            clauses.append("lower(event_type) = lower(?)")
+            params.append(event_type.strip())
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        params.append(max(1, min(300, int(limit))))
+        with self._connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    f"SELECT * FROM learning_events {where_sql} ORDER BY id DESC LIMIT ?",
+                    params,
+                ).fetchall()
+            ]
 
     def backup_database(self, dest_path: str | Path | None = None) -> Path:
         """Create a consistent hot SQLite backup of the persistent memory database."""

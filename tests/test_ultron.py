@@ -5679,5 +5679,223 @@ class TestAdvancedIntelligenceAndPermanentArchive(unittest.TestCase):
         self.assertTrue(rep_fixed.passed)
 
 
+class TestPersistentLearningAndKnowledgeSystem(unittest.TestCase):
+    def _make_minimal_docx(self, path: Path, text: str) -> None:
+        import zipfile
+
+        doc_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            f"<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
+        )
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("word/document.xml", doc_xml)
+
+    def test_cross_session_restart_learning_dedup_secrets_and_threshold(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_p = Path(tmp) / "ultron.db"
+            rag_p = Path(tmp) / "rag.db"
+            cfg = UltronConfig(output_dir=tmp)
+            cfg.ai.provider = "offline"
+            cfg.butler.db_path = str(db_p)
+            cfg.butler.rag_db_path = str(rag_p)
+            cfg.web.enabled = False
+            cfg.voice.tts_enabled = False
+
+            b1 = UltronBrain(cfg)
+            try:
+                r1 = b1.process("ULTRON, learn this: QuantumProject uses FastAPI on port 8421 with SQLite WAL mode.")
+                self.assertIn("Learned", r1.reply)
+                # Duplicate detection
+                r_dup = b1.butler.learning.learn_text("QuantumProject uses FastAPI on port 8421 with SQLite WAL mode.")
+                self.assertTrue(r_dup.get("skipped_duplicate"))
+                # Secret rejection
+                r_sec = b1.butler.learning.learn_text("api_key = " + "sk-" + ("x" * 24))
+                self.assertFalse(r_sec.get("ok"))
+                # Today's learning summary
+                today = b1.process("What did you learn today?")
+                self.assertIn("QuantumProject", today.reply)
+            finally:
+                b1.butler.close()
+
+            # Complete restart
+            b2 = UltronBrain(cfg)
+            try:
+                ctx, srcs = b2.butler.learning.retrieve_for_query("Which port does QuantumProject use?")
+                self.assertIn("8421", ctx)
+                self.assertGreaterEqual(len(srcs), 1)
+                src_reply = b2.process("Show me the sources for this answer.")
+                self.assertIn("QuantumProject", src_reply.reply)
+
+                # Unrelated query must be filtered out by min_score threshold
+                irrel_ctx, irrel_srcs = b2.butler.learning.retrieve_for_query("sourdough bread baking recipe", min_score=0.25)
+                self.assertEqual(irrel_srcs, [])
+                self.assertEqual(irrel_ctx, "")
+
+                # Natural query "What have you learned about QuantumProject?"
+                learned_q = b2.process("What have you learned about QuantumProject?")
+                self.assertIn("QuantumProject", learned_q.reply)
+
+                # Forget & verify deletion from both knowledge_entries and RAG
+                f_res = b2.process("Forget this information: QuantumProject")
+                self.assertIn("removed", f_res.reply.lower())
+                after_ctx, after_srcs = b2.butler.learning.retrieve_for_query("QuantumProject port 8421")
+                self.assertEqual(after_srcs, [])
+                self.assertEqual(after_ctx, "")
+            finally:
+                b2.butler.close()
+
+    def test_docx_pdf_image_ocr_incremental_hash_and_async_ingest(self) -> None:
+        import time as _t
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            docx_path = tp / "architecture_notes.docx"
+            self._make_minimal_docx(docx_path, "ApolloBridge service handles telemetry ingestion on port 9102.")
+            pdf_path = tp / "manual.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4 mock pdf content")
+            img_path = tp / "diagram.png"
+            img_path.write_bytes(b"\x89PNG\r\n\x1a\nmockpng")
+
+            cfg = UltronConfig(output_dir=tmp)
+            cfg.ai.provider = "offline"
+            cfg.butler.db_path = str(tp / "u.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            b = UltronBrain(cfg)
+            try:
+                # 1. Real DOCX ingestion + incremental duplicate skip
+                d1 = b.process(f'Study this document "{docx_path}"')
+                self.assertIn("architecture_notes.docx", d1.reply)
+                d2 = b.butler.learning.learn_document(docx_path)
+                self.assertTrue(d2.get("skipped_duplicate"))
+
+                # 2. PDF learning (works via extract_document_text; mock pypdf page text if optional pypdf absent)
+                class _FakePage:
+                    def extract_text(self):
+                        return "HyperionDB uses columnar compression for analytical queries."
+
+                class _FakeReader:
+                    def __init__(self, _stream):
+                        self.pages = [_FakePage()]
+
+                with patch.dict("sys.modules", {"pypdf": type("M", (), {"PdfReader": _FakeReader})()}):
+                    pdf_res = b.butler.learning.learn_document(pdf_path)
+                self.assertTrue(pdf_res["ok"])
+
+                # 3. Image OCR learning
+                with patch("ultron.skills.win11_settings.ocr_image", return_value={"ok": True, "text": "Circuit diagram voltage rail 3.3V", "engine": "mock_ocr"}):
+                    img_res = b.butler.learning.learn_document(img_path)
+                self.assertTrue(img_res["ok"])
+                self.assertEqual(img_res.get("source_type"), "image_ocr")
+
+                # 4. Async ingestion job tracking
+                txt_path = tp / "notes.txt"
+                txt_path.write_text("AsyncNote: cache invalidation interval is 45 seconds.", encoding="utf-8")
+                async_res = b.butler.learning.learn_document(txt_path, async_ingest=True)
+                self.assertTrue(async_res["async"])
+                for _ in range(40):
+                    st = b.butler.learning.dashboard_status()
+                    if any(j["job_id"] == async_res["job_id"] and j["status"] in {"completed", "error"} for j in st["recent_jobs"]):
+                        break
+                    _t.sleep(0.05)
+
+                # Retrieve across DOCX, PDF, image OCR, and TXT
+                ctx_d, _ = b.butler.learning.retrieve_for_query("ApolloBridge telemetry port")
+                ctx_p, _ = b.butler.learning.retrieve_for_query("HyperionDB columnar compression")
+                ctx_i, _ = b.butler.learning.retrieve_for_query("Circuit diagram voltage rail")
+                ctx_a, _ = b.butler.learning.retrieve_for_query("AsyncNote cache invalidation interval")
+                self.assertIn("9102", ctx_d)
+                self.assertIn("columnar", ctx_p)
+                self.assertIn("3.3V", ctx_i)
+                self.assertIn("45 seconds", ctx_a)
+
+                # Bad file error logged cleanly for dashboard
+                bad = b.butler.learning.learn_document(tp / "missing.pdf")
+                self.assertFalse(bad["ok"])
+                self.assertGreaterEqual(len(b.butler.learning.dashboard_errors()["errors"]), 1)
+            finally:
+                b.butler.close()
+
+    def test_web_research_corrections_experience_and_dashboard_api(self) -> None:
+        import urllib.request
+        from ultron.core.provider_verify import ProviderDiagnosticServer
+
+        fake_search = {
+            "ok": True,
+            "results": [
+                {"title": "Python 3.15 Docs", "url": "https://docs.python.org/3/whatsnew/3.15.html", "snippet": "Python 3.15 introduces improved error messages and JIT refinements."},
+                {"title": "Python Blog", "url": "https://www.python.org/downloads/", "snippet": "Official Python release download hub and version status."},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=tmp)
+            cfg.ai.provider = "offline"
+            cfg.web.enabled = True
+            cfg.butler.db_path = str(tp / "u.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            b = UltronBrain(cfg)
+            try:
+                # 1. Research ingestion + duplicate detection + source attribution
+                with patch("ultron.skills.web_agent.web_search", return_value=fake_search):
+                    r_first = b.process("Research Python 3.15 features and remember it")
+                    self.assertIn("docs.python.org", r_first.reply)
+                    r_second = b.butler.learning.research_and_learn("Python 3.15 features")
+                    self.assertGreaterEqual(r_second["skipped_duplicates"], 1)
+
+                # 2. Correction learning (honest verification statuses)
+                c_unver = b.butler.learning.learn_correction(
+                    "The office server IP is 10.0.0.42",
+                    previous_assistant_reply="It is 10.0.0.10",
+                    previous_user_prompt="What is the office server IP?",
+                    session_id="s1",
+                )
+                self.assertEqual(c_unver["verified_status"], "unverified_user_claim")
+                c_math = b.butler.learning.learn_correction("Actually 12 * 12 = 144", previous_assistant_reply="12 * 12 = 150")
+                self.assertEqual(c_math["verified_status"], "verified_deterministic")
+                c_style = b.butler.learning.learn_correction("Please always keep answers concise and direct.")
+                self.assertEqual(c_style["verified_status"], "accepted_preference")
+
+                # 3. Experience-based learning & retrieval
+                b.butler.learning.record_experience(
+                    objective="Fix SQLite locked error on concurrent writers",
+                    actions=["enable WAL mode", "increase timeout=15"],
+                    errors="sqlite3.OperationalError: database is locked",
+                    root_cause="Default rollback journal blocks concurrent writes.",
+                    solution="Set PRAGMA journal_mode=WAL and timeout=15.",
+                    verification="Verified with concurrent unit tests.",
+                    ok=True,
+                )
+                exp_ctx, _ = b.butler.learning.retrieve_for_query("SQLite database is locked concurrent writers")
+                self.assertIn("WAL", exp_ctx)
+
+                # 4. Dashboard API + localhost HTTP endpoints
+                self.assertGreaterEqual(b.butler.learning.dashboard_status()["knowledge_count"], 5)
+                self.assertGreaterEqual(len(b.butler.learning.dashboard_collections()["collections"]), 3)
+                self.assertGreaterEqual(len(b.butler.learning.dashboard_documents()["documents"]), 2)
+                self.assertGreaterEqual(len(b.butler.learning.dashboard_history()["events"]), 5)
+                self.assertTrue(b.butler.learning.dashboard_search("Python 3.15")["results"])
+
+                exp_path = b.butler.learning.export_knowledge("json", tp / "k.json")
+                self.assertTrue(Path(exp_path["path"]).is_file())
+
+                srv = ProviderDiagnosticServer(
+                    b.get_provider_diagnostics,
+                    b.get_provider_request_logs,
+                    port=0,
+                    learning_api=b.butler.learning,
+                )
+                self.assertTrue(srv.start())
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/api/learning/status", timeout=5) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(data["ok"])
+                    self.assertGreaterEqual(data["knowledge_count"], 5)
+                finally:
+                    srv.stop()
+            finally:
+                b.butler.close()
+
+
 if __name__ == "__main__":
     unittest.main()

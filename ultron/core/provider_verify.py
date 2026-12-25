@@ -201,9 +201,11 @@ class ProviderDiagnosticServer:
         get_logs: Callable[[int], list[dict[str, Any]]],
         port: int = 51790,
         host: str = "127.0.0.1",
+        learning_api: Any = None,
     ) -> None:
         self._get_diagnostics = get_diagnostics
         self._get_logs = get_logs
+        self._learning_api = learning_api
         self.host = "127.0.0.1" if host not in {"127.0.0.1", "localhost"} else host
         self.requested_port = int(port)
         self.server: ThreadingHTTPServer | None = None
@@ -215,6 +217,7 @@ class ProviderDiagnosticServer:
             return True
         get_diag = self._get_diagnostics
         get_logs = self._get_logs
+        learning_api = self._learning_api
 
         class _Handler(BaseHTTPRequestHandler):
             def _send_json(self, code: int, payload: dict[str, Any]) -> None:
@@ -245,6 +248,33 @@ class ProviderDiagnosticServer:
                         lim = 25
                     self._send_json(200, {"ok": True, "credentials_exposed": False, "requests": get_logs(lim)})
                     return
+                if learning_api is not None and route.startswith("/api/learning/"):
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    try:
+                        if route == "/api/learning/status":
+                            self._send_json(200, learning_api.dashboard_status())
+                            return
+                        if route == "/api/learning/collections":
+                            self._send_json(200, learning_api.dashboard_collections())
+                            return
+                        if route == "/api/learning/history":
+                            lim = max(1, min(200, int((qs.get("limit") or ["50"])[0])))
+                            self._send_json(200, learning_api.dashboard_history(limit=lim))
+                            return
+                        if route == "/api/learning/documents":
+                            coll = (qs.get("collection") or [""])[0]
+                            self._send_json(200, learning_api.dashboard_documents(collection=coll))
+                            return
+                        if route == "/api/learning/search":
+                            q = (qs.get("q") or [""])[0]
+                            self._send_json(200, learning_api.dashboard_search(q))
+                            return
+                        if route == "/api/learning/errors":
+                            self._send_json(200, learning_api.dashboard_errors())
+                            return
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})
+                        return
                 self._send_json(404, {"ok": False, "error": "Not found"})
 
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002

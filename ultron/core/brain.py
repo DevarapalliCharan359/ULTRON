@@ -172,6 +172,7 @@ class UltronBrain:
         self.orchestrator = UltronOrchestrator()
         self.specialists = SpecialistCoordinator(self.butler.llm)
         self.research = ResearchEngine(config.web, llm_router=self.butler.llm, events=self.events)
+        self.butler.learning.research = self.research
         aw_cfg = getattr(config, "awareness", None)
         self.vision = VisionEngine(
             self.butler.llm,
@@ -323,6 +324,37 @@ class UltronBrain:
                 route_tier="fast",
                 t_turn_start=t_turn_start,
             )
+
+        # Direct persistent learning commands (learn, study doc, research & remember, what learned, sources, forget)
+        learn_res = self._try_learning_command(text)
+        if learn_res is not None:
+            self.history.append({"role": "user", "content": text})
+            self.butler.memory.log_message("user", text, session_id=self.session_id)
+            return self._finalize(
+                learn_res,
+                user_text=text,
+                action_name="learning_cmd",
+                route_tier="fast",
+                t_turn_start=t_turn_start,
+            )
+
+        # Non-blocking feedback-correction capture (stores correction without hijacking the reply!)
+        if self.history and re.match(
+            r"^(?:correction\s*:|that'?s\s+(?:wrong|incorrect)|you\s+(?:were|are)\s+wrong|no[,\s]+actually\s+)",
+            text,
+            re.IGNORECASE,
+        ):
+            prev_asst = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant"), "")
+            prev_user = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "user"), "")
+            try:
+                self.butler.learning.learn_correction(
+                    text,
+                    previous_assistant_reply=prev_asst,
+                    previous_user_prompt=prev_user,
+                    session_id=self.session_id,
+                )
+            except Exception:
+                pass
 
         self.history.append({"role": "user", "content": text})
         self.butler.memory.log_message("user", text, session_id=self.session_id)
@@ -964,6 +996,22 @@ class UltronBrain:
         self, goal: str, on_progress: Any = None, source_text: str = "", cancel_event: Any = None
     ) -> BrainResponse:
         res = self.butler.task_runner.run_goal(goal, on_progress=on_progress, cancel_event=cancel_event)
+        ok_flag = bool(res.get("ok", True))
+        try:
+            steps = res.get("steps") or []
+            actions_taken = [str(s.get("tool") or s.get("title") or "") for s in steps if isinstance(s, dict)]
+            errs = "; ".join(str(s.get("error") or "") for s in steps if isinstance(s, dict) and s.get("error"))
+            self.butler.learning.record_experience(
+                objective=goal,
+                actions=actions_taken,
+                errors=errs,
+                root_cause="" if ok_flag else (errs[:200] or "step failure"),
+                solution=str(res.get("message") or "")[:400] if ok_flag else "",
+                verification=f"status={res.get('status', 'done')}",
+                ok=ok_flag,
+            )
+        except Exception:
+            pass
         resp = BrainResponse(
             reply=str(res.get("message", "")),
             speak_text=str(res.get("speak_text", "")),
@@ -975,7 +1023,7 @@ class UltronBrain:
             resp,
             user_text=source_text or goal,
             action_name="autonomous_goal",
-            ok=bool(res.get("ok", True)),
+            ok=ok_flag,
         )
 
     def _try_fast_conversational_reply(
@@ -1487,6 +1535,92 @@ class UltronBrain:
             "can_continue": assessment.can_continue,
         }
 
+    def _try_learning_command(self, text: str) -> BrainResponse | None:
+        """Handle natural-language persistent learning commands without requiring exact phrasing."""
+        raw = (text or "").strip()
+        stripped = re.sub(r"^(?:hey\s+)?ultron[,\s]+", "", raw, flags=re.IGNORECASE).strip()
+        low = stripped.lower()
+
+        # 1. "Show me the sources for this answer" / "where did you learn that?"
+        if re.match(
+            r"^(?:show\s+(?:me\s+)?(?:the\s+)?sources(?:\s+for\s+(?:this|that|the\s+last)\s+(?:answer|response|reply))?|where\s+did\s+you\s+(?:learn|get)\s+that|cite\s+your\s+sources)[?.! ]*$",
+            low,
+        ):
+            return BrainResponse(reply=self.butler.learning.format_last_sources())
+
+        # 2. "What did you learn today?" / "learning status" / "learning summary"
+        if re.match(r"^(?:what\s+did\s+you\s+learn\s+today|learned\s+today|learning\s+(?:status|summary|stats))[?.! ]*$", low):
+            if "today" in low:
+                return BrainResponse(reply=self.butler.learning.what_learned(days=1)["message"])
+            st = self.butler.learning.dashboard_status()
+            return BrainResponse(
+                reply=(
+                    f"**ULTRON Persistent Learning Status**\n"
+                    f"- **Knowledge entries**: {st['knowledge_count']}\n"
+                    f"- **Corrections recorded**: {st['corrections_count']}\n"
+                    f"- **RAG chunks indexed**: {st['rag']['total_chunks']} across {len(st['rag']['collections'])} collection(s)\n"
+                    f"- **Retention policy**: {'Keep forever' if st['retention_days'] == 0 else str(st['retention_days']) + ' days (manual only)'}\n"
+                    f"- **Recent errors**: {len(st['recent_errors'])}"
+                )
+            )
+
+        # 3. "What have you learned about Python?"
+        m_what = re.match(r"^what\s+(?:have\s+you\s+learned|do\s+you\s+know|did\s+you\s+learn)\s+about\s+([^?.!]+)[?.! ]*$", stripped, re.IGNORECASE)
+        if m_what and not re.match(r"^(?:me)$", m_what.group(1).strip(), re.IGNORECASE):
+            topic = m_what.group(1).strip()
+            res = self.butler.learning.what_learned(topic=topic)
+            if res.get("entries"):
+                return BrainResponse(reply=res["message"])
+            return None  # Fall through to normal LLM Q&A if nothing stored for that topic
+
+        # 4. "Study this document <path>" / "learn from file <path>" / "ingest document <path>"
+        m_doc = re.match(
+            r"^(?:study|learn\s+from|ingest|read\s+and\s+learn)\s+(?:this\s+|the\s+)?(?:document|file|pdf|docx|image|spreadsheet)?\s*:?\s*(.+)$",
+            stripped,
+            re.IGNORECASE,
+        )
+        if m_doc:
+            cand_path = m_doc.group(1).strip().strip('"').strip("'")
+            if Path(cand_path).expanduser().exists() or re.search(r"[\\/][^\s]+\.[a-zA-Z0-9]{2,5}$", cand_path):
+                res = self.butler.learning.learn_document(cand_path)
+                return BrainResponse(reply=res["message"])
+
+        # 5. "Research <topic> and remember it" / "research and learn about <topic>"
+        m_res1 = re.match(r"^research\s+(?:about\s+)?(.+?)\s+and\s+(?:remember|save|learn|store)(?:\s+it)?[?.! ]*$", stripped, re.IGNORECASE)
+        m_res2 = re.match(r"^research\s+and\s+(?:remember|learn|save)(?:\s+about)?\s+(.+?)[?.! ]*$", stripped, re.IGNORECASE)
+        m_res = m_res1 or m_res2
+        if m_res:
+            topic = m_res.group(1).strip()
+            if topic.lower() not in {"this", "it", "that"}:
+                res = self.butler.learning.research_and_learn(topic)
+                srcs = [s.get("url", "") for s in res.get("sources") or [] if s.get("url")]
+                return BrainResponse(reply=res["message"], sources=srcs)
+
+        # 6. "ULTRON, learn this: ..." / "learn this fact: ..."
+        m_learn = re.match(r"^(?:learn\s+this|learn\s+fact|teach\s+yourself|store\s+knowledge)\s*[:\-]?\s+(.+)$", stripped, re.IGNORECASE)
+        if m_learn:
+            body = m_learn.group(1).strip()
+            if body.lower() not in {"this", "that", "it"}:
+                res = self.butler.learning.learn_text(body)
+                return BrainResponse(reply=res.get("message") or res.get("error") or "Done.")
+
+        # 7. "Forget this information: <topic/id>" / "delete knowledge <topic/id>"
+        m_forget = re.match(
+            r"^(?:forget\s+(?:this\s+information|knowledge|learned)|delete\s+(?:this\s+)?knowledge|remove\s+knowledge)\s*[:\-]?\s+(.+)$",
+            stripped,
+            re.IGNORECASE,
+        )
+        if m_forget:
+            res = self.butler.learning.forget(m_forget.group(1).strip())
+            return BrainResponse(reply=res["message"])
+
+        # 8. "Export knowledge [json|markdown]"
+        m_exp = re.match(r"^export\s+(?:learned\s+)?knowledge(?:\s+(?:as|to)\s+(json|md|markdown))?$", low)
+        if m_exp:
+            res = self.butler.learning.export_knowledge(fmt=m_exp.group(1) or "json")
+            return BrainResponse(reply=f"Exported {res['entries']} knowledge entry(ies) as `{res['format']}` to:\n`{res['path']}`")
+        return None
+
     def _try_archive_command(self, text: str) -> BrainResponse | None:
         """Handle explicit permanent conversation archive search, export, backup, and retention commands."""
         raw = (text or "").strip()
@@ -1893,6 +2027,10 @@ class UltronBrain:
         res.quality_flags = qc_flags
         res.certainty = certainty
         res.self_check_issues = sc_issues
+        if not res.sources and action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream"}:
+            last_srcs = getattr(self.butler.learning, "last_sources", None) or []
+            if last_srcs:
+                res.sources = [str(s.get("source_url") or s.get("source_ref") or s.get("title") or "") for s in last_srcs if s.get("source_url") or s.get("source_ref")]
         if not res.decision and self._last_decision:
             res.decision = dict(self._last_decision)
         # Decide speech permission and prepare fast non-blocking spoken summary (no extra LLM wait inside process())
