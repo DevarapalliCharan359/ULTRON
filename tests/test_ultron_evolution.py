@@ -147,6 +147,52 @@ class TestPlanningAndConfidence(unittest.TestCase):
         self.assertFalse(sc_bad.passed)
         self.assertIn("math_mismatch", sc_bad.quality_flags)
 
+        # Fenced Python code blocks with blank lines between methods must keep exact indentation
+        from ultron.core.quality import deduplicate_paragraphs
+
+        bt = "`" * 3
+        code_block = (
+            f"{bt}python\n"
+            "class LRUCacheTTL:\n"
+            "    __slots__ = ('_cap',)\n\n"
+            "    def __init__(self, cap: int):\n"
+            "        self._cap = cap\n\n"
+            "    def get(self, key):\n"
+            "        return None\n"
+            f"{bt}"
+        )
+        # Case 1: no duplicate prose -> verbatim preservation
+        clean_doc = f"Overview.\n\n{code_block}\n\nDone."
+        out1, rem1 = deduplicate_paragraphs(clean_doc)
+        self.assertFalse(rem1)
+        self.assertEqual(out1, clean_doc)
+        self.assertIn("\n\n    def __init__(", out1)
+        self.assertIn("\n\n    def get(", out1)
+        # Case 2: duplicate prose paragraph removed -> code indentation STILL preserved verbatim
+        dup_para = "This repeated summary sentence should be collapsed once."
+        dup_doc = f"{dup_para}\n\n{dup_para}\n\n{code_block}\n\n{dup_para}"
+        out2, rem2 = deduplicate_paragraphs(dup_doc)
+        self.assertTrue(rem2)
+        self.assertEqual(out2.count(dup_para), 2)  # before & after fence are non-adjacent
+        self.assertIn("\n\n    def __init__(", out2)
+        self.assertIn("\n\n    def get(", out2)
+        # Case 3: inline triple-backtick mention on one line must not start a fence
+        inline_doc = f"Use {bt}code{bt} carefully.\n\n{dup_para}\n\n{dup_para}"
+        out3, rem3 = deduplicate_paragraphs(inline_doc)
+        self.assertTrue(rem3)
+        self.assertEqual(out3.count(dup_para), 1)
+        # Case 4: CRLF line endings with fenced block and duplicate prose
+        crlf_doc = dup_doc.replace("\n", "\r\n")
+        out4, rem4 = deduplicate_paragraphs(crlf_doc)
+        self.assertTrue(rem4)
+        self.assertIn("    def __init__(", out4)
+        self.assertIn("    def get(", out4)
+        # Case 5: unclosed fence during streaming keeps indentation intact
+        unclosed = f"{bt}python\nclass Streamed:\n\n    def run(self):\n        pass"
+        out5, rem5 = deduplicate_paragraphs(unclosed)
+        self.assertFalse(rem5)
+        self.assertEqual(out5, unclosed)
+
         ce = ConfidenceEngine()
         self.assertEqual(ce.assess(deterministic_verified=True).tier, "verified")
         self.assertEqual(ce.assess(authoritative_sources=2).tier, "verified")

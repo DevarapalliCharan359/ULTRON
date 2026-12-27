@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 97 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 98 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -108,7 +108,8 @@ PROMPT INDEX
 [#094] 25-12-2026 | L790    | Complete Intelligence & Backend Evolution (ULTRON CORE)
 [#095] 25-12-2026 | L798    | Organize Repository Folders, Remove Scratch Files & Sync All Worktrees
 [#096] 27-12-2026 | L807    | Backend Consolidation, researching Event, Safe Writes & Failover
-[#097] 27-12-2026 | L817    | Fix Chained Math Self-Check False Positive (4·7+5 = 28+5 = 33)
+[#097] 27-12-2026 | L818    | Fix Chained Math Self-Check False Positive (4·7+5 = 28+5 = 33)
+[#098] 27-12-2026 | L824    | Fix Code Block Indentation Stripping in quality.py & Stale Tray Diagnosis
 
 ============================================================
 PROMPT LOG
@@ -819,3 +820,10 @@ PROMPT: Flagship prompt response appended false self-check "Check calculation: 7
 CHANGE:
   - Updated inline math verifiers in ultron/core/orchestrator.py (_is_standalone_math_claim + _RE_MATH_EQ_CLAIM) and ultron/core/planning.py (verify_math_expressions) to ignore sub-expressions preceded/followed by arithmetic operators (including ·, ⋅, ∙, ×, ÷, +, -, *, /, ^) while still flagging standalone errors like 12 * 12 = 150.
   - Added regression assertions in tests/test_ultron_evolution.py; zero UI/Codex files modified.
+
+[#098] Fix Code Block Indentation Stripping in quality.py & Stale Tray Diagnosis (27-12-2026)
+PROMPT: Re-pasted flagship prompt response still showing false self-check ("7 + 5 = 12 (not 28)") and unindented def methods inside LRUCacheTTL and TestLRUCacheTTL code blocks.
+CHANGE:
+  - Diagnosed stale running python.exe main.py processes (PIDs 25724 & 24816, started 27-12-2026 21:12:19/20 — 10 min before commit 1c566f4 at 21:22:32). Verified self_check_response() and verify_math_expressions() both pass cleanly on the exact pasted text (including U+2011 hyphen and U+00B7 middle dot) under current code.
+  - Found and fixed real backend bug in ultron/core/quality.py: deduplicate_paragraphs() split on \n\s*\n across fenced code blocks and called .strip() on each chunk, stripping 4-space indentation from every def line following a blank line inside multi-method Python classes. Added fence-aware _split_fenced_segments() (respecting fence char/length, inline backticks, unclosed streaming fences, and CRLF) and lossless return when nothing is removed.
+  - Added 5 regression checks in tests/test_ultron_evolution.py; zero UI/Codex files modified.
