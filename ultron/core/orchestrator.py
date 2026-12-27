@@ -119,8 +119,22 @@ class SelfCheckReport:
     sanitized_text: str = ""
 
 
+_MATH_BIN_OPS = frozenset("+-*/×÷·⋅∙^")
+
+
+def _is_standalone_math_claim(prose: str, start: int, end: int) -> bool:
+    """Return True only when an `a op b = c` match is not part of a larger compound expression."""
+    before = prose[:start].rstrip()
+    if before and before[-1] in _MATH_BIN_OPS:
+        return False
+    after = prose[end:].lstrip()
+    if after and after[0] in _MATH_BIN_OPS:
+        return False
+    return True
+
+
 _RE_MATH_EQ_CLAIM = re.compile(
-    r"(?<![a-zA-Z0-9_.])(-?\d+(?:\.\d+)?)\s*([+\-*×])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![a-zA-Z0-9_]|\.\d)"
+    r"(?<![a-zA-Z0-9_.·⋅∙×÷*/+\-^(])(-?\d+(?:\.\d+)?)\s*([+\-*×])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![a-zA-Z0-9_·⋅∙×÷*/+\-^]|\.\d)"
 )
 _RE_ALWAYS_NEVER = re.compile(r"\b([a-z][a-z0-9_\s]{2,28})\s+is\s+(always|never)\b", re.IGNORECASE)
 _RE_DESTRUCTIVE_PERM = re.compile(
@@ -296,6 +310,8 @@ def self_check_response(
         # 1. Verify simple inline arithmetic equations claimed in text (skip code fences)
         prose = re.sub(r"```[\s\S]*?```", "", txt)
         for m in _RE_MATH_EQ_CLAIM.finditer(prose):
+            if not _is_standalone_math_claim(prose, m.start(), m.end()):
+                continue
             a_s, op, b_s, claimed_s = m.group(1), m.group(2), m.group(3), m.group(4)
             expr = f"{a_s}{'*' if op == '×' else op}{b_s}"
             actual = eval_safe_math(expr)

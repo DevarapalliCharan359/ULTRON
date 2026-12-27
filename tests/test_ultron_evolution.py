@@ -135,6 +135,18 @@ class TestPlanningAndConfidence(unittest.TestCase):
         self.assertFalse(bad_res["ok"])
         self.assertEqual(bad_res["errors"][0]["actual"], "144")
 
+        # Chained/compound expressions must NOT trigger false positives (e.g. 7+5=28 inside 4·7+5 = 28+5 = 33)
+        chained_ok = verify_math_expressions("Verification: 4(10-3)+5 = 4·7+5 = 28+5 = 33 ✓. Also 10 - 2 * 3 = 4 and 2 * 3 + 4 = 10.")
+        self.assertTrue(chained_ok["ok"], chained_ok)
+        from ultron.core.orchestrator import self_check_response
+
+        sc_chain = self_check_response("Verification: 4(10-3)+5 = 4·7+5 = 28+5 = 33 ✓.")
+        self.assertTrue(sc_chain.passed, sc_chain.issues)
+        self.assertNotIn("math_mismatch", sc_chain.quality_flags)
+        sc_bad = self_check_response("Result: 12 * 12 = 150.")
+        self.assertFalse(sc_bad.passed)
+        self.assertIn("math_mismatch", sc_bad.quality_flags)
+
         ce = ConfidenceEngine()
         self.assertEqual(ce.assess(deterministic_verified=True).tier, "verified")
         self.assertEqual(ce.assess(authoritative_sources=2).tier, "verified")

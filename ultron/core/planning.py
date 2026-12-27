@@ -316,13 +316,17 @@ class PlanningEngine:
 
 def verify_math_expressions(text: str) -> dict[str, Any]:
     """Deterministically verify inline arithmetic/algebraic equality claims using SymPy or eval_safe_math."""
+    from ultron.core.orchestrator import _is_standalone_math_claim
+
     prose = re.sub(r"```[\s\S]*?```", "", text or "")
     pattern = re.compile(
-        r"(?<![a-zA-Z0-9_.])(-?\d+(?:\.\d+)?)\s*([+\-*×/^])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![a-zA-Z0-9_]|\.\d)"
+        r"(?<![a-zA-Z0-9_.·⋅∙×÷*/+\-^(])(-?\d+(?:\.\d+)?)\s*([+\-*×/^])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![a-zA-Z0-9_·⋅∙×÷*/+\-^]|\.\d)"
     )
     checked = 0
     errors: list[dict[str, str]] = []
     for m in pattern.finditer(prose):
+        if not _is_standalone_math_claim(prose, m.start(), m.end()):
+            continue
         a_s, op, b_s, claimed_s = m.group(1), m.group(2), m.group(3), m.group(4)
         norm_op = "*" if op == "×" else ("**" if op == "^" else op)
         expr = f"{a_s}{norm_op}{b_s}"

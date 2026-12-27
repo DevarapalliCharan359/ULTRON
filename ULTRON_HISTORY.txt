@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 96 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 97 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -108,6 +108,7 @@ PROMPT INDEX
 [#094] 25-12-2026 | L790    | Complete Intelligence & Backend Evolution (ULTRON CORE)
 [#095] 25-12-2026 | L798    | Organize Repository Folders, Remove Scratch Files & Sync All Worktrees
 [#096] 27-12-2026 | L807    | Backend Consolidation, researching Event, Safe Writes & Failover
+[#097] 27-12-2026 | L817    | Fix Chained Math Self-Check False Positive (4·7+5 = 28+5 = 33)
 
 ============================================================
 PROMPT LOG
@@ -812,3 +813,9 @@ CHANGE:
   - Safe writes: added fs_create_file, fs_write_file, fs_patch_file in filesystem_tool.py (allowlist, secret-blocking, unified diff preview, single-use approval_token blocking LLM self-approval, TOCTOU SHA-256 check, atomic os.replace write, JSONL audit, PendingAction UI hook, and action_audit undo via AgentBuilder.undo_file_changes — caught and fixed previous_content key bug!).
   - Opt-in failover & Calendar: added failover_chain + failover_on_statuses=[429, 404] (disabled by default; discloses failover_used/failover_from/failover_reason/failover_chain in LLMResult, last_request_meta, and /api/provider; never fails over on 401/403). Added CalendarConfig + RFC 5545 .ics parser + env-token Google Calendar OAuth in CalendarAdapter wired into daily_briefing() and ProactiveMonitor. Updated EVENT_CONTRACT.md & ARCHITECTURE.md; zero UI/Codex files modified.
   - Verified: compileall exit 0; tests.test_ultron_evolution + tests.test_ultron 151/151 verified (caught & fixed undo previous_content key + Windows CR/LF ICS unfolding -> re-run OK).
+
+[#097] Fix Chained Math Self-Check False Positive (4·7+5 = 28+5 = 33) (27-12-2026)
+PROMPT: Flagship prompt response appended false self-check "Check calculation: 7 + 5 = 12 (not 28)" on valid verification line "4(10-3)+5 = 4·7+5 = 28+5 = 33".
+CHANGE:
+  - Updated inline math verifiers in ultron/core/orchestrator.py (_is_standalone_math_claim + _RE_MATH_EQ_CLAIM) and ultron/core/planning.py (verify_math_expressions) to ignore sub-expressions preceded/followed by arithmetic operators (including ·, ⋅, ∙, ×, ÷, +, -, *, /, ^) while still flagging standalone errors like 12 * 12 = 150.
+  - Added regression assertions in tests/test_ultron_evolution.py; zero UI/Codex files modified.
