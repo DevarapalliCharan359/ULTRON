@@ -116,7 +116,7 @@ class UltronCore:
         )
         self.predictive = PredictiveDiagnostics()
         self.research_tracker = ResearchTracker(db_path)
-        self.website_monitor = WebsiteMonitor(db_path, config.web)
+        self.website_monitor = WebsiteMonitor(db_path, config.web, events=self.events)
         self.workflows = WorkflowEngine(db_path)
         self.cross_device = CrossDeviceAuthManager(db_path)
         self.specialists = SpecialistCoordinator(llm_router=llm)
@@ -237,7 +237,7 @@ class UltronCore:
 
     def ingest_youtube(self, url_or_id: str, *, save_to_learning: bool = False) -> dict[str, Any]:
         """Fetch YouTube caption transcript (clearly labeled transcript-only) and optionally index it."""
-        res = fetch_youtube_transcript(url_or_id, self.config.web)
+        res = fetch_youtube_transcript(url_or_id, self.config.web, events=self.events)
         if res.get("ok") and save_to_learning and self.learning is not None:
             self.learning.learn_text(
                 res["transcript"][:16000],
@@ -251,6 +251,12 @@ class UltronCore:
                 metadata={"analysis_mode": "transcript_only", "video_id": res["video_id"]},
             )
         return res
+
+    def deep_research(self, query: str, *, mode: str = "general", max_sources: int = 5) -> dict[str, Any]:
+        """Single unified deep-research entry point backed by ResearchEngine + ResearchTracker."""
+        if self.research is None or not hasattr(self.research, "deep_research"):
+            return {"ok": False, "error": "ResearchEngine is not attached to UltronCore."}
+        return self.research.deep_research(query, mode=mode, max_sources=max_sources, tracker=self.research_tracker)
 
     def analyze_academic(self, url: str, title: str = "", snippet: str = "") -> dict[str, Any]:
         return classify_academic_source(url, title=title, snippet=snippet)

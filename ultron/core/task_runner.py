@@ -70,12 +70,14 @@ class AutonomousTaskRunner:
         rag: RAGEngine,
         llm: Any,
         subconscious: SubconsciousEngine,
+        task_manager: Any = None,
     ) -> None:
         self.config = config
         self.memory = memory
         self.rag = rag
         self.llm = llm
         self.subconscious = subconscious
+        self.task_manager = task_manager
         self._private_email_accessed = False
 
     def run_goal(
@@ -104,11 +106,40 @@ class AutonomousTaskRunner:
         run_id = str(uuid.uuid4())[:8]
         self._private_email_accessed = False
         self.memory.create_goal_run(run_id, clean_goal, plan=[])
+        if self.task_manager is not None:
+            try:
+                from ultron.core.planning import PlanStep, TaskPlan
+
+                self.task_manager.create_task(
+                    clean_goal,
+                    TaskPlan(objective=clean_goal, steps=[PlanStep(step_id="goal_exec", title=clean_goal[:90], tool="autonomous_runner")]),
+                    task_type="autonomous_goal",
+                    task_id=run_id,
+                )
+            except Exception:
+                pass
         self.memory.log_subconscious_event("GOAL", f"Started autonomous goal #{run_id}: {clean_goal[:90]}")
 
         if self.llm is not None and hasattr(self.llm, "has_fast_llm") and self.llm.has_fast_llm():
-            return self._run_llm_react_loop(run_id, clean_goal, on_progress=on_progress, max_steps=max_steps, cancel_event=cancel_event)
-        return self._run_deterministic_plan(run_id, clean_goal, on_progress=on_progress, cancel_event=cancel_event)
+            res = self._run_llm_react_loop(run_id, clean_goal, on_progress=on_progress, max_steps=max_steps, cancel_event=cancel_event)
+        else:
+            res = self._run_deterministic_plan(run_id, clean_goal, on_progress=on_progress, cancel_event=cancel_event)
+        if self.task_manager is not None:
+            try:
+                st = str(res.get("status") or ("completed" if res.get("ok") else "failed"))
+                if st == "cancelled":
+                    self.task_manager.cancel_task(run_id, reason="Autonomous goal cancelled.")
+                else:
+                    self.task_manager.record_step_result(
+                        run_id,
+                        "goal_exec",
+                        ok=bool(res.get("ok")),
+                        summary=str(res.get("message") or "")[:300],
+                        idempotency_key=f"goal:{run_id}",
+                    )
+            except Exception:
+                pass
+        return res
 
     def _emit_progress(
         self,

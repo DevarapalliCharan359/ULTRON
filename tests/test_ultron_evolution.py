@@ -447,6 +447,183 @@ class TestUltronCoreIntegrationAndApi(unittest.TestCase):
             finally:
                 brain.butler.close()
 
+    def test_researching_events_safe_writes_failover_and_calendar(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from ultron.config import UltronConfig
+        from ultron.core.awareness import CalendarAdapter, EnvironmentAwareness, ProactiveMonitor
+        from ultron.core.brain import UltronBrain
+        from ultron.core.llm_providers import LLMRouter
+        from ultron.core.orchestrator import EventBus
+        from ultron.core.research import ResearchEngine
+        from ultron.core.research_intel import WebsiteMonitor
+
+        # 1. researching EventBus emission & clean transition back to thinking/idle
+        bus = EventBus()
+        seen_events: list[str] = []
+        bus.subscribe(lambda pkt: seen_events.append(pkt["event"]))
+        bus.emit("thinking", source="test")
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            cfg = UltronConfig(output_dir=str(tp / "out"))
+            cfg.butler.db_path = str(tp / "u.db")
+            cfg.butler.rag_db_path = str(tp / "r.db")
+            cfg.web.enabled = True
+            cfg.ai.provider = "offline"
+            re_eng = ResearchEngine(cfg.web, events=bus)
+            fake_search = {
+                "ok": True,
+                "results": [
+                    {"title": "Python Docs", "url": "https://docs.python.org/3/", "snippet": "Official Python docs 3.15."},
+                    {"title": "ArXiv Paper", "url": "https://arxiv.org/abs/2501.00001", "snippet": "Research preprint study."},
+                ],
+            }
+            with patch("ultron.skills.web_agent.web_search", return_value=fake_search):
+                deep = re_eng.deep_research("Python 3.15 docs")
+            self.assertTrue(deep["ok"])
+            self.assertIn("researching", seen_events)
+            self.assertEqual(seen_events[-1], "thinking")
+            self.assertEqual(deep["sources"][1]["academic"]["publication_type"], "preprint")
+
+            # WebsiteMonitor emits researching -> restores idle on error
+            bus.emit("idle", source="test")
+            seen_events.clear()
+            wm = WebsiteMonitor(tp / "u.db", cfg.web, events=bus)
+            added = wm.add_site("https://example.com")
+            self.assertTrue(added["ok"])
+            with patch("ultron.core.research_intel.web_agent.validate_url", return_value=(True, "https://example.com", "")), patch(
+                "ultron.core.research_intel.requests.get", side_effect=RuntimeError("offline")
+            ):
+                chk = wm.check_site(int(added["site"]["id"]))
+            self.assertFalse(chk["ok"])
+            self.assertEqual(seen_events, ["researching", "idle"])
+
+            # 2. Permission-gated write tools: stage -> diff -> secret guard -> TOCTOU -> atomic write -> undo
+            proj = tp / "ws"
+            proj.mkdir()
+            target_file = proj / "hello.txt"
+            cfg.filesystem.allowed_directories = [str(proj)]
+            cfg.require_confirmation = False
+            b = UltronBrain(cfg)
+            try:
+                # Planning regex must NOT hijack casual "how do I plan..." questions
+                self.assertIsNone(b._try_core_command("How do I plan a weekend trip?"))
+                self.assertIsNotNone(b._try_core_command("create plan to check logs"))
+
+                # LLM dispatch cannot bypass confirmation even if confirmed=True is passed
+                staged = b.fs.dispatch("fs_create_file", {"path": str(target_file), "content": "line one\n", "confirmed": True})
+                self.assertFalse(staged["ok"])
+                self.assertTrue(staged["requires_confirmation"])
+                self.assertFalse(target_file.exists())
+                self.assertIn("+line one", staged["diff_preview"])
+
+                # Secret literal blocked from staging
+                fake_tok = "gs" + "k_" + "998877665544332211aabb"
+                sec_block = b.fs.stage_create_file(str(proj / "bad.txt"), f"KEY={fake_tok}")
+                self.assertEqual(sec_block["error_kind"], "secret_blocked")
+
+                # Approve staged create -> file exists + audit entry recorded
+                tok = staged["approval_token"]
+                applied = b.fs.approve_pending_write(tok)
+                self.assertTrue(applied["ok"])
+                self.assertEqual(target_file.read_text(encoding="utf-8"), "line one\n")
+                # Replay rejected
+                self.assertFalse(b.fs.approve_pending_write(tok)["ok"])
+
+                # Stage patch -> modify externally -> TOCTOU rejected
+                patched = b.fs.stage_patch_file(str(target_file), "line one", "line two")
+                self.assertTrue(patched["requires_confirmation"])
+                target_file.write_text("externally modified\n", encoding="utf-8")
+                self.assertEqual(b.fs.approve_pending_write(patched["approval_token"])["error_kind"], "file_changed")
+
+                # Stage overwrite -> approve -> undo last action reverts cleanly
+                ow = b.fs.stage_write_file(str(target_file), "final version\n")
+                self.assertTrue(b.fs.approve_pending_write(ow["approval_token"])["ok"])
+                self.assertEqual(target_file.read_text(encoding="utf-8"), "final version\n")
+                undo_res = b.process("undo last action")
+                self.assertEqual(target_file.read_text(encoding="utf-8"), "externally modified\n")
+
+                # Reject pending write discards cleanly
+                rej = b.fs.stage_create_file(str(proj / "skip.txt"), "skip")
+                self.assertTrue(b.fs.reject_pending_write(rej["approval_token"])["ok"])
+                self.assertFalse((proj / "skip.txt").exists())
+
+                # Unified context + AutonomousTaskRunner -> PersistentTaskManager mirror
+                b.core.kg.ingest_text("ULTRON uses Groq. Groq is a cloud provider.")
+                uctx = b.butler.retrieve_unified_context("Groq cloud", want_rag=False, want_sub=False, want_archive=False, want_learn=True)
+                self.assertIn("Groq", uctx["learn"])
+                g_res = b.butler.task_runner.run_goal("check system health")
+                self.assertIn("run_id", g_res)
+                self.assertTrue(any(t["task_id"] == g_res["run_id"] for t in b.core.task_manager.list_tasks()))
+            finally:
+                b.butler.close()
+
+            # 3. Opt-in disclosed provider failover (default OFF; ON triggers on 429/404, NOT 401)
+            cfg_fb = UltronConfig(output_dir=str(tp / "out"))
+            cfg_fb.ai.provider = "groq"
+            cfg_fb.ai.groq_api_key = "dummy-g"
+            cfg_fb.ai.openai_api_key = "dummy-o"
+            cfg_fb.ai.allow_provider_fallback = False
+            cfg_fb.ai.failover_chain = ["openai"]
+            router_off = LLMRouter(cfg_fb.ai)
+            self.assertEqual(router_off._candidate_order("groq"), ["groq"])
+
+            cfg_fb.ai.allow_provider_fallback = True
+            router_on = LLMRouter(cfg_fb.ai)
+            self.assertEqual(router_on._candidate_order("groq"), ["groq", "openai"])
+
+            class _Resp:
+                def __init__(self, status: int, body: dict[str, Any], text: str = "") -> None:
+                    self.status_code = status
+                    self.ok = 200 <= status < 300
+                    self.text = text or json.dumps(body)
+                    self.headers = {}
+                    self._body = body
+
+                def json(self) -> dict[str, Any]:
+                    return self._body
+
+            with patch.object(
+                router_on,
+                "_post",
+                side_effect=[
+                    _Resp(429, {}, "rate limit"),
+                    _Resp(429, {}, "rate limit"),
+                    _Resp(200, {"choices": [{"finish_reason": "stop", "message": {"content": "Failover reply"}}]}),
+                ],
+            ):
+                res_fb = router_on.generate("hello failover")
+            self.assertTrue(res_fb.ok)
+            self.assertEqual(res_fb.provider, "openai")
+            self.assertTrue(res_fb.fallback_from.startswith("groq/"))
+            self.assertIn("429", res_fb.failover_reason)
+            self.assertTrue(router_on.last_request_meta["failover_used"])
+            self.assertTrue(router_on.get_diagnostics()["failover_used"])
+
+            # HTTP 401 auth error must NOT fail over even when allow_provider_fallback=True
+            with patch.object(router_on, "_post", return_value=_Resp(401, {}, "unauthorized")) as mp_auth:
+                res_401 = router_on.generate("auth check")
+            self.assertFalse(res_401.ok)
+            self.assertEqual(mp_auth.call_count, 1)
+
+            # 4. CalendarAdapter real RFC 5545 .ics parsing + briefing + ProactiveMonitor
+            future_dt = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y%m%dT%H%M%SZ")
+            ics_file = tp / "cal.ics"
+            ics_file.write_text(
+                f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:ULTRON Architecture\r\n Review\r\nDTSTART:{future_dt}\r\nLOCATION:Lab\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+                encoding="utf-8",
+            )
+            cal = CalendarAdapter(provider="ics", ics_path=str(ics_file))
+            self.assertTrue(cal.status()["connected"])
+            evs = cal.list_upcoming_events(limit=5, days_ahead=2)
+            self.assertTrue(evs["ok"])
+            self.assertEqual(evs["events"][0]["summary"], "ULTRON ArchitectureReview")
+            pm = ProactiveMonitor(EnvironmentAwareness(), enabled=True, calendar=cal)
+            self.assertTrue(any(a["kind"] == "calendar" for a in pm.evaluate()))
+            # Google Calendar without env token reports honest auth_missing without exposing secret
+            cal_g = CalendarAdapter(provider="google_calendar", google_token_env="ULTRON_NONEXISTENT_CAL_TOK")
+            self.assertEqual(cal_g.status()["status"], "auth_missing")
+
 
 if __name__ == "__main__":
     unittest.main()

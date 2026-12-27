@@ -15,6 +15,7 @@ ULTRON_EVENTS: tuple[str, ...] = (
     "idle",
     "listening",
     "thinking",
+    "researching",
     "speaking",
     "interrupted",
     "task_execution",

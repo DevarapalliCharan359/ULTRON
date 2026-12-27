@@ -249,6 +249,65 @@ def is_within_dir(target: Path, parent: Path) -> bool:
         return False
 
 
+_LITERAL_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bgsk_[A-Za-z0-9_\-]{14,}"),
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{16,}"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{16,}"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bbearer\s+[A-Za-z0-9._\-]{16,}", re.IGNORECASE),
+    re.compile(r"dpapi:[A-Za-z0-9+/=]{12,}", re.IGNORECASE),
+    re.compile(
+        r"-----BEGIN\s+(?:RSA\s+|EC\s+|DSA\s+|OPENSSH\s+|ENCRYPTED\s+)?PRIVATE\s+KEY-----[\s\S]*?(?:-----END[A-Z\s]+PRIVATE\s+KEY-----|$)"
+    ),
+)
+
+_ASSIGNED_SECRET_RE = re.compile(
+    r"(?im)(\b(?:api_?key|groq_api_key|openai_api_key|gemini_api_key|anthropic_api_key|app_password|password|client_secret|access_token|auth_token|private_key)\b\s*[:=]\s*)(['\"])([^'\"\r\n]{8,})(\2)"
+)
+
+
+def has_literal_secret(text: str) -> bool:
+    """Canonical detector returning True when text holds an actual credential literal."""
+    raw = str(text or "")
+    if not raw:
+        return False
+    for pat in _LITERAL_SECRET_PATTERNS:
+        if pat.search(raw):
+            return True
+    for m in _ASSIGNED_SECRET_RE.finditer(raw):
+        val = m.group(3).strip().lower()
+        if any(tok in val for tok in ("paste_your_", "your_", "placeholder", "example", "changeme", "redacted", "***")):
+            continue
+        return True
+    return False
+
+
+def redact_secrets(text: str) -> tuple[str, int]:
+    """Canonical secret redactor masking literal API keys, tokens, private keys, and assigned passwords."""
+    raw = str(text or "")
+    if not raw:
+        return "", 0
+    count = 0
+    out = raw
+    for pat in _LITERAL_SECRET_PATTERNS:
+        out, n = pat.subn("[REDACTED_SECRET]", out)
+        count += n
+
+    def _mask_assigned(m: re.Match[str]) -> str:
+        nonlocal count
+        val = m.group(3).strip().lower()
+        if any(tok in val for tok in ("paste_your_", "your_", "placeholder", "example", "changeme", "redacted", "***")):
+            return m.group(0)
+        count += 1
+        return f"{m.group(1)}{m.group(2)}[REDACTED_SECRET]{m.group(2)}"
+
+    out = _ASSIGNED_SECRET_RE.sub(_mask_assigned, out)
+    return out, count
+
+
 def eval_safe_math(expr: str) -> float | None:
     """Safely evaluate arithmetic expressions (including sqrt and bounded exponents) via AST."""
     import ast

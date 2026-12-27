@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import difflib
 import fnmatch
 import hashlib
 import json
 import mimetypes
 import os
 import re
+import tempfile
 import threading
 import time
+import uuid
 from collections import Counter, deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +25,7 @@ from ultron.core.rag import (
     clean_document_text,
     extract_document_text,
 )
-from ultron.core.safety import is_within_dir
+from ultron.core.safety import has_literal_secret, is_within_dir, redact_secrets
 
 EXCLUDED_DIRS: frozenset[str] = frozenset(
     {
@@ -129,23 +132,6 @@ _BULK_SKIP_FILENAMES: frozenset[str] = frozenset(
     }
 )
 
-_LITERAL_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bgsk_[A-Za-z0-9_\-]{14,}"),
-    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{16,}"),
-    re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{16,}"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{16,}"),
-    re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}"),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\bbearer\s+[A-Za-z0-9._\-]{16,}", re.IGNORECASE),
-    re.compile(r"dpapi:[A-Za-z0-9+/=]{12,}", re.IGNORECASE),
-    re.compile(r"-----BEGIN\s+(?:RSA\s+|EC\s+|DSA\s+|OPENSSH\s+|ENCRYPTED\s+)?PRIVATE\s+KEY-----[\s\S]*?(?:-----END[A-Z\s]+PRIVATE\s+KEY-----|$)"),
-)
-
-_ASSIGNED_SECRET_RE = re.compile(
-    r"(?im)(\b(?:api_?key|groq_api_key|openai_api_key|gemini_api_key|anthropic_api_key|app_password|password|client_secret|access_token|auth_token|private_key)\b\s*[:=]\s*)(['\"])([^'\"\r\n]{8,})(\2)"
-)
-
 _WIN_PATH_START_RE = re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z]:[\\/](?![\\/])[^\r\n\"']*")
 _WIN_PATH_STOP_RE = re.compile(
     r"\s+(?:and\s+(?:learn|study|read|list|inspect|explore|search|find|analy[sz]e|tell|show|summarize|check|remember|index|save|explain|store|verify|report)|"
@@ -158,45 +144,6 @@ _WIN_PATH_STOP_RE = re.compile(
 def _utc_iso(ts: float | None = None) -> str:
     dt = datetime.fromtimestamp(ts, tz=timezone.utc) if ts is not None else datetime.now(timezone.utc)
     return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-
-
-def has_literal_secret(text: str) -> bool:
-    """Return True only when text contains an actual credential value, not mere identifier mentions."""
-    raw = str(text or "")
-    if not raw:
-        return False
-    for pat in _LITERAL_SECRET_PATTERNS:
-        if pat.search(raw):
-            return True
-    for m in _ASSIGNED_SECRET_RE.finditer(raw):
-        val = m.group(3).strip().lower()
-        if any(tok in val for tok in ("paste_your_", "your_", "placeholder", "example", "changeme", "redacted", "***")):
-            continue
-        return True
-    return False
-
-
-def redact_secrets(text: str) -> tuple[str, int]:
-    """Mask literal API keys, tokens, private keys, DPAPI blobs, and assigned secret strings."""
-    raw = str(text or "")
-    if not raw:
-        return "", 0
-    count = 0
-    out = raw
-    for pat in _LITERAL_SECRET_PATTERNS:
-        out, n = pat.subn("[REDACTED_SECRET]", out)
-        count += n
-
-    def _mask_assigned(m: re.Match[str]) -> str:
-        nonlocal count
-        val = m.group(3).strip().lower()
-        if any(tok in val for tok in ("paste_your_", "your_", "placeholder", "example", "changeme", "redacted", "***")):
-            return m.group(0)
-        count += 1
-        return f"{m.group(1)}{m.group(2)}[REDACTED_SECRET]{m.group(2)}"
-
-    out = _ASSIGNED_SECRET_RE.sub(_mask_assigned, out)
-    return out, count
 
 
 def is_sensitive_filename(name: str) -> bool:
@@ -385,6 +332,7 @@ class FilesystemTool:
         self.memory = memory
         self._lock = threading.Lock()
         self._logs: deque[dict[str, Any]] = deque(maxlen=max_logs)
+        self._pending_writes: dict[str, dict[str, Any]] = {}
         if log_path is not None:
             self.log_path: Path | None = Path(log_path)
         else:
@@ -1295,6 +1243,217 @@ class FilesystemTool:
         )
         return res
 
+    # --- 9. Permission-Gated Write Tools (Diff Preview, Secret Check, Audit Log, Undo) ---
+    def _stage_write(self, op: str, raw_path: str, new_content: str) -> dict[str, Any]:
+        """Validate allowlist/secrets, compute unified diff, and stage a write requiring explicit user approval."""
+        t0 = time.perf_counter()
+        resolved, err = self._authorize_path(raw_path)
+        if err or resolved is None:
+            self._audit(op, raw_path, False, (time.perf_counter() - t0) * 1000.0, str((err or {}).get("error", "")), str((err or {}).get("error_kind", "")))
+            return err or {"ok": False, "error": "Unauthorized"}
+        ext = resolved.suffix.lower()
+        if ext in BINARY_EXTENSIONS:
+            res = {"ok": False, "error_kind": "binary_file", "path": str(resolved), "error": f"Refused to write binary file `{resolved.name}`."}
+            self._audit(op, str(resolved), False, (time.perf_counter() - t0) * 1000.0, res["error"], "binary_file")
+            return res
+        if op == "fs_create_file" and resolved.exists():
+            res = {"ok": False, "error_kind": "already_exists", "path": str(resolved), "error": f"File already exists: `{resolved}`. Use `fs_write_file` or `fs_patch_file` instead."}
+            self._audit(op, str(resolved), False, (time.perf_counter() - t0) * 1000.0, res["error"], "already_exists")
+            return res
+        if op == "fs_patch_file" and not resolved.is_file():
+            res = {"ok": False, "error_kind": "not_found", "path": str(resolved), "error": f"File not found for patch: `{resolved}`."}
+            self._audit(op, str(resolved), False, (time.perf_counter() - t0) * 1000.0, res["error"], "not_found")
+            return res
+        if has_literal_secret(new_content):
+            red_preview, n_red = redact_secrets(new_content)
+            res = {
+                "ok": False,
+                "error_kind": "secret_blocked",
+                "path": str(resolved),
+                "secrets_detected": n_red,
+                "error": f"Refused to stage `{op}` on `{resolved.name}`: detected literal credential/secret value(s) ({n_red}).",
+            }
+            self._audit(op, str(resolved), False, (time.perf_counter() - t0) * 1000.0, f"secret_blocked ({n_red})", "secret_blocked")
+            return res
+
+        existed = resolved.is_file()
+        prev_content = ""
+        prev_hash = ""
+        if existed:
+            try:
+                raw_old = resolved.read_bytes()
+                prev_hash = hashlib.sha256(raw_old).hexdigest()
+                prev_content = raw_old.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+            except OSError as exc:
+                return {"ok": False, "error_kind": "os_error", "path": str(resolved), "error": f"Could not read existing file: {exc}"}
+
+        norm_new = str(new_content).replace("\r\n", "\n").replace("\r", "\n")
+        diff_lines = list(
+            difflib.unified_diff(
+                prev_content.splitlines(keepends=False),
+                norm_new.splitlines(keepends=False),
+                fromfile=f"a/{resolved.name}" if existed else "/dev/null",
+                tofile=f"b/{resolved.name}",
+                lineterm="",
+                n=2,
+            )
+        )
+        diff_preview, _ = redact_secrets("\n".join(diff_lines[:120]))
+        if not diff_preview and existed and prev_content == norm_new:
+            return {"ok": True, "no_change": True, "path": str(resolved), "message": f"No changes required for `{resolved.name}`."}
+
+        token = uuid.uuid4().hex[:10]
+        rec = {
+            "token": token,
+            "operation": op,
+            "path": str(resolved),
+            "existed": existed,
+            "prev_hash": prev_hash,
+            "prev_content": prev_content,
+            "new_content": norm_new,
+            "diff_preview": diff_preview,
+            "created_at": _utc_iso(),
+        }
+        with self._lock:
+            self._pending_writes[token] = rec
+            if len(self._pending_writes) > 40:
+                oldest = next(iter(self._pending_writes))
+                self._pending_writes.pop(oldest, None)
+        self._audit(op, str(resolved), True, (time.perf_counter() - t0) * 1000.0, f"staged token={token} awaiting approval")
+        return {
+            "ok": False,
+            "requires_confirmation": True,
+            "error_kind": "confirmation_required",
+            "approval_token": token,
+            "operation": op,
+            "path": str(resolved),
+            "diff_preview": diff_preview,
+            "message": (
+                f"Staged `{op}` on `{resolved}` (token: `{token}`). "
+                f"No files were modified yet. Review the diff and run `approve write {token}` (or confirm in UI) to apply:\n"
+                f"```diff\n{diff_preview}\n```"
+            ),
+        }
+
+    def stage_create_file(self, path: str, content: str) -> dict[str, Any]:
+        """Stage creating a new file inside an approved directory (requires explicit user approval)."""
+        return self._stage_write("fs_create_file", path, str(content or ""))
+
+    def stage_write_file(self, path: str, content: str) -> dict[str, Any]:
+        """Stage creating or overwriting a file inside an approved directory (requires explicit user approval)."""
+        return self._stage_write("fs_write_file", path, str(content or ""))
+
+    def stage_patch_file(self, path: str, target: str, replacement: str, replace_all: bool = False) -> dict[str, Any]:
+        """Stage an exact text patch on an approved file (requires explicit user approval)."""
+        resolved, err = self._authorize_path(path)
+        if err or resolved is None:
+            return err or {"ok": False, "error": "Unauthorized"}
+        if not resolved.is_file():
+            return {"ok": False, "error_kind": "not_found", "path": str(resolved), "error": f"File not found: `{resolved}`."}
+        tgt = str(target or "").replace("\r\n", "\n").replace("\r", "\n")
+        rep = str(replacement or "").replace("\r\n", "\n").replace("\r", "\n")
+        if not tgt:
+            return {"ok": False, "error_kind": "invalid_arguments", "error": "`target` text cannot be empty."}
+        old_text = resolved.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        occurrences = old_text.count(tgt)
+        if occurrences == 0:
+            return {"ok": False, "error_kind": "target_not_found", "path": str(resolved), "error": f"Target snippet not found in `{resolved.name}`."}
+        if occurrences > 1 and not replace_all:
+            return {"ok": False, "error_kind": "ambiguous_target", "path": str(resolved), "error": f"Target snippet matched {occurrences} times in `{resolved.name}`; provide more context or set `replace_all=true`."}
+        new_text = old_text.replace(tgt, rep) if replace_all else old_text.replace(tgt, rep, 1)
+        return self._stage_write("fs_patch_file", str(resolved), new_text)
+
+    def list_pending_writes(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                {
+                    "token": r["token"],
+                    "operation": r["operation"],
+                    "path": r["path"],
+                    "created_at": r["created_at"],
+                    "diff_preview": r["diff_preview"][:800],
+                }
+                for r in self._pending_writes.values()
+            ]
+
+    def reject_pending_write(self, token: str) -> dict[str, Any]:
+        tok = (token or "").strip()
+        with self._lock:
+            rec = self._pending_writes.pop(tok, None)
+        if not rec:
+            return {"ok": False, "error_kind": "not_found", "error": f"No pending write token `{tok}`."}
+        self._audit("reject_write", rec["path"], True, 0.0, f"rejected token={tok}")
+        return {"ok": True, "token": tok, "path": rec["path"], "message": f"Discarded staged write `{tok}` for `{rec['path']}`."}
+
+    def approve_pending_write(self, token: str) -> dict[str, Any]:
+        """Execute a previously staged write atomically after revalidating allowlist, secrets, and file hash; logs undo record."""
+        t0 = time.perf_counter()
+        tok = (token or "").strip()
+        with self._lock:
+            rec = self._pending_writes.pop(tok, None)
+        if not rec:
+            return {"ok": False, "error_kind": "not_found", "error": f"No pending write token `{tok}` (expired or already used)."}
+
+        resolved, err = self._authorize_path(rec["path"])
+        if err or resolved is None:
+            self._audit(rec["operation"], rec["path"], False, (time.perf_counter() - t0) * 1000.0, "revalidation_failed", "access_denied")
+            return err or {"ok": False, "error": "Unauthorized"}
+        if has_literal_secret(rec["new_content"]):
+            self._audit(rec["operation"], str(resolved), False, (time.perf_counter() - t0) * 1000.0, "secret_blocked_on_commit", "secret_blocked")
+            return {"ok": False, "error_kind": "secret_blocked", "error": "Write blocked: literal secret detected on revalidation."}
+
+        # TOCTOU check: reject if target file changed externally since preview was staged
+        if rec["existed"]:
+            if not resolved.is_file():
+                return {"ok": False, "error_kind": "file_changed", "error": f"File `{resolved}` was removed since diff preview."}
+            cur_hash = hashlib.sha256(resolved.read_bytes()).hexdigest()
+            if cur_hash != rec["prev_hash"]:
+                return {"ok": False, "error_kind": "file_changed", "error": f"File `{resolved}` changed since diff preview; re-stage the edit."}
+        elif resolved.exists() and rec["operation"] == "fs_create_file":
+            return {"ok": False, "error_kind": "already_exists", "error": f"File `{resolved}` was created externally since preview."}
+
+        # Atomic write via temp file in same directory
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path: Path | None = None
+        try:
+            fd, tmp_name = tempfile.mkstemp(prefix=".ultron_tmp_", dir=str(resolved.parent))
+            tmp_path = Path(tmp_name)
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(rec["new_content"])
+            os.replace(str(tmp_path), str(resolved))
+        except OSError as exc:
+            if tmp_path is not None and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            self._audit(rec["operation"], str(resolved), False, (time.perf_counter() - t0) * 1000.0, str(exc), "os_error")
+            return {"ok": False, "error_kind": "os_error", "error": f"Atomic write failed: {exc}"}
+
+        undo_entry = {
+            "path": str(resolved),
+            "existed": bool(rec["existed"]),
+            "previous_content": rec["prev_content"] if rec["existed"] else "",
+        }
+        audit_id = 0
+        if self.memory is not None and hasattr(self.memory, "log_action"):
+            try:
+                ar = self.memory.log_action(
+                    "agent_build",
+                    f"{rec['operation']} on {resolved.name}",
+                    undo_kind="agent_build",
+                    undo_payload={"entries": [undo_entry]},
+                )
+                audit_id = int(ar.get("id") or 0)
+            except Exception:
+                audit_id = 0
+        self._audit(rec["operation"], str(resolved), True, (time.perf_counter() - t0) * 1000.0, f"applied token={tok} audit_id={audit_id}")
+        return {
+            "ok": True,
+            "operation": rec["operation"],
+            "path": str(resolved),
+            "audit_id": audit_id,
+            "undo_entry": undo_entry,
+            "message": f"Applied **`{rec['operation']}`** to `{resolved}` (undo record `#{audit_id}` — run `undo last action` to revert).",
+        }
+
     # --- OpenAI / Groq Function-Calling Schemas ---
     def openai_tool_schemas(self) -> list[dict[str, Any]]:
         return [
@@ -1417,6 +1576,53 @@ class FilesystemTool:
                     },
                 },
             },
+            {
+                "type": "function",
+                "function": {
+                    "name": "fs_create_file",
+                    "description": "Stage creation of a NEW non-sensitive text file inside an approved directory. Always returns a diff preview and approval token; never writes without explicit user confirmation.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Full Windows path for the new file."},
+                            "content": {"type": "string", "description": "File text contents (no secrets/keys)."},
+                        },
+                        "required": ["path", "content"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "fs_write_file",
+                    "description": "Stage writing or overwriting a non-sensitive text file inside an approved directory. Always returns a diff preview and approval token; never modifies disk without explicit user confirmation.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Full Windows file path."},
+                            "content": {"type": "string", "description": "Complete updated file contents (no secrets/keys)."},
+                        },
+                        "required": ["path", "content"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "fs_patch_file",
+                    "description": "Stage an exact text replacement patch on an approved non-sensitive file. Always returns a unified diff preview and approval token; never modifies disk without explicit user confirmation.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Full Windows file path."},
+                            "target": {"type": "string", "description": "Exact existing text snippet to replace."},
+                            "replacement": {"type": "string", "description": "Replacement text (no secrets/keys)."},
+                            "replace_all": {"type": "boolean", "description": "Replace all occurrences instead of requiring a unique match."},
+                        },
+                        "required": ["path", "target", "replacement"],
+                    },
+                },
+            },
         ]
 
     def dispatch(self, name: str, arguments: dict[str, Any] | str) -> dict[str, Any]:
@@ -1462,5 +1668,17 @@ class FilesystemTool:
             return self.learn_from_directory(
                 str(args.get("path") or ""),
                 collection=str(args.get("collection") or ""),
+            )
+        # Write tools ALWAYS stage a preview only — LLM calls can never self-approve or bypass confirmation!
+        if t_name == "fs_create_file":
+            return self.stage_create_file(str(args.get("path") or ""), str(args.get("content") or ""))
+        if t_name == "fs_write_file":
+            return self.stage_write_file(str(args.get("path") or ""), str(args.get("content") or ""))
+        if t_name == "fs_patch_file":
+            return self.stage_patch_file(
+                str(args.get("path") or ""),
+                str(args.get("target") or ""),
+                str(args.get("replacement") or ""),
+                replace_all=bool(args.get("replace_all", False)),
             )
         return {"ok": False, "error_kind": "unknown_tool", "error": f"Unknown filesystem tool: `{t_name}`."}

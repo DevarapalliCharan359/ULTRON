@@ -55,6 +55,11 @@ class AIButler:
             llm=self.llm,
             learning=self.learning,
         )
+        # Unify autonomous goal ledger with PersistentTaskManager
+        self.task_runner.task_manager = self.core.task_manager
+        from ultron.core.awareness import CalendarAdapter
+
+        self.calendar = CalendarAdapter(config=getattr(config, "calendar", None))
 
     def get_active_project(self) -> dict[str, Any] | None:
         if self.config.butler.active_project:
@@ -139,7 +144,7 @@ class AIButler:
             ),
         }
 
-    def daily_briefing(self) -> dict[str, Any]:
+    def daily_briefing(self, calendar: Any = None) -> dict[str, Any]:
         snap = app_verifier.system_health_snapshot()
         tasks = self.memory.list_tasks(status="pending")
         notes = self.memory.search_notes(limit=3)
@@ -153,6 +158,19 @@ class AIButler:
         ) or "  - No pending tasks."
         note_lines = "\n".join(f"  - {n['content'][:120]}" for n in notes) or "  - No recent notes."
 
+        cal_obj = calendar or getattr(self, "calendar", None)
+        cal_block = ""
+        cal_speak = ""
+        if cal_obj is not None and cal_obj.status().get("connected"):
+            ev_res = cal_obj.list_upcoming_events(limit=5, days_ahead=2)
+            if ev_res.get("ok") and ev_res.get("events"):
+                ev_lines = "\n".join(
+                    f"  - `{e.get('start', '')}` — **{e.get('summary', 'Event')}**" + (f" ({e['location']})" if e.get("location") else "")
+                    for e in ev_res["events"]
+                )
+                cal_block = f"\n- **Upcoming Calendar Events ({len(ev_res['events'])})**:\n{ev_lines}"
+                cal_speak = f" Your next event is {ev_res['events'][0].get('summary', 'scheduled')}."
+
         msg = (
             f"**Good day, {self.config.user_name}. ULTRON Butler Briefing:**\n"
             f"- **System**: CPU {snap['cpu_percent']}% | RAM {snap['ram_percent']}% ({snap['ram_used_gb']}/{snap['ram_total_gb']} GB) | {snap.get('drive', 'C:')} {snap['c_free_gb']} GB free\n"
@@ -161,12 +179,91 @@ class AIButler:
             f"- **RAG Knowledge Base**: {rag_stats['total_chunks']} chunk(s) across {len(rag_stats['collections'])} collection(s)\n"
             f"- **Pending Tasks ({len(tasks)})**:\n{task_lines}\n"
             f"- **Recent Notes**:\n{note_lines}"
+            f"{cal_block}"
         )
         speak = (
             f"Good day {self.config.user_name}. CPU is at {snap['cpu_percent']} percent and RAM is at {snap['ram_percent']} percent. "
-            f"You have {len(tasks)} pending tasks."
+            f"You have {len(tasks)} pending tasks.{cal_speak}"
         )
         return {"ok": True, "message": msg, "speak_text": speak}
+
+    def retrieve_unified_context(
+        self,
+        user_text: str,
+        *,
+        session_id: str = "default",
+        project_name: str = "",
+        want_rag: bool = True,
+        want_sub: bool = True,
+        want_archive: bool = True,
+        want_learn: bool = True,
+        include_preferences: bool = False,
+        references_past: bool = False,
+    ) -> dict[str, str]:
+        """Single parallel retrieval entry point across RAG, subconscious, archive, learning, and Knowledge Graph."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _fetch_rag() -> str:
+            ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k, collection=project_name)
+            if not ctx and project_name:
+                ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k)
+            return ctx
+
+        def _fetch_sub() -> str:
+            return self.subconscious.recall_context(
+                user_text, limit=5, include_preferences=include_preferences, project_name=project_name
+            )
+
+        def _fetch_archive() -> str:
+            try:
+                rec = self.memory.reconstruct_conversation_context(
+                    user_text,
+                    current_session_id=session_id,
+                    project_name=project_name,
+                    max_sessions=3 if references_past else 2,
+                    max_msgs_per_session=5 if references_past else 3,
+                    max_chars=2400 if references_past else 1400,
+                )
+                return str(rec.get("context_text") or "")
+            except Exception:
+                return ""
+
+        def _fetch_learn() -> str:
+            try:
+                ctx, _srcs = self.learning.retrieve_for_query(
+                    user_text,
+                    top_k=int(getattr(self.config.ai, "learning_top_k", 5) or 5),
+                    min_score=float(getattr(self.config.ai, "learning_min_score", 0.14) or 0.14),
+                )
+                kg_ctx = ""
+                if hasattr(self, "core") and self.core is not None and hasattr(self.core, "kg"):
+                    try:
+                        kg_ctx = self.core.kg.subgraph_context(user_text, max_edges=6)
+                    except Exception:
+                        kg_ctx = ""
+                return f"{ctx}\n\n{kg_ctx}" if (ctx and kg_ctx) else (ctx or kg_ctx)
+            except Exception:
+                return ""
+
+        out = {"rag": "", "sub": "", "archive": "", "learn": ""}
+        tasks_to_run: dict[str, Any] = {}
+        if want_rag:
+            tasks_to_run["rag"] = _fetch_rag
+        if want_sub:
+            tasks_to_run["sub"] = _fetch_sub
+        if want_archive:
+            tasks_to_run["archive"] = _fetch_archive
+        if want_learn:
+            tasks_to_run["learn"] = _fetch_learn
+        if len(tasks_to_run) >= 2:
+            with ThreadPoolExecutor(max_workers=min(4, len(tasks_to_run))) as pool:
+                futs = {k: pool.submit(fn) for k, fn in tasks_to_run.items()}
+                for k, fut in futs.items():
+                    out[k] = fut.result()
+        else:
+            for k, fn in tasks_to_run.items():
+                out[k] = fn()
+        return out
 
     def prepare_chat_payload(
         self,
@@ -179,7 +276,6 @@ class AIButler:
         reasoning_effort: str = "low",
     ) -> tuple[str, list[dict[str, str]], float, str]:
         """Build emotionally aware system prompt, reconstructed archive context, compacted multi-turn messages, and adaptive temperature."""
-        from concurrent.futures import ThreadPoolExecutor
         from ultron.core.cognition import (
             analyze_cognition,
             build_adaptive_system_prompt,
@@ -204,10 +300,6 @@ class AIButler:
 
         proj = None if (fast_mode and not cog.references_past_conversation) else self.get_active_project()
         coll = proj["name"] if proj else ""
-        rag_ctx = ""
-        sub_ctx = ""
-        archive_ctx = ""
-        learn_ctx = ""
         want_rag = (not fast_mode) and self.config.ai.use_rag_by_default and not cog.suppress_project_rag
         want_sub = (not fast_mode or cog.is_meta_memory_query or cog.references_past_conversation) and (cog.intent_category != "emotional_support")
         want_learn = self.config.ai.use_rag_by_default and cog.intent_category not in {
@@ -228,85 +320,21 @@ class AIButler:
             "emotional_support",
             "humor_sarcasm",
         }
-
-        def _fetch_rag() -> str:
-            ctx = self.rag.format_context(
-                user_text, top_k=self.config.ai.rag_top_k, collection=coll
-            )
-            if not ctx and coll:
-                ctx = self.rag.format_context(user_text, top_k=self.config.ai.rag_top_k)
-            return ctx
-
-        def _fetch_sub() -> str:
-            return self.subconscious.recall_context(
-                user_text,
-                limit=5,
-                include_preferences=include_prefs,
-                project_name=coll,
-            )
-
-        def _fetch_archive() -> str:
-            try:
-                rec = self.memory.reconstruct_conversation_context(
-                    user_text,
-                    current_session_id=session_id,
-                    project_name=coll,
-                    max_sessions=3 if cog.references_past_conversation else 2,
-                    max_msgs_per_session=5 if cog.references_past_conversation else 3,
-                    max_chars=2400 if cog.references_past_conversation else 1400,
-                )
-                return str(rec.get("context_text") or "")
-            except Exception:
-                return ""
-
-        def _fetch_learn() -> str:
-            try:
-                ctx, _srcs = self.learning.retrieve_for_query(
-                    user_text,
-                    top_k=int(getattr(self.config.ai, "learning_top_k", 5) or 5),
-                    min_score=float(getattr(self.config.ai, "learning_min_score", 0.14) or 0.14),
-                )
-                kg_ctx = ""
-                if hasattr(self, "core") and self.core is not None and hasattr(self.core, "kg"):
-                    try:
-                        kg_ctx = self.core.kg.subgraph_context(user_text, max_edges=6)
-                    except Exception:
-                        kg_ctx = ""
-                if ctx and kg_ctx:
-                    return f"{ctx}\n\n{kg_ctx}"
-                return ctx or kg_ctx
-            except Exception:
-                return ""
-
-        tasks_to_run: dict[str, Any] = {}
-        if want_rag:
-            tasks_to_run["rag"] = _fetch_rag
-        if want_sub:
-            tasks_to_run["sub"] = _fetch_sub
-        if want_archive:
-            tasks_to_run["archive"] = _fetch_archive
-        if want_learn:
-            tasks_to_run["learn"] = _fetch_learn
-
-        if len(tasks_to_run) >= 2:
-            with ThreadPoolExecutor(max_workers=min(4, len(tasks_to_run))) as pool:
-                futs = {k: pool.submit(fn) for k, fn in tasks_to_run.items()}
-                if "rag" in futs:
-                    rag_ctx = futs["rag"].result()
-                if "sub" in futs:
-                    sub_ctx = futs["sub"].result()
-                if "archive" in futs:
-                    archive_ctx = futs["archive"].result()
-                if "learn" in futs:
-                    learn_ctx = futs["learn"].result()
-        elif "rag" in tasks_to_run:
-            rag_ctx = _fetch_rag()
-        elif "sub" in tasks_to_run:
-            sub_ctx = _fetch_sub()
-        elif "archive" in tasks_to_run:
-            archive_ctx = _fetch_archive()
-        elif "learn" in tasks_to_run:
-            learn_ctx = _fetch_learn()
+        ctx_bundle = self.retrieve_unified_context(
+            user_text,
+            session_id=session_id,
+            project_name=coll,
+            want_rag=want_rag,
+            want_sub=want_sub,
+            want_archive=want_archive,
+            want_learn=want_learn,
+            include_preferences=include_prefs,
+            references_past=bool(cog.references_past_conversation),
+        )
+        rag_ctx = ctx_bundle["rag"]
+        sub_ctx = ctx_bundle["sub"]
+        archive_ctx = ctx_bundle["archive"]
+        learn_ctx = ctx_bundle["learn"]
 
         skip_tasks_notes = fast_mode or cog.intent_category in {"emotional_support", "humor_sarcasm"}
         tasks = [] if skip_tasks_notes else self.memory.list_tasks(status="pending")[:5]
@@ -402,6 +430,8 @@ class AIButler:
                 "model": res.model,
                 "requested_model": getattr(res, "requested_model", ""),
                 "fallback_from": getattr(res, "fallback_from", ""),
+                "failover_reason": getattr(res, "failover_reason", ""),
+                "failover_chain": list(getattr(res, "failover_chain_tried", None) or []),
                 "status_code": int(getattr(res, "status_code", 200) or 200),
                 "error_kind": "",
                 "message": res.text,

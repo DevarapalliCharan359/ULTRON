@@ -190,6 +190,8 @@ class UltronBrain:
             req_logger = getattr(self.butler.llm, "request_logger", None)
             self.core.request_logger = req_logger
             self.core.diagnostics.request_logger = req_logger
+            if hasattr(self.core, "website_monitor") and self.core.website_monitor is not None:
+                self.core.website_monitor.events = self.events
         aw_cfg = getattr(config, "awareness", None)
         self.vision = VisionEngine(
             self.butler.llm,
@@ -197,14 +199,15 @@ class UltronBrain:
             allow_webcam=bool(getattr(aw_cfg, "allow_webcam_capture", False)),
         )
         self.awareness = EnvironmentAwareness(self.butler.memory, self.butler.subconscious)
+        self.calendar = getattr(self.butler, "calendar", None) or CalendarAdapter(config=getattr(config, "calendar", None))
         self.proactive = ProactiveMonitor(
             self.awareness,
             enabled=bool(getattr(aw_cfg, "proactive_enabled", False)),
             cpu_warn_pct=float(getattr(aw_cfg, "cpu_warn_pct", 90.0)),
             ram_warn_pct=float(getattr(aw_cfg, "ram_warn_pct", 88.0)),
             disk_min_gb=float(getattr(aw_cfg, "disk_min_gb", 10.0)),
+            calendar=self.calendar,
         )
-        self.calendar = CalendarAdapter(credentials_configured=False)
         self._incomplete_context: dict[str, Any] | None = None
         self.butler.llm.set_request_log_path(Path(config.butler.db_path).parent / "ai_requests.jsonl")
         orig_butler_close = self.butler.close
@@ -722,14 +725,18 @@ class UltronBrain:
                     re.IGNORECASE,
                 )
             )
-            web_res = web_agent.answer_with_web_surf(
-                text,
-                self.config.web,
-                llm_router=self.butler.llm,
-                user_name=self.config.user_name,
-                include_sources=wants_sources,
-                history=self.history[:-1],
-            )
+            self.events.emit("researching", source="web_surf", payload={"query": text[:120], "mode": "web_surf", "stage": "webpage_fetch"})
+            try:
+                web_res = web_agent.answer_with_web_surf(
+                    text,
+                    self.config.web,
+                    llm_router=self.butler.llm,
+                    user_name=self.config.user_name,
+                    include_sources=wants_sources,
+                    history=self.history[:-1],
+                )
+            finally:
+                self.events.emit("thinking", source="web_surf", payload={"query": text[:120], "stage": "done"})
             if web_res.get("ok"):
                 return self._finalize(
                     BrainResponse(
@@ -1704,6 +1711,22 @@ class UltronBrain:
             target = paths[0] if paths else m_rev.group(1).strip().strip('"').strip("'")
             res = self.fs.revoke_directory(target)
             return BrainResponse(reply=res.get("message") or res.get("error") or "Done.")
+        if re.match(r"^(?:pending\s+writes|list\s+pending\s+writes)[?.! ]*$", low):
+            items = self.fs.list_pending_writes()
+            if not items:
+                return BrainResponse(reply="No staged filesystem writes pending confirmation.")
+            lines = [f"**Pending Filesystem Writes ({len(items)}):**"]
+            for it in items:
+                lines.append(f"- `{it['token']}` `{it['operation']}` → `{it['path']}` ({it['created_at']})")
+            return BrainResponse(reply="\n".join(lines))
+        m_aw = re.match(r"^(?:approve|confirm)\s+write\s+([A-Za-z0-9]+)$", stripped, re.IGNORECASE)
+        if m_aw:
+            res = self.fs.approve_pending_write(m_aw.group(1))
+            return BrainResponse(reply=res.get("message") or res.get("error") or "Done.")
+        m_rw = re.match(r"^(?:reject|cancel|discard)\s+write\s+([A-Za-z0-9]+)$", stripped, re.IGNORECASE)
+        if m_rw:
+            res = self.fs.reject_pending_write(m_rw.group(1))
+            return BrainResponse(reply=res.get("message") or res.get("error") or "Done.")
         return None
 
     def _try_core_command(self, text: str) -> BrainResponse | None:
@@ -1783,8 +1806,8 @@ class UltronBrain:
             ctx = core.kg.subgraph_context(m_kgq.group(1).strip(), max_edges=12)
             return BrainResponse(reply=ctx or f"No knowledge graph relations matched `{m_kgq.group(1).strip()}`.")
 
-        # 4. Multi-step Planning Engine (creates DAG plan; persists only when asked)
-        m_plan = re.match(r"^(?:create\s+(?:a\s+)?plan\s+(?:for|to)|plan\s+(?:how\s+to\s+)?)\s*(.+)$", stripped, re.IGNORECASE)
+        # 4. Multi-step Planning Engine (explicit planning commands only — never hijack "how do I plan..." questions)
+        m_plan = re.match(r"^(?:create\s+(?:an?\s+)?(?:execution\s+)?plan\s+(?:for|to)|plan\s+steps?\s+(?:for|to)|execution\s+plan\s+(?:for|to)|plan\s+how\s+to)\s+(.+)$", stripped, re.IGNORECASE)
         if m_plan and len(m_plan.group(1).strip()) >= 6 and not low.startswith("plan mode"):
             obj = m_plan.group(1).strip()
             plan = core.planner.create_plan(obj, use_llm=False)
@@ -2116,11 +2139,30 @@ class UltronBrain:
         if last_src_objs:
             self.butler.learning.last_sources = last_src_objs[:15]
 
+        # Check if any staged write tool requested explicit user approval (creates real PendingAction!)
+        pending_write_action: PendingAction | None = None
+        staged_write_note = ""
+        for t in reversed(tool_trace):
+            tr = t.get("result") if isinstance(t.get("result"), dict) else {}
+            tok = str(tr.get("approval_token") or "").strip()
+            if tr.get("requires_confirmation") and tok:
+                op = str(tr.get("operation") or t.get("name") or "fs_write_file")
+                wp = str(tr.get("path") or t.get("path") or "")
+                pending_write_action = PendingAction(
+                    action_id=tok,
+                    title=f"Approve {op}: {Path(wp).name or wp}",
+                    description=str(tr.get("diff_preview") or "")[:1200],
+                    risk=RiskLevel.CONFIRM,
+                    executor=lambda _tok=tok: self.fs.approve_pending_write(_tok),
+                )
+                staged_write_note = "\n\n" + str(tr.get("message") or "")
+                break
+
         # Build final response (LLM synthesized OR deterministic real tool output fallback)
         provider = str(llm_res.get("provider") or "")
         model = str(llm_res.get("model") or "")
         if llm_res.get("ok") and str(llm_res.get("text") or "").strip():
-            reply = wrapper_note + str(llm_res["text"]).strip() + learn_extra_note
+            reply = wrapper_note + str(llm_res["text"]).strip() + learn_extra_note + staged_write_note
             if on_stream_chunk is not None:
                 try:
                     on_stream_chunk(reply)
@@ -2130,6 +2172,7 @@ class UltronBrain:
                 BrainResponse(
                     reply=reply,
                     speak_text=compose_spoken_response(reply, user_name=self.config.user_name),
+                    pending_action=pending_write_action,
                     sources=sources[:20],
                     provider=provider,
                     model=model,

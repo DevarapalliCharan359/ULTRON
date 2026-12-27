@@ -38,6 +38,8 @@ class LLMResult:
     error: str = ""
     requested_model: str = ""
     fallback_from: str = ""
+    failover_reason: str = ""
+    failover_chain_tried: list[str] = field(default_factory=list)
     status_code: int = 0
     error_kind: str = ""
     finish_reason: str = ""
@@ -125,25 +127,49 @@ class LLMRouter:
         return False
 
     def _candidate_order(self, selected: str) -> list[str]:
-        """Return ordered providers without silently switching across providers after an error."""
+        """Return ordered providers; cross-provider failover is strictly opt-in via allow_provider_fallback."""
         sel = (selected or "auto").lower().strip()
         if sel == "offline":
             return []
-        if sel != "auto":
-            return [sel]
         ready = [p for p in ("groq", "claude", "gemini", "openai", "ollama") if self._is_provider_configured(p)]
+        allow_fb = bool(getattr(self.config, "allow_provider_fallback", False))
+        raw_chain: list[str] = []
+        for item in list(getattr(self.config, "failover_chain", None) or []):
+            p = str(item or "").strip().lower()
+            if p and p not in raw_chain:
+                raw_chain.append(p)
+        single_fb = (getattr(self.config, "fallback_provider", "") or "").strip().lower()
+        if single_fb and single_fb not in raw_chain:
+            raw_chain.append(single_fb)
+
+        if sel != "auto":
+            ordered = [sel]
+            if allow_fb:
+                for fb in raw_chain:
+                    if fb != sel and fb in ready and fb not in ordered:
+                        ordered.append(fb)
+            return ordered
+
         if self.allow_silent_provider_switch:
             return ready
         chosen = ready[:1]
-        if (
-            chosen
-            and getattr(self.config, "allow_provider_fallback", False)
-            and (getattr(self.config, "fallback_provider", "") or "").strip().lower() in ready
-        ):
-            fb = (getattr(self.config, "fallback_provider", "") or "").strip().lower()
-            if fb not in chosen:
-                chosen.append(fb)
+        if chosen and allow_fb:
+            for fb in raw_chain:
+                if fb in ready and fb not in chosen:
+                    chosen.append(fb)
         return chosen
+
+    def _failover_statuses(self) -> set[int]:
+        raw = getattr(self.config, "failover_on_statuses", None) or [429, 404]
+        out: set[int] = set()
+        for code in raw:
+            try:
+                ci = int(code)
+                if 400 <= ci <= 599:
+                    out.add(ci)
+            except (TypeError, ValueError):
+                continue
+        return out or {429, 404}
 
     def select_model_for_role(self, provider: str, role: str = "general") -> list[str]:
         """Select model IDs by semantic role (general, reasoning, programming, research, math, vision, creative)."""
@@ -213,6 +239,10 @@ class LLMRouter:
             "last_status_code": int(last.get("status_code") or 0),
             "last_error_kind": str(last.get("error_kind") or ""),
             "last_error": str(last.get("error") or ""),
+            "failover_used": bool(last.get("failover_used", False)),
+            "failover_from": str(last.get("failover_from") or ""),
+            "failover_reason": str(last.get("failover_reason") or ""),
+            "failover_chain": list(last.get("failover_chain") or []),
             "credentials_exposed": False,
             **summary,
         }
@@ -242,6 +272,10 @@ class LLMRouter:
         cancelled: bool = False,
         reasoning_tokens: int = 0,
         update_status: bool = True,
+        failover_used: bool = False,
+        failover_from: str = "",
+        failover_reason: str = "",
+        failover_chain: list[str] | None = None,
     ) -> dict[str, Any]:
         entry = self.request_logger.log_request(
             provider=provider,
@@ -260,6 +294,10 @@ class LLMRouter:
             truncated=truncated,
             cancelled=cancelled,
             reasoning_tokens=reasoning_tokens,
+            failover_used=failover_used,
+            failover_from=failover_from,
+            failover_reason=failover_reason,
+            failover_chain=failover_chain,
         )
         if update_status:
             self.last_request_meta = dict(entry)
@@ -731,11 +769,17 @@ class LLMRouter:
 
         errors: list[str] = []
         last_res: LLMResult | None = None
-        for prov in order:
+        chain_tried: list[str] = []
+        failover_from_val = ""
+        failover_reason_val = ""
+        fb_statuses = self._failover_statuses()
+        allow_fb = bool(getattr(self.config, "allow_provider_fallback", False))
+        for idx, prov in enumerate(order):
             if not self._is_provider_configured(prov) and selected == "auto":
                 continue
             if not background:
                 self.connection_status = STATUS_CONNECTING
+            chain_tried.append(prov)
             t0 = time.perf_counter()
             res = self._call_single(
                 prov,
@@ -749,6 +793,11 @@ class LLMRouter:
             )
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             last_res = res
+            used_fb = bool(failover_from_val and idx > 0 and res.ok)
+            if used_fb:
+                res.fallback_from = res.fallback_from or failover_from_val
+                res.failover_reason = failover_reason_val
+            res.failover_chain_tried = list(chain_tried)
             self._record_request(
                 provider=res.provider,
                 model=res.model,
@@ -766,11 +815,25 @@ class LLMRouter:
                 truncated=res.truncated,
                 reasoning_tokens=res.reasoning_tokens,
                 update_status=not background,
+                failover_used=used_fb,
+                failover_from=failover_from_val if used_fb else "",
+                failover_reason=failover_reason_val if used_fb else "",
+                failover_chain=list(chain_tried),
             )
             if res.ok:
                 return res
             if res.error:
                 errors.append(f"{prov}: {res.error}")
+            # Fail over ONLY if explicitly opted in AND the failure status is eligible (e.g. 429 or 404)
+            has_next = idx + 1 < len(order)
+            if has_next and allow_fb and int(res.status_code or 0) in fb_statuses:
+                if not failover_from_val:
+                    failover_from_val = f"{res.provider}/{res.model}" if res.model else res.provider
+                    failover_reason_val = f"HTTP {res.status_code} ({res.error_kind or 'error'})"
+                continue
+            if has_next and self.allow_silent_provider_switch:
+                continue
+            break
 
         return LLMResult(
             ok=False,
@@ -1535,10 +1598,17 @@ class LLMRouter:
         stream_error_kind = ""
         active_prov_used = order[0]
         active_model_used = (self.select_model_for_tier(active_prov_used, route_tier) or [""])[0]
+        allow_fb = bool(getattr(self.config, "allow_provider_fallback", False))
+        fb_statuses = self._failover_statuses()
+        failover_from_val = ""
+        failover_reason_val = ""
+        stream_chain: list[str] = []
         self.connection_status = STATUS_CONNECTING
 
-        for prov in order:
+        for p_idx, prov in enumerate(order):
             active_prov_used = prov
+            stream_chain.append(prov)
+            used_fb_stream = bool(failover_from_val and p_idx > 0)
             if prov == "groq":
                 g_key = (getattr(self.config, "groq_api_key", "") or "").strip()
                 if not g_key or is_placeholder_secret(g_key):
@@ -1706,7 +1776,13 @@ class LLMRouter:
                     error_kind=stream_error_kind,
                     error=stream_err,
                     saw_done=False,
+                    failover_used=False,
+                    failover_chain=list(stream_chain),
                 )
+                if allow_fb and (p_idx + 1 < len(order)) and stream_status in fb_statuses:
+                    failover_from_val = f"groq/{g_model}"
+                    failover_reason_val = f"HTTP {stream_status} ({stream_error_kind or 'error'})"
+                    continue
                 return
 
             if prov == "claude" and self.config.anthropic_api_key.strip():

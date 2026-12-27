@@ -138,6 +138,10 @@ class AIRequestLogger:
         cancelled: bool = False,
         reasoning_tokens: int = 0,
         timestamp: str = "",
+        failover_used: bool = False,
+        failover_from: str = "",
+        failover_reason: str = "",
+        failover_chain: list[str] | None = None,
     ) -> dict[str, Any]:
         entry = {
             "timestamp": timestamp or datetime.now(timezone.utc).isoformat(),
@@ -157,6 +161,10 @@ class AIRequestLogger:
             "truncated": bool(truncated),
             "cancelled": bool(cancelled),
             "reasoning_tokens": int(reasoning_tokens or 0),
+            "failover_used": bool(failover_used),
+            "failover_from": str(failover_from or ""),
+            "failover_reason": sanitize_log_text(failover_reason, 180) if failover_reason else "",
+            "failover_chain": [str(x) for x in (failover_chain or [])],
         }
         line = json.dumps(entry, ensure_ascii=False)
         with self._lock:

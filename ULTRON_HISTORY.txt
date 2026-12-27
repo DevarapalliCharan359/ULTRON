@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 95 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 96 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -107,6 +107,7 @@ PROMPT INDEX
 [#093] 25-12-2026 | L782    | Real Read-Only Windows Filesystem Access & LLM Tool Calling
 [#094] 25-12-2026 | L790    | Complete Intelligence & Backend Evolution (ULTRON CORE)
 [#095] 25-12-2026 | L798    | Organize Repository Folders, Remove Scratch Files & Sync All Worktrees
+[#096] 27-12-2026 | L807    | Backend Consolidation, researching Event, Safe Writes & Failover
 
 ============================================================
 PROMPT LOG
@@ -802,3 +803,12 @@ CHANGE:
   - Kept core/tool-referenced files at root (main.py, requirements.txt, run_ultron.bat, .env.example, .gitignore, AGENTS.md, CODEX_WORKFLOW.md, ULTRON_AGENT_WORKFLOW.md, CODEX_ACTIVITY_LOG.txt, README.md, ARCHITECTURE.md, EVENT_CONTRACT.md, CHANGELOG.md, ULTRON_HISTORY.txt).
   - Removed verified obsolete scratch/stale files (asd.txt, text.txt, ULTRON.txt, repo-root rag.db/ultron.db, stray root ULTRON_Hotkey.lnk, outputs/tmp_ds_pre22/*) and cleared __pycache__ dirs across all 3 worktrees (active DBs in ~/.ultron and .env untouched).
   - Verified: compileall exit 0; 37 tests across evolution, filesystem, animation, UI motion, and voice motion passed (36 passed, 1 optional dep skipped, 0 failed). Fast-forwarded main and workspaces\ultron-codex to match feature/llm-improvements and pushed all 3 branches.
+
+[#096] Backend Consolidation, researching Event, Safe Writes & Failover (27-12-2026)
+PROMPT: Wire missing researching EventBus state, consolidate overlapping backend modules (task_runner/task_manager, research/research_intel, memory/subconscious/archive/learning/KG), add permission-gated filesystem write tools (fs_create_file, fs_patch_file, fs_write_file) with diff preview/secrets/audit/undo, add opt-in disclosed provider failover, upgrade CalendarAdapter, verify tests, and update docs.
+CHANGE:
+  - Event wiring: added researching to ULTRON_EVENTS (keeping research alias), wired researching -> thinking/idle in finally blocks across ResearchEngine.research(), ResearchEngine.deep_research(), WebsiteMonitor.check_site(), fetch_youtube_transcript(), and Brain web_surf.
+  - Consolidation: moved canonical has_literal_secret/redact_secrets to safety.py (reused by filesystem_tool.py); unified parallel recall in AIButler.retrieve_unified_context(); bridged AutonomousTaskRunner into PersistentTaskManager; added ResearchEngine.deep_research() integrating conflicts/academic/ResearchTracker; tightened explicit planning regex so "how do I plan..." questions are not hijacked.
+  - Safe writes: added fs_create_file, fs_write_file, fs_patch_file in filesystem_tool.py (allowlist, secret-blocking, unified diff preview, single-use approval_token blocking LLM self-approval, TOCTOU SHA-256 check, atomic os.replace write, JSONL audit, PendingAction UI hook, and action_audit undo via AgentBuilder.undo_file_changes — caught and fixed previous_content key bug!).
+  - Opt-in failover & Calendar: added failover_chain + failover_on_statuses=[429, 404] (disabled by default; discloses failover_used/failover_from/failover_reason/failover_chain in LLMResult, last_request_meta, and /api/provider; never fails over on 401/403). Added CalendarConfig + RFC 5545 .ics parser + env-token Google Calendar OAuth in CalendarAdapter wired into daily_briefing() and ProactiveMonitor. Updated EVENT_CONTRACT.md & ARCHITECTURE.md; zero UI/Codex files modified.
+  - Verified: compileall exit 0; tests.test_ultron_evolution + tests.test_ultron 151/151 verified (caught & fixed undo previous_content key + Windows CR/LF ICS unfolding -> re-run OK).

@@ -21,7 +21,8 @@ unsubscribe = brain.events.subscribe(on_ultron_event)
 | `speaking` | Speech policy approved spoken output for this turn | Audio-reactive waveform / speaking glow |
 | `interrupted` | User stopped generation, muted speech, or cancelled a task | Crisp stop / transition back to `idle` or `listening` |
 | `task_execution` | Autonomous goal execution started or progressed | Working / progress ring |
-| `research` | `ResearchEngine.research()` started live multi-source search | Scanning / research pulse |
+| `research` | Legacy alias kept for backward compatibility (prefer `researching`) | Scanning / research pulse |
+| `researching` | Live web search, `web_surf` webpage fetch, `ResearchEngine.research()`, `WebsiteMonitor.check_site()`, or `fetch_youtube_transcript()` started (restores `thinking` / `idle` on completion/error) | Scanning / research pulse |
 | `error` | Provider error, blocked command, or execution failure | Alert / needs-attention indicator |
 
 ## Payload Schema
@@ -43,7 +44,8 @@ Every event emits a JSON-serializable dictionary:
 
 Common `payload` fields by event:
 - `thinking`: `{"capability": str, "model_role": str}`
-- `research`: `{"query": str, "mode": "general|docs|academic|news"}`
+- `researching`: `{"query": str, "mode": "general|docs|academic|news|web_surf|youtube|monitor", "stage": "search|webpage_fetch|youtube_transcript|website_check|done"}`
+- `research`: `{"query": str, "mode": "general|docs|academic|news"}` *(legacy alias)*
 - `task_execution`: `{"goal": str}`
 - `speaking`: `{"reason": str}` (e.g. `"voice_chat_active"`, `"explicit_request"`, `"brief_alert"`)
 - `error`: `{"action": str, "error_kind": str}`
@@ -93,3 +95,9 @@ Attach `core_api=brain.butler.core` to `ProviderDiagnosticServer` (`127.0.0.1:51
 - `GET /api/core/workflows` → Reusable automation workflows
 - `GET /api/core/twin` → Digital Environment Twin nodes + privacy-controlled activity log
 - `GET /api/core/devices` → Registered cross-device clients (never exposes tokens or hashes)
+
+## Provider Failover & Safe Filesystem Writes (Backend)
+
+- **Opt-in failover metadata (`last_request_meta` / `/api/provider`):** `failover_used`, `failover_from`, `failover_reason`, `failover_chain` (controlled by `AIConfig.allow_provider_fallback`, `failover_chain`, and `failover_on_statuses=[429, 404]`; disabled by default so providers never switch silently).
+- **Permission-gated write tools (`FilesystemTool`):** `fs_create_file`, `fs_write_file`, and `fs_patch_file` always stage a unified diff preview + single-use `approval_token` (secret-checked, allowlist-restricted, TOCTOU hash-verified). Only explicit approval (`approve write <token>`, `PendingAction` confirmation bar, or `approve_pending_write(token)`) applies atomically and records an `agent_build` undo entry in `action_audit`.
+- **CalendarAdapter (`CalendarConfig`):** Supports local RFC 5545 `.ics` files (`provider="ics"`) or env-referenced Google Calendar OAuth bearer token (`provider="google_calendar"`, `google_token_env="GOOGLE_CALENDAR_TOKEN"` — never stored in `config.json`).

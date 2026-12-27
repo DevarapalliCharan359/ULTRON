@@ -1,11 +1,100 @@
-"""Environment awareness, configurable proactive monitoring, and honest external integration adapters."""
+"""Environment awareness, configurable proactive monitoring, and credential-safe Calendar adapters."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import os
+import re
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
+import requests
+
 from ultron.skills import app_verifier, win11_settings
+
+
+def _parse_ics_datetime(raw: str) -> datetime | None:
+    """Parse common RFC 5545 DTSTART/DTEND values (UTC Z, local naive ISO, or YYYYMMDD date)."""
+    s = (raw or "").strip()
+    if not s:
+        return None
+    for fmt, is_utc in (
+        ("%Y%m%dT%H%M%SZ", True),
+        ("%Y%m%dT%H%M%S", False),
+        ("%Y%m%d", False),
+    ):
+        try:
+            dt = datetime.strptime(s, fmt)
+            return dt.replace(tzinfo=timezone.utc) if is_utc else dt.astimezone(timezone.utc)
+        except ValueError:
+            continue
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _unescape_ics_text(text: str) -> str:
+    return (
+        str(text or "")
+        .replace("\\n", "\n")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+        .strip()
+    )
+
+
+def parse_ics_events(
+    ics_text: str,
+    *,
+    now: datetime | None = None,
+    days_ahead: int = 7,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Parse upcoming VEVENT blocks from an RFC 5545 .ics calendar payload."""
+    ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    cutoff = ref_now + timedelta(days=max(1, int(days_ahead)))
+    # Normalize line endings (including doubled CR from Windows text-mode writes) and unfold RFC 5545 continuations
+    norm = str(ics_text or "").replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
+    unfolded = re.sub(r"\n[ \t]", "", norm)
+    events: list[dict[str, Any]] = []
+    in_event = False
+    cur: dict[str, str] = {}
+    for line in unfolded.splitlines():
+        s = line.strip()
+        up = s.upper()
+        if up == "BEGIN:VEVENT":
+            in_event = True
+            cur = {}
+            continue
+        if up == "END:VEVENT" and in_event:
+            in_event = False
+            start_dt = _parse_ics_datetime(cur.get("DTSTART", ""))
+            if start_dt is None:
+                continue
+            if start_dt < (ref_now - timedelta(hours=2)) or start_dt > cutoff:
+                continue
+            end_dt = _parse_ics_datetime(cur.get("DTEND", ""))
+            events.append(
+                {
+                    "summary": _unescape_ics_text(cur.get("SUMMARY", "Untitled event"))[:160],
+                    "start": start_dt.isoformat(),
+                    "end": end_dt.isoformat() if end_dt else "",
+                    "location": _unescape_ics_text(cur.get("LOCATION", ""))[:120],
+                    "description": _unescape_ics_text(cur.get("DESCRIPTION", ""))[:240],
+                    "source": "ics",
+                }
+            )
+            continue
+        if in_event and ":" in s:
+            key_part, val = s.split(":", 1)
+            base_key = key_part.split(";", 1)[0].strip().upper()
+            cur[base_key] = val.strip()
+    events.sort(key=lambda e: e["start"])
+    return events[: max(1, min(50, int(limit)))]
 
 
 class EnvironmentAwareness:
@@ -71,12 +160,14 @@ class ProactiveMonitor:
         cpu_warn_pct: float = 90.0,
         ram_warn_pct: float = 88.0,
         disk_min_gb: float = 10.0,
+        calendar: CalendarAdapter | None = None,
     ) -> None:
         self.awareness = awareness
         self.enabled = bool(enabled)
         self.cpu_warn_pct = float(cpu_warn_pct)
         self.ram_warn_pct = float(ram_warn_pct)
         self.disk_min_gb = float(disk_min_gb)
+        self.calendar = calendar
 
     def evaluate(self, *, force: bool = False) -> list[dict[str, str]]:
         """Return concise actionable advisories without spamming or acting unprompted."""
@@ -102,26 +193,126 @@ class ProactiveMonitor:
             alerts.append({"kind": "error", "severity": "info", "message": f"Recurring issue detected: {str(top.get('error_text') or '')[:120]}."})
         if snap.get("pending_tasks"):
             alerts.append({"kind": "tasks", "severity": "info", "message": f"{len(snap['pending_tasks'])} pending task(s) tracked; top item: {str(snap['pending_tasks'][0].get('title') or '')[:80]}."})
+        if self.calendar is not None and self.calendar.status().get("connected"):
+            cal_res = self.calendar.list_upcoming_events(limit=3, days_ahead=1)
+            if cal_res.get("ok") and cal_res.get("events"):
+                ev = cal_res["events"][0]
+                alerts.append({"kind": "calendar", "severity": "info", "message": f"Upcoming event: {ev.get('summary', 'Event')} at {ev.get('start', '')}."})
         return alerts
 
 
 class CalendarAdapter:
-    """Honest calendar integration boundary (reports unavailable until OAuth credentials are configured)."""
+    """Credential-safe calendar adapter supporting local .ics files and optional Google Calendar OAuth."""
 
-    def __init__(self, credentials_configured: bool = False) -> None:
-        self.credentials_configured = bool(credentials_configured)
+    def __init__(
+        self,
+        credentials_configured: bool = False,
+        *,
+        config: Any = None,
+        provider: str = "",
+        ics_path: str = "",
+        google_token_env: str = "GOOGLE_CALENDAR_TOKEN",
+        google_calendar_id: str = "primary",
+    ) -> None:
+        self.config = config
+        self._legacy_configured = bool(credentials_configured)
+        self._provider_override = (provider or "").strip().lower()
+        self._ics_override = str(ics_path or "").strip()
+        self._token_env_override = (google_token_env or "GOOGLE_CALENDAR_TOKEN").strip()
+        self._cal_id_override = (google_calendar_id or "primary").strip()
+
+    def _effective_settings(self) -> tuple[bool, str, str, str, str]:
+        cfg = self.config
+        if cfg is not None:
+            enabled = bool(getattr(cfg, "enabled", False))
+            prov = (self._provider_override or str(getattr(cfg, "provider", "none") or "none")).strip().lower()
+            ics_p = self._ics_override or str(getattr(cfg, "ics_path", "") or "").strip()
+            tok_env = str(getattr(cfg, "google_token_env", self._token_env_override) or self._token_env_override).strip()
+            cal_id = str(getattr(cfg, "google_calendar_id", self._cal_id_override) or self._cal_id_override).strip()
+            return enabled, prov, ics_p, tok_env, cal_id
+        if self._provider_override:
+            return True, self._provider_override, self._ics_override, self._token_env_override, self._cal_id_override
+        if self._ics_override:
+            return True, "ics", self._ics_override, self._token_env_override, self._cal_id_override
+        return self._legacy_configured, ("google_calendar" if self._legacy_configured else "none"), "", self._token_env_override, self._cal_id_override
 
     def status(self) -> dict[str, Any]:
-        if not self.credentials_configured:
+        enabled, prov, ics_p, tok_env, _cal_id = self._effective_settings()
+        if not enabled or prov in {"", "none"}:
             return {
                 "connected": False,
+                "provider": "none",
                 "status": "unavailable",
-                "message": "Calendar integration is not connected. Configure Google Calendar or Microsoft Graph OAuth credentials to enable live calendar access.",
+                "message": "Calendar integration is not connected. Configure a local .ics file (`calendar.provider='ics'`) or Google Calendar env token (`GOOGLE_CALENDAR_TOKEN`).",
             }
-        return {"connected": True, "status": "ready", "message": "Calendar provider connected."}
+        if prov == "ics":
+            p = Path(ics_p).expanduser() if ics_p else None
+            if p is not None and p.is_file():
+                return {"connected": True, "provider": "ics", "status": "ready", "ics_path": str(p), "message": f"Local ICS calendar ready ({p.name})."}
+            return {"connected": False, "provider": "ics", "status": "missing_file", "message": f"ICS calendar file not found: {ics_p or '(unset)'}."}
+        if prov == "google_calendar":
+            tok_present = bool((os.environ.get(tok_env) or "").strip())
+            if tok_present:
+                return {"connected": True, "provider": "google_calendar", "status": "ready", "message": f"Google Calendar ready (token loaded from env var `{tok_env}`; value hidden)."}
+            return {"connected": False, "provider": "google_calendar", "status": "auth_missing", "message": f"Set OAuth bearer token in environment variable `{tok_env}` (never stored in config.json)."}
+        return {"connected": False, "provider": prov, "status": "unsupported_provider", "message": f"Unsupported calendar provider `{prov}`."}
 
-    def list_upcoming_events(self, limit: int = 10) -> dict[str, Any]:
+    def list_upcoming_events(
+        self,
+        limit: int = 10,
+        *,
+        days_ahead: int = 7,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
         st = self.status()
         if not st["connected"]:
             return {"ok": False, **st, "events": []}
-        return {"ok": False, "status": "planned", "message": "Live calendar sync adapter pending OAuth token flow.", "events": []}
+        _enabled, prov, ics_p, tok_env, cal_id = self._effective_settings()
+        if prov == "ics":
+            try:
+                raw = Path(ics_p).expanduser().read_bytes().decode("utf-8", errors="replace")
+                events = parse_ics_events(raw, now=now, days_ahead=days_ahead, limit=limit)
+                return {"ok": True, "provider": "ics", "status": "ready", "events": events, "credentials_exposed": False}
+            except OSError as exc:
+                return {"ok": False, "provider": "ics", "status": "error", "message": f"Failed reading ICS calendar: {exc}", "events": []}
+        if prov == "google_calendar":
+            token = (os.environ.get(tok_env) or "").strip()
+            if not token:
+                return {"ok": False, "provider": "google_calendar", "status": "auth_missing", "message": f"Missing env token `{tok_env}`.", "events": []}
+            ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+            time_max = ref_now + timedelta(days=max(1, int(days_ahead)))
+            safe_cal_id = urllib.parse.quote(cal_id, safe="")
+            url = f"https://www.googleapis.com/calendar/v3/calendars/{safe_cal_id}/events"
+            try:
+                resp = requests.get(
+                    url,
+                    headers={"Authorization": f"Bearer {token}"},
+                    params={
+                        "singleEvents": "true",
+                        "orderBy": "startTime",
+                        "timeMin": ref_now.isoformat().replace("+00:00", "Z"),
+                        "timeMax": time_max.isoformat().replace("+00:00", "Z"),
+                        "maxResults": max(1, min(50, int(limit))),
+                    },
+                    timeout=10,
+                )
+                if not resp.ok:
+                    return {"ok": False, "provider": "google_calendar", "status": f"http_{resp.status_code}", "message": f"Google Calendar API returned HTTP {resp.status_code}.", "events": [], "credentials_exposed": False}
+                items = (resp.json() or {}).get("items") or []
+                events = [
+                    {
+                        "summary": str(it.get("summary") or "Untitled event")[:160],
+                        "start": str((it.get("start") or {}).get("dateTime") or (it.get("start") or {}).get("date") or ""),
+                        "end": str((it.get("end") or {}).get("dateTime") or (it.get("end") or {}).get("date") or ""),
+                        "location": str(it.get("location") or "")[:120],
+                        "description": str(it.get("description") or "")[:240],
+                        "source": "google_calendar",
+                    }
+                    for it in items
+                    if isinstance(it, dict)
+                ]
+                return {"ok": True, "provider": "google_calendar", "status": "ready", "events": events, "credentials_exposed": False}
+            except Exception as exc:
+                # Never risk echoing Bearer header/token in exception strings
+                return {"ok": False, "provider": "google_calendar", "status": "error", "message": f"Google Calendar request failed ({type(exc).__name__}).", "events": [], "credentials_exposed": False}
+        return {"ok": False, **st, "events": []}

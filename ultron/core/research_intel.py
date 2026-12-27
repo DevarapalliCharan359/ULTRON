@@ -182,7 +182,13 @@ def parse_youtube_caption_xml(xml_text: str) -> list[dict[str, Any]]:
     return segments
 
 
-def fetch_youtube_transcript(url_or_id: str, web_config: WebConfig, *, timeout: float = 10.0) -> dict[str, Any]:
+def fetch_youtube_transcript(
+    url_or_id: str,
+    web_config: WebConfig,
+    *,
+    timeout: float = 10.0,
+    events: Any = None,
+) -> dict[str, Any]:
     """Fetch public YouTube captions (strictly labeled as transcript analysis, NOT visual video analysis)."""
     vid = extract_youtube_video_id(url_or_id)
     if not vid:
@@ -193,6 +199,11 @@ def fetch_youtube_transcript(url_or_id: str, web_config: WebConfig, *, timeout: 
     ok, safe_url, err = web_agent.validate_url(watch_url, web_config)
     if not ok:
         return {"ok": False, "error": err}
+    prev_ev = "idle"
+    if events is not None:
+        last_ev = str((getattr(events, "last_event", None) or {}).get("event") or "idle")
+        prev_ev = "thinking" if last_ev == "thinking" else "idle"
+        events.emit("researching", source="research_intel", payload={"query": watch_url, "mode": "youtube", "stage": "youtube_transcript"})
     try:
         resp = requests.get(safe_url, headers=web_agent.DEFAULT_HEADERS, timeout=timeout)
         resp.raise_for_status()
@@ -226,15 +237,19 @@ def fetch_youtube_transcript(url_or_id: str, web_config: WebConfig, *, timeout: 
         }
     except Exception as exc:
         return {"ok": False, "video_id": vid, "error": f"YouTube transcript retrieval failed: {exc}"}
+    finally:
+        if events is not None:
+            events.emit(prev_ev, source="research_intel", payload={"query": watch_url, "mode": "youtube", "stage": "done"})
 
 
 class WebsiteMonitor:
     """Persistent website change monitor respecting SSRF guards, rate limits, pause/resume, and delete."""
 
-    def __init__(self, db_path: str | Path, web_config: WebConfig) -> None:
+    def __init__(self, db_path: str | Path, web_config: WebConfig, events: Any = None) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.web_config = web_config
+        self.events = events
         self._init_schema()
 
     @contextmanager
@@ -339,6 +354,11 @@ class WebsiteMonitor:
         ok, safe_url, err = web_agent.validate_url(str(row["url"]), self.web_config)
         if not ok:
             return {"ok": False, "error": err}
+        prev_ev = "idle"
+        if self.events is not None:
+            last_ev = str((getattr(self.events, "last_event", None) or {}).get("event") or "idle")
+            prev_ev = "thinking" if last_ev == "thinking" else "idle"
+            self.events.emit("researching", source="research_intel", payload={"query": safe_url, "mode": "monitor", "stage": "website_check"})
         try:
             resp = requests.get(safe_url, headers=web_agent.DEFAULT_HEADERS, timeout=timeout)
             resp.raise_for_status()
@@ -349,6 +369,9 @@ class WebsiteMonitor:
             return self.evaluate_snapshot(site_id, text)
         except Exception as exc:
             return {"ok": False, "error": f"Check failed: {exc}"}
+        finally:
+            if self.events is not None:
+                self.events.emit(prev_ev, source="research_intel", payload={"query": safe_url, "mode": "monitor", "stage": "done"})
 
 
 class ResearchTracker:

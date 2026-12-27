@@ -182,6 +182,8 @@ class AIConfig:
     allow_model_fallback: bool = True
     allow_provider_fallback: bool = False
     fallback_provider: str = ""
+    failover_chain: list[str] = field(default_factory=list)  # Opt-in ordered failover, e.g. ["gemini", "openai"]
+    failover_on_statuses: list[int] = field(default_factory=lambda: [429, 404])
     disclose_model_fallback: bool = True
     output_token_limits: dict[str, int] = field(default_factory=dict)
     max_output_tokens: int = 0  # 0 = provider-safe default cap
@@ -252,6 +254,17 @@ class AppearanceConfig:
 
 
 @dataclass
+class CalendarConfig:
+    """Credential-safe calendar adapter configuration (local ICS or optional Google Calendar env token)."""
+
+    enabled: bool = False
+    provider: str = "none"  # none | ics | google_calendar
+    ics_path: str = ""
+    google_token_env: str = "GOOGLE_CALENDAR_TOKEN"
+    google_calendar_id: str = "primary"
+
+
+@dataclass
 class AwarenessConfig:
     """Configurable environment awareness, proactive alerts, and visual permission flags."""
 
@@ -294,6 +307,7 @@ class UltronConfig:
     mcp: MCPConfig = field(default_factory=MCPConfig)
     appearance: AppearanceConfig = field(default_factory=AppearanceConfig)
     awareness: AwarenessConfig = field(default_factory=AwarenessConfig)
+    calendar: CalendarConfig = field(default_factory=CalendarConfig)
     filesystem: FilesystemConfig = field(default_factory=FilesystemConfig)
 
 
@@ -358,11 +372,31 @@ def load_config(path: Path = CONFIG_PATH) -> UltronConfig:
                 cfg.mcp = _merge_dataclass(MCPConfig, raw.get("mcp"))
                 cfg.appearance = _merge_dataclass(AppearanceConfig, raw.get("appearance"))
                 cfg.awareness = _merge_dataclass(AwarenessConfig, raw.get("awareness"))
+                cfg.calendar = _merge_dataclass(CalendarConfig, raw.get("calendar"))
                 cfg.filesystem = _merge_dataclass(FilesystemConfig, raw.get("filesystem"))
         except (OSError, ValueError, TypeError):
             pass
 
     cfg.ai.rag_top_k = max(1, min(50, int(cfg.ai.rag_top_k or 4)))
+    if not isinstance(cfg.ai.failover_chain, list):
+        cfg.ai.failover_chain = []
+    cfg.ai.failover_chain = [
+        str(p).strip().lower()
+        for p in cfg.ai.failover_chain
+        if str(p).strip().lower() in {"groq", "claude", "gemini", "openai", "ollama"}
+    ]
+    if not isinstance(cfg.ai.failover_on_statuses, list) or not cfg.ai.failover_on_statuses:
+        cfg.ai.failover_on_statuses = [429, 404]
+    else:
+        parsed_codes: list[int] = []
+        for code in cfg.ai.failover_on_statuses:
+            try:
+                ci = int(code)
+                if 400 <= ci <= 599 and ci not in parsed_codes:
+                    parsed_codes.append(ci)
+            except (TypeError, ValueError):
+                continue
+        cfg.ai.failover_on_statuses = parsed_codes or [429, 404]
     if not isinstance(cfg.filesystem.allowed_directories, list):
         cfg.filesystem.allowed_directories = list(DEFAULT_ALLOWED_DIRS)
     cfg.filesystem.allowed_directories = [
