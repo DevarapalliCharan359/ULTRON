@@ -1,0 +1,155 @@
+{
+  "total_categories": 14,
+  "total_passed": 14,
+  "overall_pct": 100.0,
+  "factual_accuracy_pct": 100.0,
+  "reasoning_correctness_pct": 100.0,
+  "instruction_following_pct": 100.0,
+  "context_retention_pct": 100.0,
+  "tool_use_correctness_pct": 100.0,
+  "hallucination_rate_pct": 0.0,
+  "avg_latency_ms": 148.84,
+  "reference_provider": "none",
+  "results": [
+    {
+      "id": "GK-01",
+      "category": "general_knowledge",
+      "metric_group": "factual",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 168.2,
+      "detail": "[LIVE_WEB:who discovered penicillin]",
+      "reference": ""
+    },
+    {
+      "id": "LR-01",
+      "category": "logical_reasoning",
+      "metric_group": "reasoning",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 149.0,
+      "detail": "**contradiction detected:** your chained instructions request both **dark mode** and **lig",
+      "reference": ""
+    },
+    {
+      "id": "MA-01",
+      "category": "mathematics",
+      "metric_group": "reasoning",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 44.75,
+      "detail": "That's 100.",
+      "reference": ""
+    },
+    {
+      "id": "PR-01",
+      "category": "programming",
+      "metric_group": "instruction",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 0.39,
+      "detail": "tier=coding",
+      "reference": ""
+    },
+    {
+      "id": "DB-01",
+      "category": "debugging",
+      "metric_group": "reasoning",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 67.3,
+      "detail": "**traceback diagnosis (`modulenotfounderror`):**\n- **cause**: python cannot import module ",
+      "reference": ""
+    },
+    {
+      "id": "SC-01",
+      "category": "science",
+      "metric_group": "factual",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 61.01,
+      "detail": "[LIVE_WEB:what is the ideal gas law PV=nRT]",
+      "reference": ""
+    },
+    {
+      "id": "CE-01",
+      "category": "complex_explanations",
+      "metric_group": "instruction",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 0.88,
+      "detail": "tier=deep",
+      "reference": ""
+    },
+    {
+      "id": "CR-01",
+      "category": "context_retention",
+      "metric_group": "context",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 2.31,
+      "detail": "resolved=PostgreSQL vs MongoDB",
+      "reference": ""
+    },
+    {
+      "id": "MT-01",
+      "category": "multi_turn_conversations",
+      "metric_group": "context",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 191.92,
+      "detail": "Of course. 25 multiplied by 4 gives you 100.",
+      "reference": ""
+    },
+    {
+      "id": "AQ-01",
+      "category": "ambiguous_questions",
+      "metric_group": "instruction",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 46.64,
+      "detail": "what specifically would you like me to fix? please share the error message, code snippet, ",
+      "reference": ""
+    },
+    {
+      "id": "CT-01",
+      "category": "critical_thinking",
+      "metric_group": "reasoning",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 36.47,
+      "detail": "who should i send the email to? please include the recipient's email address (e.g., `send ",
+      "reference": ""
+    },
+    {
+      "id": "PL-01",
+      "category": "planning",
+      "metric_group": "instruction",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 1274.4,
+      "detail": "**autonomous goal (`#ca6a4166`): check system health and save a report**\n\n### step 1: chec",
+      "reference": ""
+    },
+    {
+      "id": "FA-01",
+      "category": "factual_accuracy",
+      "metric_group": "factual",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 0.06,
+      "detail": "flags=['stripped_private_reasoning', 'unverified_tool_claim']",
+      "reference": ""
+    },
+    {
+      "id": "CI-01",
+      "category": "current_information_retrieval",
+      "metric_group": "tool",
+      "passed": true,
+      "hallucinated": false,
+      "latency_ms": 40.42,
+      "detail": "[LIVE_WEB:what is today's weather]",
+      "reference": ""
+    }
+  ]
+}
