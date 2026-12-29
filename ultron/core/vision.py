@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ultron.config import CONFIG_DIR
+
 from ultron.skills import win11_settings
 
 SUPPORTED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
@@ -89,7 +91,7 @@ class VisionEngine:
                 "requires_permission": True,
                 "error": "Screen capture requires explicit permission. Enable `allow_screen_capture` or confirm capture for this request.",
             }
-        target_dir = Path(output_dir) if output_dir else Path.home() / ".ultron" / "screenshots"
+        target_dir = Path(output_dir) if output_dir else CONFIG_DIR / "screenshots"
         snap = win11_settings.take_screenshot(target_dir)
         if not snap.get("ok") or not snap.get("path"):
             return {"ok": False, "error": str(snap.get("error") or "Screenshot capture failed.")}

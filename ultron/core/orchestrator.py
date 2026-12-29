@@ -20,6 +20,7 @@ ULTRON_EVENTS: tuple[str, ...] = (
     "interrupted",
     "task_execution",
     "research",
+    "code_update_available",
     "error",
 )
 

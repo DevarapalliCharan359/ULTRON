@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import queue
-import tempfile
 import threading
 import time
 from collections import deque
@@ -13,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ultron.config import CONFIG_DIR
+from ultron.config import is_unmanaged_temp_log, resolve_data_dir
 
 
 @dataclass
@@ -56,15 +55,15 @@ _STOP = object()
 class PerformanceTracker:
     """Non-blocking JSONL performance logger and in-memory metrics aggregator."""
 
-    def __init__(self, log_path: Path | str | None = None, max_memory: int = 200) -> None:
-        self.log_path = Path(log_path) if log_path is not None else (CONFIG_DIR / "performance.jsonl")
+    def __init__(self, log_path: Path | str | None = None, max_memory: int = 200, max_log_bytes: int = 2 * 1024 * 1024) -> None:
+        self.log_path = Path(log_path) if log_path is not None else (resolve_data_dir() / "logs" / "performance.jsonl")
+        self.max_log_bytes = max(16 * 1024, int(max_log_bytes))
         self._records: deque[dict[str, Any]] = deque(maxlen=max(10, int(max_memory)))
         self._lock = threading.Lock()
         self._write_queue: queue.Queue[Any] = queue.Queue()
         self._writer_started = False
         self._writer_thread: threading.Thread | None = None
-        temp_root = str(Path(tempfile.gettempdir()).resolve()).lower()
-        self._closed = str(self.log_path.resolve()).lower().startswith(temp_root)
+        self._closed = is_unmanaged_temp_log(self.log_path)
 
     def _ensure_writer(self) -> None:
         if self._writer_started or self._closed:
@@ -85,6 +84,11 @@ class PerformanceTracker:
                 continue
             try:
                 self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                if self.log_path.is_file() and self.log_path.stat().st_size >= self.max_log_bytes:
+                    rot = self.log_path.with_suffix(self.log_path.suffix + ".1")
+                    if rot.exists():
+                        rot.unlink()
+                    self.log_path.rename(rot)
                 with self.log_path.open("a", encoding="utf-8") as fh:
                     fh.write(str(line) + "\n")
             except OSError:
@@ -173,6 +177,68 @@ class PerformanceTracker:
             if tts_fails:
                 bottlenecks.append(f"{tts_fails} turn(s) experienced TTS fallback/failure")
         return {**s, "bottlenecks": bottlenecks}
+
+
+    def record_turn_timing(
+        self,
+        *,
+        routing_ms: float = 0.0,
+        recall_ms: float = 0.0,
+        tool_ms: float = 0.0,
+        ttft_ms: float = 0.0,
+        stream_ms: float = 0.0,
+        self_check_ms: float = 0.0,
+        verify_ms: float = 0.0,
+        total_ms: float = 0.0,
+        provider: str = "",
+        model: str = "",
+        route_tier: str = "normal",
+        truncated: bool = False,
+        failover_used: bool = False,
+    ) -> dict[str, Any]:
+        """Record a secret-free, prompt-free per-stage latency snapshot for rolling p50/p95 profiling."""
+        entry = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "route_tier": str(route_tier or "normal"),
+            "provider": str(provider or ""),
+            "model": str(model or ""),
+            "routing_ms": round(max(0.0, float(routing_ms or 0.0)), 2),
+            "recall_ms": round(max(0.0, float(recall_ms or 0.0)), 2),
+            "tool_ms": round(max(0.0, float(tool_ms or 0.0)), 2),
+            "ttft_ms": round(max(0.0, float(ttft_ms or 0.0)), 2),
+            "stream_ms": round(max(0.0, float(stream_ms or 0.0)), 2),
+            "self_check_ms": round(max(0.0, float(self_check_ms or 0.0)), 2),
+            "verify_ms": round(max(0.0, float(verify_ms or 0.0)), 2),
+            "total_ms": round(max(0.0, float(total_ms or 0.0)), 2),
+            "truncated": bool(truncated),
+            "failover_used": bool(failover_used),
+        }
+        with self._lock:
+            self._records.append(entry)
+            closed = self._closed
+        if not closed:
+            self._ensure_writer()
+            try:
+                self._write_queue.put_nowait(json.dumps(entry, ensure_ascii=False))
+            except Exception:
+                pass
+        return entry
+
+    def rolling_percentiles(self, n: int = 50) -> dict[str, Any]:
+        """Compute p50 and p95 per pipeline stage over the latest N recorded turns."""
+        safe_n = max(1, min(200, int(n or 50)))
+        with self._lock:
+            items = list(self._records)[-safe_n:]
+        stages = ("routing_ms", "recall_ms", "tool_ms", "ttft_ms", "stream_ms", "self_check_ms", "verify_ms", "total_ms")
+        out: dict[str, dict[str, float]] = {}
+        for st in stages:
+            vals = sorted(float(r.get(st) or 0.0) for r in items if st in r)
+            if not vals:
+                continue
+            p50_idx = min(len(vals) - 1, int(round(0.50 * (len(vals) - 1))))
+            p95_idx = min(len(vals) - 1, int(round(0.95 * (len(vals) - 1))))
+            out[st] = {"p50": round(vals[p50_idx], 2), "p95": round(vals[p95_idx], 2), "count": float(len(vals))}
+        return {"window": len(items), "stages": out}
 
 
 class StageTimer:

@@ -257,6 +257,75 @@ class AgentBuilder:
         }
 
     @staticmethod
+    def preview_undo_entries(undo_entries: list[dict[str, Any]]) -> dict[str, Any]:
+        """Generate dry-run unified diff preview and SHA-256 drift checks for reversible file actions."""
+        import difflib
+        import hashlib
+
+        items: list[dict[str, Any]] = []
+        has_drift = False
+        for item in undo_entries or []:
+            p = Path(str(item.get("path", "")))
+            existed_before = bool(item.get("existed"))
+            prev_content = str(item.get("previous_content", ""))
+            expected_sha = str(item.get("written_sha256") or "").strip().lower()
+            cur_exists = p.is_file()
+            cur_content = ""
+            cur_sha = ""
+            if cur_exists:
+                try:
+                    raw = p.read_bytes()
+                    cur_sha = hashlib.sha256(raw).hexdigest().lower()
+                    cur_content = raw.decode("utf-8", errors="replace")
+                except OSError:
+                    pass
+            drift = bool(expected_sha and cur_exists and cur_sha != expected_sha)
+            if drift:
+                has_drift = True
+            target_content = prev_content if existed_before else ""
+            diff_lines = list(
+                difflib.unified_diff(
+                    cur_content.splitlines(keepends=True),
+                    target_content.splitlines(keepends=True),
+                    fromfile=f"current:{p.name}",
+                    tofile=f"undo:{p.name}" if existed_before else f"delete:{p.name}",
+                )
+            )
+            items.append(
+                {
+                    "path": str(p),
+                    "action": "restore" if existed_before else "delete",
+                    "drift_detected": drift,
+                    "current_sha256": cur_sha,
+                    "expected_sha256": expected_sha,
+                    "diff_preview": "".join(diff_lines)[:4000],
+                }
+            )
+        return {"ok": True, "has_drift": has_drift, "items": items}
+
+    @staticmethod
+    def undo_file_changes_checked(
+        undo_entries: list[dict[str, Any]],
+        *,
+        dry_run: bool = False,
+        allow_drift: bool = False,
+    ) -> dict[str, Any]:
+        """Revert file changes after checking SHA-256 drift so newer edits are never silently clobbered."""
+        preview = AgentBuilder.preview_undo_entries(undo_entries)
+        if dry_run:
+            return {**preview, "dry_run": True, "restored": 0, "removed": 0}
+        if preview["has_drift"] and not allow_drift:
+            return {
+                "ok": False,
+                "error": "Target file changed since recorded action; refusing undo to protect newer edits.",
+                "has_drift": True,
+                "items": preview["items"],
+            }
+        res = AgentBuilder.undo_file_changes(undo_entries)
+        res["items"] = preview["items"]
+        return res
+
+    @staticmethod
     def audit_python_code(code: str) -> list[str]:
         """Run static AST analysis to detect syntax errors, mutable defaults, bare excepts, and unreachable code."""
         import ast

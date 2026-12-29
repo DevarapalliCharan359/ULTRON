@@ -23,6 +23,7 @@ unsubscribe = brain.events.subscribe(on_ultron_event)
 | `task_execution` | Autonomous goal execution started or progressed | Working / progress ring |
 | `research` | Legacy alias kept for backward compatibility (prefer `researching`) | Scanning / research pulse |
 | `researching` | Live web search, `web_surf` webpage fetch, `ResearchEngine.research()`, `WebsiteMonitor.check_site()`, or `fetch_youtube_transcript()` started (restores `thinking` / `idle` on completion/error) | Scanning / research pulse |
+| `code_update_available` | On-disk Git commit or `ultron/**/*.py` fingerprint changed since startup | Non-blocking restart banner (UI handoff) |
 | `error` | Provider error, blocked command, or execution failure | Alert / needs-attention indicator |
 
 ## Payload Schema
@@ -45,6 +46,7 @@ Every event emits a JSON-serializable dictionary:
 Common `payload` fields by event:
 - `thinking`: `{"capability": str, "model_role": str}`
 - `researching`: `{"query": str, "mode": "general|docs|academic|news|web_surf|youtube|monitor", "stage": "search|webpage_fetch|youtube_transcript|website_check|done"}`
+- `code_update_available`: `{"running_commit": str, "disk_commit": str, "restart_recommended": bool, "reason": str}`
 - `research`: `{"query": str, "mode": "general|docs|academic|news"}` *(legacy alias)*
 - `task_execution`: `{"goal": str}`
 - `speaking`: `{"reason": str}` (e.g. `"voice_chat_active"`, `"explicit_request"`, `"brief_alert"`)
@@ -101,3 +103,9 @@ Attach `core_api=brain.butler.core` to `ProviderDiagnosticServer` (`127.0.0.1:51
 - **Opt-in failover metadata (`last_request_meta` / `/api/provider`):** `failover_used`, `failover_from`, `failover_reason`, `failover_chain` (controlled by `AIConfig.allow_provider_fallback`, `failover_chain`, and `failover_on_statuses=[429, 404]`; disabled by default so providers never switch silently).
 - **Permission-gated write tools (`FilesystemTool`):** `fs_create_file`, `fs_write_file`, and `fs_patch_file` always stage a unified diff preview + single-use `approval_token` (secret-checked, allowlist-restricted, TOCTOU hash-verified). Only explicit approval (`approve write <token>`, `PendingAction` confirmation bar, or `approve_pending_write(token)`) applies atomically and records an `agent_build` undo entry in `action_audit`.
 - **CalendarAdapter (`CalendarConfig`):** Supports local RFC 5545 `.ics` files (`provider="ics"`) or env-referenced Google Calendar OAuth bearer token (`provider="google_calendar"`, `google_token_env="GOOGLE_CALENDAR_TOKEN"` — never stored in `config.json`).
+
+## Memory Control Plane & Runtime Metadata API (`127.0.0.1:51790`, No Credentials)
+Attach `memory_api=brain.butler.memory` to `ProviderDiagnosticServer`:
+- `/api/provider` now includes `runtime`: `{pid, started_at, running_commit, disk_commit, code_update_available, restart_recommended, reason}`.
+- `GET /api/memory/list?pinned=0|1&limit=50`, `GET /api/memory/search?q=...`, `GET /api/memory/contradictions?status=open`
+- `POST /api/memory/edit`, `POST /api/memory/pin`, `POST /api/memory/forget`, `POST /api/memory/prune`, `POST /api/memory/contradictions/resolve`

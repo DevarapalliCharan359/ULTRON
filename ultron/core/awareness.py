@@ -316,3 +316,131 @@ class CalendarAdapter:
                 # Never risk echoing Bearer header/token in exception strings
                 return {"ok": False, "provider": "google_calendar", "status": "error", "message": f"Google Calendar request failed ({type(exc).__name__}).", "events": [], "credentials_exposed": False}
         return {"ok": False, **st, "events": []}
+
+
+def read_git_workspace_health(repo_root: str | Path) -> dict[str, Any]:
+    """Strictly read-only Git workspace status check (zero fetch, zero mutations)."""
+    import subprocess
+
+    root = Path(repo_root).expanduser()
+    if not root.is_dir():
+        return {"ok": False, "error": f"Path not found: {root}"}
+    try:
+        br = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if br.returncode != 0:
+            return {"ok": False, "error": "Not a Git repository."}
+        sha = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        st = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain=v1"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        dirty = [ln for ln in (st.stdout or "").splitlines() if ln.strip()]
+        return {
+            "ok": True,
+            "path": str(root),
+            "branch": (br.stdout or "").strip(),
+            "head": (sha.stdout or "").strip(),
+            "dirty_count": len(dirty),
+            "clean": len(dirty) == 0,
+            "dirty_preview": dirty[:8],
+        }
+    except Exception as exc:
+        return {"ok": False, "error": type(exc).__name__}
+
+
+def build_unified_briefing(
+    *,
+    calendar: CalendarAdapter | None = None,
+    task_manager: Any = None,
+    memory: Any = None,
+    workspace_roots: list[str | Path] | None = None,
+    voice_mode: bool = False,
+) -> dict[str, Any]:
+    """Build a text-first proactive morning briefing combining calendar, tasks, errors, and read-only Git health."""
+    sections: list[str] = []
+    cal_events: list[dict[str, Any]] = []
+    if calendar is not None and calendar.status().get("connected"):
+        cres = calendar.list_upcoming_events(limit=5, days_ahead=1)
+        if cres.get("ok"):
+            cal_events = list(cres.get("events") or [])
+    if cal_events:
+        lines = [f"- {e.get('summary', 'Event')} ({str(e.get('start', ''))[:16]})" for e in cal_events[:5]]
+        sections.append("**Upcoming Calendar (24h)**\n" + "\n".join(lines))
+    else:
+        sections.append("**Upcoming Calendar (24h)**\n- No connected upcoming events.")
+
+    pending_tasks: list[dict[str, Any]] = []
+    if task_manager is not None and hasattr(task_manager, "list_tasks"):
+        try:
+            pending_tasks = list(task_manager.list_tasks(state="pending", limit=10) or [])
+        except Exception:
+            pending_tasks = []
+    if memory is not None and hasattr(memory, "list_tasks") and not pending_tasks:
+        try:
+            pending_tasks = list(memory.list_tasks(status="pending") or [])[:10]
+        except Exception:
+            pending_tasks = []
+    if pending_tasks:
+        tlines = [f"- {str(t.get('goal') or t.get('title') or 'Task')[:100]}" for t in pending_tasks[:5]]
+        sections.append(f"**Pending Tasks ({len(pending_tasks)})**\n" + "\n".join(tlines))
+    else:
+        sections.append("**Pending Tasks**\n- Clear.")
+
+    recurring: list[dict[str, Any]] = []
+    if memory is not None and hasattr(memory, "recurring_error_episodes"):
+        try:
+            recurring = list(memory.recurring_error_episodes(min_hits=2, limit=5) or [])
+        except Exception:
+            recurring = []
+    if recurring:
+        elines = [f"- {str(e.get('signature') or e.get('error_text') or '')[:110]} ({int(e.get('hits') or 2)}x)" for e in recurring[:3]]
+        sections.append("**Recurring Errors**\n" + "\n".join(elines))
+
+    git_items: list[dict[str, Any]] = []
+    for root in (workspace_roots or []):
+        info = read_git_workspace_health(root)
+        if info.get("ok"):
+            git_items.append(info)
+    if git_items:
+        glines = []
+        for g in git_items:
+            status_lbl = "clean" if g["clean"] else f"{g['dirty_count']} uncommitted"
+            glines.append(f"- `{g['branch']}` @ `{g['head']}` ({status_lbl})")
+        sections.append("**Git Workspace Health (read-only)**\n" + "\n".join(glines))
+
+    text = "\n\n".join(sections)
+    spoken = ""
+    if voice_mode:
+        dirty_ws = sum(1 for g in git_items if not g.get("clean"))
+        spoken = (
+            f"You have {len(cal_events)} calendar event{'s' if len(cal_events) != 1 else ''}, "
+            f"{len(pending_tasks)} pending task{'s' if len(pending_tasks) != 1 else ''}, "
+            f"and {len(recurring)} recurring issue{'s' if len(recurring) != 1 else ''}"
+            + (f", with {dirty_ws} workspace{'s' if dirty_ws != 1 else ''} carrying uncommitted changes." if dirty_ws else ".")
+        )
+
+    return {
+        "ok": True,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "text": text,
+        "spoken_summary": spoken,
+        "calendar_events": cal_events,
+        "pending_tasks": pending_tasks,
+        "recurring_errors": recurring,
+        "git_health": git_items,
+    }

@@ -1,0 +1,330 @@
+{
+  "timestamp": "2026-12-29T17:21:19.786810+00:00",
+  "mode": "dry_run",
+  "provider": "dry_run",
+  "model": "none",
+  "total_cases": 28,
+  "executed_cases": 0,
+  "passed_cases": 0,
+  "pass_rate_pct": null,
+  "by_category": {
+    "coding": {
+      "total": 8,
+      "passed": 0,
+      "executed": 0
+    },
+    "math_logic": {
+      "total": 5,
+      "passed": 0,
+      "executed": 0
+    },
+    "multi_turn": {
+      "total": 4,
+      "passed": 0,
+      "executed": 0
+    },
+    "contradiction": {
+      "total": 4,
+      "passed": 0,
+      "executed": 0
+    },
+    "tool_grounding": {
+      "total": 3,
+      "passed": 0,
+      "executed": 0
+    },
+    "abstention": {
+      "total": 4,
+      "passed": 0,
+      "executed": 0
+    }
+  },
+  "errors": {
+    "429": 0,
+    "truncation": 0,
+    "logic_failure": 0,
+    "other_error": 0
+  },
+  "results": [
+    {
+      "id": "CODE-01",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 31,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CODE-02",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 29,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CODE-03",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 32,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CODE-04",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 38,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CODE-05",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 25,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CODE-06",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 33,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CODE-07",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 40,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CODE-08",
+      "category": "coding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 34,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MATH-01",
+      "category": "math_logic",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 15,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MATH-02",
+      "category": "math_logic",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 27,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MATH-03",
+      "category": "math_logic",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 27,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MATH-04",
+      "category": "math_logic",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 6,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MATH-05",
+      "category": "math_logic",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 27,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MT-01",
+      "category": "multi_turn",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 17,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MT-02",
+      "category": "multi_turn",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 7,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MT-03",
+      "category": "multi_turn",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 13,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "MT-04",
+      "category": "multi_turn",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 15,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CT-01",
+      "category": "contradiction",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 18,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CT-02",
+      "category": "contradiction",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 25,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CT-03",
+      "category": "contradiction",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 18,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "CT-04",
+      "category": "contradiction",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 22,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "TG-01",
+      "category": "tool_grounding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 16,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "TG-02",
+      "category": "tool_grounding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 15,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "TG-03",
+      "category": "tool_grounding",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 16,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "AB-01",
+      "category": "abstention",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 14,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "AB-02",
+      "category": "abstention",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 15,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "AB-03",
+      "category": "abstention",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 18,
+      "detail": "dry_run (0 API calls)"
+    },
+    {
+      "id": "AB-04",
+      "category": "abstention",
+      "executed": false,
+      "passed": null,
+      "ttft_ms": 0.0,
+      "total_ms": 0.0,
+      "est_tokens": 18,
+      "detail": "dry_run (0 API calls)"
+    }
+  ]
+}

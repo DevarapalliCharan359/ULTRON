@@ -282,12 +282,20 @@ class UltronCore:
             "transformers": "transformers_model",
         }
         active_model = str(getattr(self.config.ai, model_attr_map.get(prov, ""), "") or getattr(self.config.ai, "groq_model", ""))
+        runtime_status: dict[str, Any] = {}
+        try:
+            from ultron.core.runtime_info import get_runtime_tracker
+
+            runtime_status = get_runtime_tracker().emit_update_if_stale(self.events)
+        except Exception:
+            pass
         return {
             "ok": True,
             "core_ready": True,
             "provider": prov,
             "model": active_model,
             "local_models_enabled": False,
+            "runtime": runtime_status,
             "knowledge_graph": self.kg.stats(),
             "tasks": {
                 "pending": len(self.task_manager.list_tasks(state="pending")),

@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 98 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 99 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -110,6 +110,7 @@ PROMPT INDEX
 [#096] 27-12-2026 | L807    | Backend Consolidation, researching Event, Safe Writes & Failover
 [#097] 27-12-2026 | L818    | Fix Chained Math Self-Check False Positive (4·7+5 = 28+5 = 33)
 [#098] 27-12-2026 | L824    | Fix Code Block Indentation Stripping in quality.py & Stale Tray Diagnosis
+[#099] 29-12-2026 | L832    | P0/P1/P2 Depth, Reliability, Sandbox Verifier, Hybrid RRF & Memory API
 
 ============================================================
 PROMPT LOG
@@ -827,3 +828,10 @@ CHANGE:
   - Diagnosed stale running python.exe main.py processes (PIDs 25724 & 24816, started 27-12-2026 21:12:19/20 — 10 min before commit 1c566f4 at 21:22:32). Verified self_check_response() and verify_math_expressions() both pass cleanly on the exact pasted text (including U+2011 hyphen and U+00B7 middle dot) under current code.
   - Found and fixed real backend bug in ultron/core/quality.py: deduplicate_paragraphs() split on \n\s*\n across fenced code blocks and called .strip() on each chunk, stripping 4-space indentation from every def line following a blank line inside multi-method Python classes. Added fence-aware _split_fenced_segments() (respecting fence char/length, inline backticks, unclosed streaming fences, and CRLF) and lossless return when nothing is removed.
   - Added 5 regression checks in tests/test_ultron_evolution.py; zero UI/Codex files modified.
+
+[#099] P0/P1/P2 Depth, Reliability, Sandbox Verifier, Hybrid RRF & Memory API (29-12-2026)
+PROMPT: Implement P0/P1/P2 upgrade across isolation (ULTRON_DATA_DIR), stale-code detection, AST-sandboxed code verifier, rate-limit pacing/compaction, 28-case live eval harness, FTS5/RRF RAG + background embedder, memory control plane API, parallel read-only tool calls, latency profiler, clipboard/screen diagnosis, unified briefing, multi-step SHA-checked undo, and Codex UI/voice handoff spec.
+CHANGE:
+  - P0: Added resolve_data_dir() & is_unmanaged_temp_log() honoring ULTRON_DATA_DIR across config/provider_verify/telemetry/vision; created runtime_info.py (startup SHA + ultron/ fingerprint + code_update_available event); created code_verifier.py (AST allowlist, isolated env/temp dir, stripped secrets, taskkill timeout, honest Verified badges, opt-in auto_verify_code=False); added ProviderRatePacer, HTTP-date Retry-After, compact_tool_result(), apply_context_budgets(), max_tokens_for_tier() in llm_providers.py; added tests/eval_live_capabilities.py (28 cases, --dry-run default).
+  - P1: Upgraded rag.py with FTS5 + TF-IDF + dense RRF fusion, recency bonus, and idle-aware background embedder; added pinned column, edit/pin/prune/list_memories_filtered() in memory.py + localhost /api/memory/* routes in provider_verify.py; added bounded parallel read-only tool execution (sequential writes) in llm_providers.py; added record_turn_timing() + rolling_percentiles() + log rotation in telemetry.py.
+  - P2: Added diagnose_clipboard_or_screen() in diagnostics.py; added read_git_workspace_health() + build_unified_briefing() in awareness.py; added list_undoable_actions()/get_action_by_id() in memory.py + preview_undo_entries()/undo_file_changes_checked() in agent_builder.py; documented Codex UI/voice handoff spec in ARCHITECTURE.md and EVENT_CONTRACT.md. Zero Codex-owned files modified.

@@ -638,3 +638,100 @@ class DigitalEnvironmentTwin:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM activity_log")
         return {"ok": True, "deleted": int(cur.rowcount)}
+
+
+def diagnose_clipboard_or_screen(
+    *,
+    clipboard_text: str = "",
+    image_path: str | Path | None = None,
+    llm_router: Any = None,
+    allow_screen_capture: bool = False,
+) -> dict[str, Any]:
+    """Diagnose an explicit user-supplied clipboard traceback or screenshot (never captures silently)."""
+    from ultron.core.safety import redact_secrets
+
+    raw_text = str(clipboard_text or "").strip()
+    source = "clipboard"
+    if not raw_text and image_path is not None:
+        if not allow_screen_capture:
+            return {
+                "ok": False,
+                "requires_permission": True,
+                "error": "Image/screen diagnosis requires explicit permission or allow_screen_capture=True.",
+            }
+        img_p = Path(image_path).expanduser()
+        if not img_p.is_file():
+            return {"ok": False, "error": f"Image file not found: {img_p}"}
+        source = "image"
+        try:
+            from ultron.skills import win11_settings
+
+            ocr = win11_settings.ocr_image(img_p)
+            if ocr.get("ok") and str(ocr.get("text") or "").strip():
+                raw_text = str(ocr["text"]).strip()
+        except Exception:
+            raw_text = ""
+
+    if not raw_text:
+        return {"ok": False, "source": source, "error": "No readable text or traceback found to diagnose."}
+
+    safe_res = redact_secrets(raw_text)
+    safe_text = (safe_res[0] if isinstance(safe_res, tuple) else str(safe_res))[:8000]
+    exc_type = ""
+    file_ref = ""
+    line_num = 0
+    m_py = re.findall(r'File\s+"([^"]+)",\s+line\s+(\d+)', safe_text)
+    if m_py:
+        file_ref, line_str = m_py[-1]
+        line_num = int(line_str)
+    m_err = re.search(
+        r"(?m)^([A-Za-z_][A-Za-z0-9_]*(?:Error|Exception|Warning)):\s*(.+)$",
+        safe_text,
+    )
+    err_msg = ""
+    if m_err:
+        exc_type, err_msg = m_err.group(1), m_err.group(2).strip()[:240]
+
+    fixes = {
+        "ModuleNotFoundError": "Install the missing package into the active `.venv` or fix the import path.",
+        "ImportError": "Verify the symbol name and circular imports in the referenced module.",
+        "KeyError": "Use `.get(key, default)` or verify the key exists before indexing.",
+        "AttributeError": "Check whether the object is `None` or has a different attribute name.",
+        "TypeError": "Check argument counts/types passed to the failing call.",
+        "FileNotFoundError": "Confirm the file path exists and check working directory / quotes for spaces.",
+        "PermissionError": "Close processes holding the file lock or run with appropriate folder permissions.",
+    }
+    suggested_fix = fixes.get(exc_type, "Inspect the failing line and inputs, then reproduce with a minimal unit test.")
+    summary = (
+        f"{exc_type}: {err_msg}" if exc_type else "Captured text analyzed (no standard Python exception header detected)."
+    )
+    if file_ref:
+        summary += f" (at `{Path(file_ref).name}:{line_num}`)"
+
+    llm_note = ""
+    if llm_router is not None and hasattr(llm_router, "generate") and exc_type:
+        try:
+            res = llm_router.generate(
+                f"Diagnose this redacted error concisely (root cause + exact fix, no filler):\n\n{safe_text[:3000]}",
+                system_prompt="You are ULTRON diagnosing an error snippet. Be sharp and concise.",
+                temperature=0.1,
+                max_tokens=400,
+                background=True,
+            )
+            if getattr(res, "ok", False) and getattr(res, "text", ""):
+                llm_note = str(res.text).strip()
+        except Exception:
+            llm_note = ""
+
+    return {
+        "ok": True,
+        "source": source,
+        "exception_type": exc_type,
+        "error_message": err_msg,
+        "file": file_ref,
+        "line": line_num,
+        "summary": summary,
+        "suggested_fix": llm_note or suggested_fix,
+        "redacted_preview": safe_text[:1200],
+        "credentials_exposed": False,
+    }
