@@ -223,8 +223,18 @@ class AgentBuilder:
                 content = str(entry.get("content", ""))
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
+            import hashlib
+
+            written_sha = hashlib.sha256(dest.read_bytes()).hexdigest().lower()
             written.append(str(dest))
-            undo_entries.append({"path": str(dest), "existed": existed, "previous_content": previous})
+            undo_entries.append(
+                {
+                    "path": str(dest),
+                    "existed": existed,
+                    "previous_content": previous,
+                    "written_sha256": written_sha,
+                }
+            )
         return {
             "ok": True,
             "written_count": len(written),
@@ -403,7 +413,7 @@ class AgentBuilder:
         import sys
 
         proc = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-v"],
+            [sys.executable, "-B", "-m", "unittest", "discover", "-v"],
             cwd=str(root),
             capture_output=True,
             text=True,
@@ -416,4 +426,115 @@ class AgentBuilder:
             "returncode": proc.returncode,
             "raw_output": out[-3500:],
             "message": f"Tests {'passed' if proc.returncode == 0 else 'failed'} in {root.name}.\n```\n{out[-2500:]}\n```",
+        }
+
+    def run_closed_loop_patch(
+        self,
+        target_root: str | Path,
+        request: str,
+        *,
+        apply_changes: bool = False,
+        rollback_on_fail: bool = True,
+        max_fix_attempts: int = 1,
+        test_cmd: list[str] | None = None,
+        allow_roots: list[str | Path] | None = None,
+    ) -> dict[str, Any]:
+        """Preview-first closed-loop coding: propose -> diff -> apply (approved) -> test -> 1 fix pass -> checked undo."""
+        root = Path(target_root).expanduser().resolve()
+        if not root.is_dir():
+            return {"ok": False, "error": f"Project folder not found: {root}"}
+        if allow_roots:
+            allowed = False
+            for ar in allow_roots:
+                try:
+                    root.relative_to(Path(ar).expanduser().resolve())
+                    allowed = True
+                    break
+                except ValueError:
+                    continue
+            if not allowed:
+                return {"ok": False, "requires_permission": True, "error": f"Path '{root}' is outside approved project roots."}
+
+        def _exec_tests() -> dict[str, Any]:
+            if test_cmd:
+                if not isinstance(test_cmd, list) or not all(isinstance(x, str) and x for x in test_cmd):
+                    return {"ok": False, "returncode": -1, "raw_output": "Invalid test_cmd (must be non-empty list[str])."}
+                proc = subprocess.run(
+                    test_cmd,
+                    cwd=str(root),
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                out = (proc.stdout + "\n" + proc.stderr).strip()
+                return {"ok": proc.returncode == 0, "returncode": proc.returncode, "raw_output": out[-3500:]}
+            return AgentBuilder.run_project_tests(root)
+
+        plan = self.assist_project(root.name, request, project_path=root)
+        proposed = list(plan.get("proposed_files") or [])
+        if not proposed:
+            return {
+                "ok": False,
+                "stage": "propose",
+                "error": str(plan.get("reply") or "No file changes were proposed."),
+            }
+
+        val_errors = AgentBuilder.validate_proposed_files(root, proposed)
+        if val_errors:
+            return {"ok": False, "stage": "validate", "errors": val_errors, "message": "; ".join(val_errors)}
+
+        preview = AgentBuilder.preview_proposed_changes(root, proposed)
+        if not apply_changes:
+            return {
+                "ok": True,
+                "stage": "preview",
+                "requires_approval": True,
+                "proposed_count": len(proposed),
+                "diff_preview": preview,
+                "summary": str(plan.get("reply") or "")[:1200],
+            }
+
+        applied = AgentBuilder.apply_proposed_files(root, proposed)
+        if not applied.get("ok"):
+            return {"ok": False, "stage": "apply", **applied}
+
+        undo_stack: list[dict[str, Any]] = list(applied.get("undo_entries") or [])
+        test_res = _exec_tests()
+        attempts = 0
+        while not test_res.get("ok") and attempts < max(0, int(max_fix_attempts or 0)):
+            attempts += 1
+            fix_prompt = (
+                f"Original request:\n{request}\n\n"
+                f"Test failure output after applying patch:\n{str(test_res.get('raw_output') or '')[:2500]}\n\n"
+                "Propose minimal JSON file patches fixing ONLY the failing test(s)."
+            )
+            retry_plan = self.assist_project(root.name, fix_prompt, project_path=root)
+            retry_files = list(retry_plan.get("proposed_files") or [])
+            if not retry_files or AgentBuilder.validate_proposed_files(root, retry_files):
+                break
+            retry_applied = AgentBuilder.apply_proposed_files(root, retry_files)
+            if not retry_applied.get("ok"):
+                break
+            undo_stack.extend(list(retry_applied.get("undo_entries") or []))
+            test_res = _exec_tests()
+
+        rolled_back = False
+        rollback_info: dict[str, Any] = {}
+        if not test_res.get("ok") and rollback_on_fail and undo_stack:
+            # Roll back in reverse application order so multi-attempt edits revert cleanly
+            rollback_info = AgentBuilder.undo_file_changes_checked(list(reversed(undo_stack)), dry_run=False, allow_drift=True)
+            rolled_back = bool(rollback_info.get("ok"))
+
+        return {
+            "ok": bool(test_res.get("ok")),
+            "stage": "verified" if test_res.get("ok") else ("rolled_back" if rolled_back else "failed"),
+            "fix_attempts": attempts,
+            "written_files": list(applied.get("written_files") or []),
+            "diff_preview": preview,
+            "test_result": test_res,
+            "rolled_back": rolled_back,
+            "rollback_info": rollback_info,
+            "undo_entries": [] if rolled_back else undo_stack,
         }

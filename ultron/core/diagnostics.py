@@ -740,6 +740,11 @@ def diagnose_clipboard_or_screen(
 def get_active_window_context(
     *,
     include_clipboard: bool = False,
+    include_edge_tab: bool = False,
+    edge_cdp_port: int = 9222,
+    include_screen_ocr: bool = False,
+    permission_granted: bool = False,
+    vision_engine: Any = None,
     max_clip_chars: int = 1200,
 ) -> dict[str, Any]:
     """Inspect the foreground window title/process safely without silent screenshots or keystroke logging."""
@@ -791,6 +796,55 @@ def get_active_window_context(
         except Exception:
             pass
 
+    edge_tabs: list[dict[str, str]] = []
+    edge_status = ""
+    if include_edge_tab:
+        try:
+            from ultron.skills import edge_browser
+
+            er = edge_browser.list_edge_tabs_cdp(port=int(edge_cdp_port or 9222))
+            if er.get("ok"):
+                edge_tabs = [
+                    {"title": str(t.get("title") or "")[:120], "url": str(t.get("url") or "")[:300]}
+                    for t in (er.get("tabs") or [])[:8]
+                ]
+                edge_status = "ready" if edge_tabs else "no_tabs"
+            else:
+                edge_status = str(er.get("message") or "unavailable")[:160]
+        except Exception as exc:
+            edge_status = type(exc).__name__
+
+    screenshot_captured = False
+    screen_summary = ""
+    screen_had_secret = False
+    screen_error = ""
+    if include_screen_ocr:
+        if not permission_granted:
+            screen_error = "Screen capture requires explicit permission (permission_granted=True)."
+        else:
+            try:
+                ve = vision_engine
+                if ve is None:
+                    from ultron.core.vision import VisionEngine
+
+                    ve = VisionEngine(None, allow_screen=True)
+                vres = ve.capture_and_analyze_screen(
+                    "Summarize visible text, active UI context, or errors concisely.",
+                    permission_granted=True,
+                )
+                if vres.get("ok"):
+                    screenshot_captured = True
+                    raw_s = str(vres.get("ocr_text") or vres.get("analysis") or "").strip()
+                    safe_s = redact_secrets(raw_s)
+                    if isinstance(safe_s, tuple):
+                        screen_summary, screen_had_secret = safe_s[0][:max_clip_chars], bool(safe_s[1])
+                    else:
+                        screen_summary = str(safe_s)[:max_clip_chars]
+                else:
+                    screen_error = str(vres.get("error") or "capture_failed")[:200]
+            except Exception as exc:
+                screen_error = type(exc).__name__
+
     return {
         "ok": True,
         "window_title": title,
@@ -800,7 +854,12 @@ def get_active_window_context(
         "clipboard_included": bool(include_clipboard and clip_preview),
         "clipboard_preview": clip_preview,
         "clipboard_had_secret": clip_redacted,
-        "screenshot_captured": False,
+        "edge_tabs": edge_tabs,
+        "edge_status": edge_status,
+        "screenshot_captured": screenshot_captured,
+        "screen_summary": screen_summary,
+        "screen_had_secret": screen_had_secret,
+        "screen_error": screen_error,
         "credentials_exposed": False,
     }
 

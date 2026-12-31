@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 100 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 101 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -111,7 +111,8 @@ PROMPT INDEX
 [#097] 27-12-2026 | L818    | Fix Chained Math Self-Check False Positive (4·7+5 = 28+5 = 33)
 [#098] 27-12-2026 | L824    | Fix Code Block Indentation Stripping in quality.py & Stale Tray Diagnosis
 [#099] 29-12-2026 | L833    | P0/P1/P2 Depth, Reliability, Sandbox Verifier, Hybrid RRF & Memory API
-[#100] 31-12-2026 | L840    | Tactical Intelligence Wiring, Protocols, Watchdog & Live Eval 22/28→27/28
+[#100] 31-12-2026 | L841    | Tactical Intelligence Wiring, Protocols, Watchdog & Live Eval 22/28→27/28
+[#101] 31-12-2026 | L849    | Deep Context, Closed-Loop Repo Coding, Watches, Bridge & E2E Eval 16/16
 
 ============================================================
 PROMPT LOG
@@ -844,3 +845,11 @@ CHANGE:
   - Added normalize_ascii_punct() in quality.py and wired into run_quality_control(), orchestrator.self_check_response(), and tests/eval_live_capabilities.py. Raised eval budgets (2200 coding / 1200 other) and tightened direct-refusal prompt: live re-run scored 27/28 (96.4%, 8/8 coding sandbox-verified, 5/5 math, 4/4 multi-turn, 4/4 contradiction, 3/3 tool grounding, 3/4 abstention, 0 truncations, 0 HTTP 429s).
   - Added get_active_window_context(), get_hardware_telemetry() (psutil + nvidia-smi), and read-only run_security_watchdog() in diagnostics.py; registered workflow handlers and named protocols (status, dev, study, security, approval-gated lockdown) in ultron_core.py.
   - Wired opt-in auto_verify_code, verify code, diagnose clipboard, morning briefing, undo timeline/preview/checked undo, latency stats (TurnTelemetry.self_check_ms/verify_ms + rolling_percentiles aliases), active window, gpu status, security watchdog, and protocols in brain.py. Added tests/test_tactical_intelligence.py; zero Codex-owned files modified.
+
+[#101] Deep Context, Closed-Loop Repo Coding, Watches, Bridge & E2E Eval 16/16 (31-12-2026)
+PROMPT: Do all three: Codex handoff prompt + harder end-to-end Brain.process() benchmark & closed-loop repo coding/Edge+vision context + quiet-hours background watches & authenticated phone companion bridge.
+CHANGE:
+  - Fixed two latent crashes in vision.py (take_screenshot -> capture_screenshot + file_path; ocr_image str|dict handling) and extended get_active_window_context() with optional Edge CDP tab read + consent-gated secret-redacted screen OCR (active window --screen).
+  - Added AgentBuilder.run_closed_loop_patch() (preview-first diff, allowlist-checked, test run + 1 retry + checked rollback; wired as repo patch preview) and fixed two real bugs: apply_proposed_files() now records written_sha256 for real drift checks, and run_project_tests() passes -B to avoid stale .pyc hits on fast edits.
+  - Added is_quiet_hours(), is_fullscreen_app_active(), and BackgroundWatchCoordinator in awareness.py (diff-based security watchdog, Git transitions, ProactiveMonitor, WebsiteMonitor, cooldown dedupe; watch status/check) plus CrossDeviceBridgeServer in cross_device.py (localhost/VPN-only, scoped Bearer/HMAC auth, never auto-approves lockdown; bridge status).
+  - Added 16-case tests/eval_e2e_brain.py (--offline default 16/16 100%, opt-in --live) and tests/test_e2e_and_bridge.py. Ready-to-paste Codex UI/voice prompt delivered in response; zero Codex-owned files modified.

@@ -2049,18 +2049,34 @@ class UltronBrain:
                 lines.append(f"- `{st_name}`: p50=`{vals['p50']} ms`, p95=`{vals['p95']} ms` (n={int(vals['count'])})")
             return BrainResponse(reply="\n".join(lines), certainty="verified")
 
-        if re.match(r"^(?:what\s+am\s+i\s+looking\s+at|active\s+window(?:\s+context)?|context\s+snapshot)[?.! ]*$", low):
+        m_ctx = re.match(r"^(?:what\s+am\s+i\s+looking\s+at|active\s+window(?:\s+context)?|context\s+snapshot)(\s+--screen)?[?.! ]*$", stripped, re.IGNORECASE)
+        if m_ctx:
             from ultron.core.diagnostics import get_active_window_context
 
-            ctx = get_active_window_context(include_clipboard=True)
+            want_screen = bool(m_ctx.group(1))
+            ctx = get_active_window_context(
+                include_clipboard=True,
+                include_edge_tab=True,
+                include_screen_ocr=want_screen,
+                permission_granted=want_screen,
+                vision_engine=getattr(self, "vision", None),
+            )
             lines = [
-                "**Active Window Context** (`screenshot_captured: False`, `credentials_exposed: False`)",
+                f"**Active Window Context** (`screenshot_captured: {ctx.get('screenshot_captured', False)}`, `credentials_exposed: False`)",
                 f"- **Window**: {ctx.get('window_title') or '(unavailable)'}",
                 f"- **Process**: `{ctx.get('process_name') or 'unknown'}` (PID `{ctx.get('pid')}`, RAM `{ctx.get('process_ram_mb')} MB`)",
             ]
+            if ctx.get("edge_tabs"):
+                t0 = ctx["edge_tabs"][0]
+                lines.append(f"- **Edge active tab**: {t0['title'] or 'Untitled'} (`{t0['url']}`)")
             if ctx.get("clipboard_included"):
                 note = " *(secrets redacted)*" if ctx.get("clipboard_had_secret") else ""
                 lines.append(f"- **Clipboard**{note}: `{str(ctx['clipboard_preview'])[:240]}`")
+            if ctx.get("screen_summary"):
+                snote = " *(secrets redacted)*" if ctx.get("screen_had_secret") else ""
+                lines.append(f"- **Screen OCR**{snote}: `{str(ctx['screen_summary'])[:320]}`")
+            elif ctx.get("screen_error"):
+                lines.append(f"- **Screen OCR**: {ctx['screen_error']}")
             return BrainResponse(reply="\n".join(lines), certainty="verified")
 
         if re.match(r"^(?:gpu\s+status|hardware\s+telemetry|system\s+telemetry|why\s+is\s+my\s+laptop\s+lagging|what\s+is\s+eating\s+my\s+ram|what'?s\s+eating\s+my\s+ram)[?.! ]*$", low):
@@ -2133,6 +2149,68 @@ class UltronBrain:
                     completion_status="error",
                 )
             return BrainResponse(reply=f"**Protocol `{pres['protocol']}` Complete:**\n```json\n{json.dumps(pres, indent=2, default=str)[:3500]}\n```", certainty="verified")
+
+        if re.match(r"^(?:watch\s+status|background\s+watch\s+status)[?.! ]*$", low):
+            from ultron.core.awareness import BackgroundWatchCoordinator
+
+            wc = getattr(self, "_watch_coordinator", None)
+            if wc is None:
+                aw_cfg = getattr(self.config, "awareness", None)
+                roots = [Path(r)] if (r := self._default_self_directory()) else []
+                wc = BackgroundWatchCoordinator(
+                    proactive=getattr(self, "proactive", None),
+                    website_monitor=getattr(core, "website_monitor", None),
+                    workspace_roots=roots,
+                    quiet_start_hour=int(getattr(aw_cfg, "quiet_start_hour", 22) or 22),
+                    quiet_end_hour=int(getattr(aw_cfg, "quiet_end_hour", 7) or 7),
+                )
+                self._watch_coordinator = wc
+            return BrainResponse(reply=f"**Background Watch Status:**\n```json\n{json.dumps(wc.status(), indent=2)}\n```", certainty="verified")
+
+        if re.match(r"^(?:watch\s+check|run\s+watch\s+tick|check\s+watches)(\s+--force)?[?.! ]*$", low):
+            from ultron.core.awareness import BackgroundWatchCoordinator
+
+            force_w = "--force" in low
+            wc = getattr(self, "_watch_coordinator", None)
+            if wc is None:
+                aw_cfg = getattr(self.config, "awareness", None)
+                roots = [Path(r)] if (r := self._default_self_directory()) else []
+                wc = BackgroundWatchCoordinator(
+                    proactive=getattr(self, "proactive", None),
+                    website_monitor=getattr(core, "website_monitor", None),
+                    workspace_roots=roots,
+                    quiet_start_hour=int(getattr(aw_cfg, "quiet_start_hour", 22) or 22),
+                    quiet_end_hour=int(getattr(aw_cfg, "quiet_end_hour", 7) or 7),
+                )
+                self._watch_coordinator = wc
+            wres = wc.tick(force=force_w)
+            return BrainResponse(reply=f"**Background Watch Check:**\n```json\n{json.dumps(wres, indent=2, default=str)[:3000]}\n```", certainty="verified")
+
+        if re.match(r"^(?:bridge\s+status|companion\s+bridge\s+status)[?.! ]*$", low):
+            devs = core.cross_device.list_devices()
+            active_d = [d for d in devs if not d.get("revoked")]
+            return BrainResponse(
+                reply=(
+                    f"**Cross-Device Bridge Foundation** (`localhost/VPN-only`, `credentials_exposed: False`)\n"
+                    f"- **Registered devices**: `{len(devs)}` (`{len(active_d)}` active)\n"
+                    f"- **Routes**: `/api/bridge/health`, `/api/bridge/status`, `/api/bridge/memory/search`, `/api/bridge/chat`, `/api/bridge/protocol` (never auto-approves `lockdown`)."
+                ),
+                certainty="verified",
+            )
+
+        m_rpatch = re.match(r"^repo\s+patch\s+preview\s+(.+?)\s*::\s*(.+)$", stripped, re.IGNORECASE)
+        if m_rpatch:
+            target_raw, req_txt = m_rpatch.group(1).strip().strip('"'), m_rpatch.group(2).strip()
+            auth, err = self.fs._authorize_path(target_raw)
+            if err or auth is None:
+                return BrainResponse(reply=str((err or {}).get("error") or "Path outside approved roots."), error_kind="permission_denied")
+            pres = self.butler.agent.run_closed_loop_patch(
+                auth,
+                req_txt,
+                apply_changes=False,
+                allow_roots=[str(auth)],
+            )
+            return BrainResponse(reply=f"**Repo Patch Preview (no files modified):**\n```json\n{json.dumps(pres, indent=2, default=str)[:3500]}\n```", certainty="verified")
         return None
 
     def _is_filesystem_tool_prompt(self, text: str) -> bool:
