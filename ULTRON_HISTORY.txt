@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 101 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 102 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -112,7 +112,8 @@ PROMPT INDEX
 [#098] 27-12-2026 | L824    | Fix Code Block Indentation Stripping in quality.py & Stale Tray Diagnosis
 [#099] 29-12-2026 | L833    | P0/P1/P2 Depth, Reliability, Sandbox Verifier, Hybrid RRF & Memory API
 [#100] 31-12-2026 | L841    | Tactical Intelligence Wiring, Protocols, Watchdog & Live Eval 22/28→27/28
-[#101] 31-12-2026 | L849    | Deep Context, Closed-Loop Repo Coding, Watches, Bridge & E2E Eval 16/16
+[#101] 31-12-2026 | L850    | Deep Context, Closed-Loop Repo Coding, Watches, Bridge & E2E Eval 16/16
+[#102] 31-12-2026 | L858    | SymPy Solver, Temporal KG, Sleep Cycle, Playbooks, Calibration & Critic Loop
 
 ============================================================
 PROMPT LOG
@@ -853,3 +854,11 @@ CHANGE:
   - Added AgentBuilder.run_closed_loop_patch() (preview-first diff, allowlist-checked, test run + 1 retry + checked rollback; wired as repo patch preview) and fixed two real bugs: apply_proposed_files() now records written_sha256 for real drift checks, and run_project_tests() passes -B to avoid stale .pyc hits on fast edits.
   - Added is_quiet_hours(), is_fullscreen_app_active(), and BackgroundWatchCoordinator in awareness.py (diff-based security watchdog, Git transitions, ProactiveMonitor, WebsiteMonitor, cooldown dedupe; watch status/check) plus CrossDeviceBridgeServer in cross_device.py (localhost/VPN-only, scoped Bearer/HMAC auth, never auto-approves lockdown; bridge status).
   - Added 16-case tests/eval_e2e_brain.py (--offline default 16/16 100%, opt-in --live) and tests/test_e2e_and_bridge.py. Ready-to-paste Codex UI/voice prompt delivered in response; zero Codex-owned files modified.
+
+[#102] SymPy Solver, Temporal KG, Sleep Cycle, Playbooks, Calibration & Critic Loop (31-12-2026)
+PROMPT: Do things that you can do now to improve ULTRON's mental capability (without adding new API keys or local models).
+CHANGE:
+  - Added run_critic_verify_pass() in orchestrator.py (deterministic checks + adversarial JSON critic + 1 verified revision; critic check). Live Groq smoke test caught and fixed a binary_search lo<hi bug end-to-end.
+  - Added AST-allowlisted solve_exact_math_problem() (SymPy equations, systems, combinatorics, derivatives, integrals; solve exact) and DomainCalibrationTracker (domain_outcomes table, populated by verify code; metacognition stats) in planning.py.
+  - Added additive temporal KG columns (valid_from/valid_to/superseded_by), upsert_temporal_relation(), relation_timeline() (kg timeline), and idempotent consolidate_memory() sleep cycle (merges duplicate memories preserving pinned/hits, zero archive deletion, skips secrets; consolidate memory) in knowledge_graph.py.
+  - Added experience_playbooks table + save/retrieve/outcome/distill helpers in learning.py (save playbook, playbooks), wrapped all new SQLite handles in contextlib.closing() to eliminate WinError 32, and added tests/test_mental_capabilities.py (54/54 tests green, 16/16 offline e2e eval green). Zero Codex-owned files modified.

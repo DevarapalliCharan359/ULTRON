@@ -2029,6 +2029,15 @@ class UltronBrain:
                 timeout_sec=float(getattr(self.config.ai, "code_verify_timeout_sec", 10.0) or 10.0),
                 allow_execution=True,
             )
+            if vr.executed:
+                try:
+                    from ultron.core.planning import DomainCalibrationTracker
+
+                    DomainCalibrationTracker(self.butler.memory.db_path).record_outcome(
+                        "coding", ok=bool(vr.ok), source="verify_code"
+                    )
+                except Exception:
+                    pass
             detail = (vr.stderr or vr.stdout or "").strip()[:1200]
             msg = f"**Sandbox Code Verification:** `{vr.badge}` (`{vr.duration_ms} ms`)"
             if detail and not vr.ok:
@@ -2211,6 +2220,93 @@ class UltronBrain:
                 allow_roots=[str(auth)],
             )
             return BrainResponse(reply=f"**Repo Patch Preview (no files modified):**\n```json\n{json.dumps(pres, indent=2, default=str)[:3500]}\n```", certainty="verified")
+
+        # 10. Mental Capability Commands: SymPy Exact Solver, Temporal KG, Sleep Consolidation, Playbooks, Calibration, Critic
+        m_sym = re.match(r"^(?:solve\s+exact|exact\s+solve|sympy)\s+(.+)$", stripped, re.IGNORECASE)
+        if m_sym:
+            from ultron.core.planning import solve_exact_math_problem
+
+            sr = solve_exact_math_problem(m_sym.group(1).strip())
+            if not sr.get("ok"):
+                return BrainResponse(reply=f"Exact solver error: {sr.get('error', 'invalid expression')}", error_kind="solver_error", completion_status="error")
+            extra = f" (`≈ {sr['numeric']}`)" if sr.get("numeric") and sr["numeric"] != sr["result"] else ""
+            return BrainResponse(reply=f"**Exact Solver (`sympy` / `{sr['kind']}`):** `{sr['result']}`{extra}", certainty="verified")
+
+        m_kgt = re.match(r"^kg\s+timeline\s+(.+)$", stripped, re.IGNORECASE)
+        if m_kgt:
+            subj = m_kgt.group(1).strip()
+            tl = core.kg.relation_timeline(subj)
+            if not tl:
+                return BrainResponse(reply=f"No temporal knowledge-graph history found for `{subj}`.")
+            lines = [f"**Knowledge Graph Timeline for `{subj}` ({len(tl)}):**"]
+            for it in tl:
+                st_lbl = "ACTIVE" if it["active"] else f"superseded by #{it['superseded_by']}"
+                lines.append(f"- **#{it['id']}** `{it['predicate']}` → `{it['object']}` [{st_lbl}] (`{it['valid_from']}`)")
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        if re.match(r"^(?:consolidate\s+memory|memory\s+sleep\s+cycle|run\s+sleep\s+cycle)[?.! ]*$", low):
+            cres = core.kg.consolidate_memory(self.butler.memory)
+            return BrainResponse(
+                reply=(
+                    f"**Memory Consolidation Complete** (`archive_deleted: {cres['archive_deleted']}`)\n"
+                    f"- **Duplicates merged**: `{cres['duplicates_merged']}` | **Temporal KG facts promoted**: `{cres['kg_promoted']}` | **Secrets skipped**: `{cres['secrets_skipped']}`"
+                ),
+                certainty="verified",
+            )
+
+        m_pb_save = re.match(r"^save\s+playbook\s+(.+?)\s*=>\s*(.+)$", stripped, re.IGNORECASE)
+        if m_pb_save:
+            pbr = self.butler.learning.save_playbook(m_pb_save.group(1).strip(), m_pb_save.group(2).strip(), verified=True, source="user_manual")
+            if not pbr.get("ok"):
+                return BrainResponse(reply=str(pbr.get("error") or "Failed to save playbook."), error_kind="playbook_error")
+            return BrainResponse(reply=f"Saved verified playbook `#{pbr['id']}` for `{pbr['problem_signature']}`.", certainty="verified")
+
+        m_pb_list = re.match(r"^(?:list\s+)?playbooks?(?:\s+(.+))?[?.! ]*$", stripped, re.IGNORECASE)
+        if m_pb_list and not re.match(r"^(?:explain|what\s+is|how\s+do)", low):
+            q = (m_pb_list.group(1) or "").strip()
+            pbs = self.butler.learning.retrieve_playbooks(q, limit=8)
+            if not pbs:
+                return BrainResponse(reply="No matching procedural playbooks saved yet.")
+            lines = [f"**Procedural Playbooks ({len(pbs)}):**"]
+            for pb in pbs:
+                vtag = "verified" if pb.get("verified") else "draft"
+                lines.append(f"- **#{pb['id']}** [{vtag}, ok={pb.get('success_count', 0)}] `{pb['problem_signature']}` → {pb['strategy'][:160]}")
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        if re.match(r"^(?:metacognition(?:\s+stats)?|calibration\s+stats|domain\s+accuracy)[?.! ]*$", low):
+            from ultron.core.planning import DomainCalibrationTracker
+
+            cal = DomainCalibrationTracker(self.butler.memory.db_path).summary()
+            doms = cal.get("domains") or {}
+            if not doms:
+                return BrainResponse(reply="No empirical domain outcomes recorded yet (populated by `verify code` and user corrections).")
+            lines = ["**Domain Accuracy Calibration:**"]
+            for dname, dstat in doms.items():
+                flag = " **[WEAK — verify with tools]**" if dstat["weak"] else ""
+                lines.append(f"- `{dname}`: `{dstat['passed']}/{dstat['total']}` ({dstat['accuracy_pct']}%){flag}")
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        if re.match(r"^(?:critic\s+check|verify\s+last\s+answer|adversarial\s+review)[?.! ]*$", low):
+            from ultron.core.orchestrator import run_critic_verify_pass
+
+            last_asst = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant"), "")
+            last_usr = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "user"), "")
+            if not last_asst:
+                return BrainResponse(reply="No recent assistant response available to review.")
+            cr = run_critic_verify_pass(
+                last_asst,
+                user_text=last_usr,
+                llm_router=(self.butler.llm if self.butler.llm.has_fast_llm() else None),
+                allow_code_exec=True,
+                code_timeout_sec=float(getattr(self.config.ai, "code_verify_timeout_sec", 10.0) or 10.0),
+            )
+            status_lbl = "PASSED" if cr["critic_passed"] else "DEFECTS FOUND"
+            out = f"**Critic Verification (`{status_lbl}`, revised=`{cr['revised']}`, critic_ran=`{cr['critic_ran']}`)**"
+            if cr.get("defects"):
+                out += "\n- " + "\n- ".join(str(d)[:220] for d in cr["defects"][:6])
+            if cr.get("revised"):
+                out += "\n\n**Revised Answer:**\n" + cr["final_text"]
+            return BrainResponse(reply=out, certainty=("verified" if cr["critic_passed"] else "uncertain"))
         return None
 
     def _is_filesystem_tool_prompt(self, text: str) -> bool:

@@ -52,6 +52,111 @@ class LearningEngine:
         self._jobs: dict[str, dict[str, Any]] = {}
         self.last_sources: list[dict[str, Any]] = []
         self.knowledge_graph: Any = None
+        self._init_playbook_schema()
+
+    def _init_playbook_schema(self) -> None:
+        import sqlite3
+        from contextlib import closing
+
+        db_p = getattr(self.memory, "db_path", None)
+        if not db_p:
+            return
+        with closing(sqlite3.connect(str(db_p), timeout=15.0)) as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS experience_playbooks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    problem_signature TEXT NOT NULL,
+                    strategy TEXT NOT NULL,
+                    tags_json TEXT DEFAULT '[]',
+                    verified INTEGER DEFAULT 0,
+                    success_count INTEGER DEFAULT 0,
+                    fail_count INTEGER DEFAULT 0,
+                    source TEXT DEFAULT 'manual',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.commit()
+
+    def save_playbook(
+        self,
+        problem_signature: str,
+        strategy: str,
+        *,
+        tags: list[str] | None = None,
+        verified: bool = False,
+        source: str = "manual",
+    ) -> dict[str, Any]:
+        """Persist a reusable problem-solving heuristic (blocks credentials/secrets)."""
+        import sqlite3
+        from ultron.core.safety import has_literal_secret
+
+        prob = re.sub(r"\s+", " ", (problem_signature or "").strip())[:240]
+        strat = (strategy or "").strip()[:1200]
+        if not prob or not strat:
+            return {"ok": False, "error": "Both problem signature and strategy are required."}
+        if _looks_like_secret(prob) or _looks_like_secret(strat) or has_literal_secret(prob) or has_literal_secret(strat):
+            return {"ok": False, "error": "Refused to store potential secret inside playbook."}
+        now = _utc_now()
+        clean_tags = sorted({str(t).strip().lower()[:32] for t in (tags or []) if str(t).strip()})
+        with __import__("contextlib").closing(sqlite3.connect(str(self.memory.db_path), timeout=15.0)) as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO experience_playbooks(problem_signature, strategy, tags_json, verified, success_count, fail_count, source, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
+                """,
+                (prob, strat, json.dumps(clean_tags), 1 if verified else 0, 1 if verified else 0, source[:40], now, now),
+            )
+            pid = int(cur.lastrowid)
+            conn.commit()
+        return {"ok": True, "id": pid, "problem_signature": prob, "strategy": strat, "tags": clean_tags, "verified": bool(verified)}
+
+    def retrieve_playbooks(self, query: str = "", *, limit: int = 3) -> list[dict[str, Any]]:
+        """Retrieve relevant reusable playbooks ranked by token overlap, verification, and success count."""
+        import sqlite3
+
+        q_tokens = set(re.findall(r"[a-z0-9_]{3,}", (query or "").lower()))
+        with __import__("contextlib").closing(sqlite3.connect(str(self.memory.db_path), timeout=15.0)) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = [dict(r) for r in conn.execute("SELECT * FROM experience_playbooks ORDER BY verified DESC, success_count DESC, id DESC LIMIT 100").fetchall()]
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for r in rows:
+            tags = json.loads(r.get("tags_json") or "[]")
+            hay_tokens = set(re.findall(r"[a-z0-9_]{3,}", f"{r['problem_signature']} {r['strategy']} {' '.join(tags)}".lower()))
+            overlap = len(q_tokens & hay_tokens) if q_tokens else 1
+            if q_tokens and overlap == 0:
+                continue
+            score = overlap * 2.0 + (1.5 if r.get("verified") else 0.0) + min(3.0, int(r.get("success_count") or 0) * 0.4) - min(2.0, int(r.get("fail_count") or 0) * 0.5)
+            scored.append((score, {**r, "tags": tags, "verified": bool(r.get("verified")), "score": round(score, 2)}))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [item for _, item in scored[: max(1, min(20, int(limit or 3)))]]
+
+    def record_playbook_outcome(self, playbook_id: int, *, ok: bool) -> dict[str, Any]:
+        import sqlite3
+
+        col = "success_count" if ok else "fail_count"
+        with __import__("contextlib").closing(sqlite3.connect(str(self.memory.db_path), timeout=15.0)) as conn:
+            cur = conn.execute(f"UPDATE experience_playbooks SET {col}={col}+1, updated_at=? WHERE id=?", (_utc_now(), int(playbook_id)))
+            conn.commit()
+        return {"ok": cur.rowcount > 0, "id": int(playbook_id)}
+
+    def distill_playbook_from_correction(
+        self,
+        correction_text: str,
+        *,
+        prev_user: str = "",
+        prev_assistant: str = "",
+    ) -> dict[str, Any]:
+        """Convert a user correction into a concise reusable procedural playbook."""
+        sig = (prev_user or correction_text).strip()[:160]
+        strat = re.sub(r"^(?:correction\s*:|no[,\s]+actually\s+)", "", (correction_text or "").strip(), flags=re.IGNORECASE).strip()
+        if not strat:
+            return {"ok": False, "error": "Empty correction."}
+        tags = extract_message_topics(f"{sig} {strat}", max_topics=3)
+        return self.save_playbook(sig, strat, tags=tags, verified=False, source="user_correction")
 
     def attach_knowledge_graph(self, kg: Any) -> None:
         """Attach an optional KnowledgeGraph instance for automatic triple extraction."""
