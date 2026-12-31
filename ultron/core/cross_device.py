@@ -204,3 +204,161 @@ class CrossDeviceAuthManager:
             }
             for r in rows
         ]
+
+
+class CrossDeviceBridgeServer:
+    """Scoped, authenticated localhost/VPN-only HTTP bridge for phone/companion clients.
+
+    Refuses public binds (0.0.0.0), enforces constant-time bearer/session token checks per route scope,
+    never exposes token hashes or secrets, and never auto-approves consequential protocols like lockdown.
+    """
+
+    def __init__(
+        self,
+        auth: CrossDeviceAuthManager,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 51792,
+        allow_vpn_private: bool = False,
+        chat_handler: Any = None,
+        status_handler: Any = None,
+        memory_search_handler: Any = None,
+        protocol_handler: Any = None,
+    ) -> None:
+        ok_host, reason = is_safe_bind_host(host, allow_vpn_private=allow_vpn_private)
+        if not ok_host:
+            raise ValueError(reason)
+        self.auth = auth
+        self.host = host
+        self.port = int(port)
+        self.bind_mode = reason
+        self.chat_handler = chat_handler
+        self.status_handler = status_handler
+        self.memory_search_handler = memory_search_handler
+        self.protocol_handler = protocol_handler
+        self._server: Any = None
+        self._thread: Any = None
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def _authenticate(self, auth_header: str, *, required_scope: str) -> dict[str, Any]:
+        hdr = (auth_header or "").strip()
+        if not hdr.lower().startswith("bearer "):
+            return {"ok": False, "error": "Missing Bearer token."}
+        tok = hdr[7:].strip()
+        if "." in tok:
+            return self.auth.verify_session_token(tok, required_scope=required_scope)
+        return self.auth.verify_device_token(tok, required_scope=required_scope)
+
+    def start(self) -> str:
+        import threading
+        import urllib.parse
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        bridge = self
+
+        class _Handler(BaseHTTPRequestHandler):
+            def log_message(self, _fmt: str, *_args: Any) -> None:
+                return
+
+            def _send_json(self, code: int, payload: dict[str, Any]) -> None:
+                body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _read_json(self) -> dict[str, Any]:
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    return {}
+                if length <= 0 or length > 65536:
+                    return {}
+                try:
+                    data = json.loads(self.rfile.read(length).decode("utf-8"))
+                    return data if isinstance(data, dict) else {}
+                except Exception:
+                    return {}
+
+            def do_GET(self) -> None:
+                parsed = urllib.parse.urlparse(self.path)
+                path = parsed.path
+                if path == "/api/bridge/health":
+                    self._send_json(200, {"ok": True, "service": "ultron-bridge", "bind_mode": bridge.bind_mode})
+                    return
+                if path == "/api/bridge/status":
+                    auth_res = bridge._authenticate(self.headers.get("Authorization", ""), required_scope="system_read")
+                    if not auth_res.get("ok"):
+                        self._send_json(401 if "scope" not in str(auth_res.get("error", "")).lower() else 403, auth_res)
+                        return
+                    data = bridge.status_handler() if bridge.status_handler else {"ok": True, "devices": len(bridge.auth.list_devices())}
+                    self._send_json(200, {**dict(data), "credentials_exposed": False})
+                    return
+                if path == "/api/bridge/memory/search":
+                    auth_res = bridge._authenticate(self.headers.get("Authorization", ""), required_scope="read_memory")
+                    if not auth_res.get("ok"):
+                        self._send_json(401 if "scope" not in str(auth_res.get("error", "")).lower() else 403, auth_res)
+                        return
+                    q = (urllib.parse.parse_qs(parsed.query).get("q") or [""])[0].strip()
+                    items = bridge.memory_search_handler(q) if bridge.memory_search_handler else []
+                    self._send_json(200, {"ok": True, "query": q, "items": list(items)[:25], "credentials_exposed": False})
+                    return
+                self._send_json(404, {"ok": False, "error": "Not found."})
+
+            def do_POST(self) -> None:
+                parsed = urllib.parse.urlparse(self.path)
+                path = parsed.path
+                if path == "/api/bridge/chat":
+                    auth_res = bridge._authenticate(self.headers.get("Authorization", ""), required_scope="chat")
+                    if not auth_res.get("ok"):
+                        self._send_json(401 if "scope" not in str(auth_res.get("error", "")).lower() else 403, auth_res)
+                        return
+                    body = self._read_json()
+                    msg = str(body.get("message") or "").strip()
+                    if not msg:
+                        self._send_json(400, {"ok": False, "error": "Missing message."})
+                        return
+                    if not bridge.chat_handler:
+                        self._send_json(503, {"ok": False, "error": "Chat handler not attached."})
+                        return
+                    res = bridge.chat_handler(msg, auth_res["device_id"])
+                    self._send_json(200, {**dict(res), "credentials_exposed": False})
+                    return
+                if path == "/api/bridge/protocol":
+                    auth_res = bridge._authenticate(self.headers.get("Authorization", ""), required_scope="automation")
+                    if not auth_res.get("ok"):
+                        self._send_json(401 if "scope" not in str(auth_res.get("error", "")).lower() else 403, auth_res)
+                        return
+                    body = self._read_json()
+                    name = str(body.get("name") or "").strip()
+                    if not name:
+                        self._send_json(400, {"ok": False, "error": "Missing protocol name."})
+                        return
+                    if not bridge.protocol_handler:
+                        self._send_json(503, {"ok": False, "error": "Protocol handler not attached."})
+                        return
+                    # Remote bridge requests NEVER auto-approve consequential protocols (e.g. lockdown)
+                    res = bridge.protocol_handler(name, False)
+                    code = 403 if res.get("requires_approval") else (200 if res.get("ok") else 400)
+                    self._send_json(code, {**dict(res), "credentials_exposed": False})
+                    return
+                self._send_json(404, {"ok": False, "error": "Not found."})
+
+        self._server = ThreadingHTTPServer((self.host, self.port), _Handler)
+        self.port = int(self._server.server_address[1])
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return self.url
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None

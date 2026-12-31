@@ -20,6 +20,7 @@ and existing UI interfaces — zero monolithic rewrites, zero local models/Ollam
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,10 @@ from ultron.core.diagnostics import (
     PredictiveDiagnostics,
     ProjectAnalyzer,
     SelfDiagnosticEngine,
+    diagnose_clipboard_or_screen,
+    get_active_window_context,
+    get_hardware_telemetry,
+    run_security_watchdog,
 )
 from ultron.core.knowledge_graph import KnowledgeGraph
 from ultron.core.orchestrator import EventBus, ExecutionDecision, UltronOrchestrator, self_check_response
@@ -131,10 +136,106 @@ class UltronCore:
             "website_check",
             lambda p: self.website_monitor.check_site(int(p.get("site_id", 0))),
         )
+        self.workflows.register_handler("hardware_telemetry", lambda _p: get_hardware_telemetry())
+        self.workflows.register_handler("security_watchdog", lambda _p: run_security_watchdog())
+        self.workflows.register_handler("active_context", lambda p: get_active_window_context(include_clipboard=bool(p.get("include_clipboard", False))))
+        self.workflows.register_handler("clipboard_diagnose", lambda p: diagnose_clipboard_or_screen(clipboard_text=str(p.get("clipboard_text") or "")))
+        self.workflows.register_handler(
+            "git_health",
+            lambda p: __import__("ultron.core.awareness", fromlist=["read_git_workspace_health"]).read_git_workspace_health(p.get("path") or Path.cwd()),
+        )
+        self.workflows.register_handler(
+            "morning_briefing",
+            lambda p: __import__("ultron.core.awareness", fromlist=["build_unified_briefing"]).build_unified_briefing(
+                task_manager=self.task_manager,
+                memory=self.memory,
+                workspace_roots=p.get("workspace_roots") or [Path.cwd()],
+                voice_mode=bool(p.get("voice_mode", False)),
+            ),
+        )
 
         # Wire KnowledgeGraph into LearningEngine (additive, non-breaking)
         if self.learning is not None and hasattr(self.learning, "attach_knowledge_graph"):
             self.learning.attach_knowledge_graph(self.kg)
+
+    @staticmethod
+    def list_protocols() -> list[dict[str, Any]]:
+        """Return built-in JARVIS/FRIDAY/EDITH scene protocols (read-only except explicitly gated lockdown)."""
+        return [
+            {"name": "status", "description": "Core diagnostics, hardware/GPU telemetry, and Git workspace health.", "requires_approval": False},
+            {"name": "dev", "description": "Active window context, hardware/GPU headroom, and Git workspace health.", "requires_approval": False},
+            {"name": "study", "description": "Unified briefing with pending tasks, recurring issues, and calendar.", "requires_approval": False},
+            {"name": "security", "description": "Read-only listening ports, startup apps, Downloads signature audit, and clipboard secret check.", "requires_approval": False},
+            {"name": "lockdown", "description": "Security snapshot plus Windows workstation lock (requires explicit approval).", "requires_approval": True},
+        ]
+
+    def run_protocol(
+        self,
+        name: str,
+        *,
+        approved: bool = False,
+        workspace_roots: list[str | Path] | None = None,
+    ) -> dict[str, Any]:
+        """Execute a named built-in protocol safely with approval gating on consequential actions."""
+        key = re.sub(r"[\s_\-]+protocol$", "", (name or "").strip().lower()).strip()
+        roots = list(workspace_roots or [Path.cwd()])
+        if key == "status":
+            from ultron.core.awareness import read_git_workspace_health
+
+            return {
+                "ok": True,
+                "protocol": "status",
+                "hardware": get_hardware_telemetry(top_n=3),
+                "git": [read_git_workspace_health(r) for r in roots],
+                "diagnostics_overall": self.diagnostics.run_report().get("overall_status", "unknown"),
+            }
+        if key == "dev":
+            from ultron.core.awareness import read_git_workspace_health
+
+            return {
+                "ok": True,
+                "protocol": "dev",
+                "active_window": get_active_window_context(include_clipboard=False),
+                "hardware": get_hardware_telemetry(top_n=5),
+                "git": [read_git_workspace_health(r) for r in roots],
+            }
+        if key == "study":
+            from ultron.core.awareness import build_unified_briefing
+
+            return {
+                "ok": True,
+                "protocol": "study",
+                "briefing": build_unified_briefing(
+                    task_manager=self.task_manager,
+                    memory=self.memory,
+                    workspace_roots=roots,
+                ),
+            }
+        if key == "security":
+            return {
+                "ok": True,
+                "protocol": "security",
+                "watchdog": run_security_watchdog(),
+            }
+        if key == "lockdown":
+            if not approved:
+                return {
+                    "ok": False,
+                    "protocol": "lockdown",
+                    "requires_approval": True,
+                    "error": "Lockdown protocol locks the Windows workstation and requires explicit approval.",
+                }
+            watchdog = run_security_watchdog(check_downloads=False)
+            locked = False
+            try:
+                import ctypes, os
+
+                if os.name == "nt":
+                    locked = bool(ctypes.windll.user32.LockWorkStation())
+            except Exception:
+                locked = False
+            return {"ok": locked, "protocol": "lockdown", "workstation_locked": locked, "watchdog": watchdog}
+        return {"ok": False, "error": f"Unknown protocol '{name}'. Available: status, dev, study, security, lockdown."}
 
     def plan_and_route(
         self,
@@ -282,12 +383,20 @@ class UltronCore:
             "transformers": "transformers_model",
         }
         active_model = str(getattr(self.config.ai, model_attr_map.get(prov, ""), "") or getattr(self.config.ai, "groq_model", ""))
+        runtime_status: dict[str, Any] = {}
+        try:
+            from ultron.core.runtime_info import get_runtime_tracker
+
+            runtime_status = get_runtime_tracker().emit_update_if_stale(self.events)
+        except Exception:
+            pass
         return {
             "ok": True,
             "core_ready": True,
             "provider": prov,
             "model": active_model,
             "local_models_enabled": False,
+            "runtime": runtime_status,
             "knowledge_graph": self.kg.stats(),
             "tasks": {
                 "pending": len(self.task_manager.list_tasks(state="pending")),

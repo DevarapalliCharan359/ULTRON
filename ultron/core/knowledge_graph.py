@@ -211,6 +211,14 @@ class KnowledgeGraph:
                 );
                 """
             )
+            # Additive temporal migration (zero data loss on existing ultron.db files)
+            cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(kg_relations)").fetchall()}
+            if "valid_from" not in cols:
+                conn.execute("ALTER TABLE kg_relations ADD COLUMN valid_from TEXT DEFAULT ''")
+            if "valid_to" not in cols:
+                conn.execute("ALTER TABLE kg_relations ADD COLUMN valid_to TEXT DEFAULT ''")
+            if "superseded_by" not in cols:
+                conn.execute("ALTER TABLE kg_relations ADD COLUMN superseded_by INTEGER DEFAULT 0")
 
     def upsert_entity(
         self,
@@ -353,6 +361,181 @@ class KnowledgeGraph:
             "origin": origin,
             "reliability": rel_score,
             "contradictions": conflicts_found,
+        }
+
+    def upsert_temporal_relation(
+        self,
+        subject: str,
+        predicate: str,
+        obj: str,
+        *,
+        subject_type: str = "concept",
+        object_type: str = "concept",
+        origin: str = "explicit",
+        scope: str = "general",
+        source_type: str = "user_taught",
+        source_ref: str = "",
+        confidence: float = 0.85,
+    ) -> dict[str, Any]:
+        """Insert a fact as currently valid, marking prior different active facts for (subject, predicate) historical."""
+        clean_pred = re.sub(r"[^a-z0-9_]+", "_", (predicate or "").strip().lower()).strip("_")
+        if not clean_pred:
+            return {"ok": False, "error": "Predicate cannot be empty."}
+        res = self.add_relation(
+            subject,
+            clean_pred,
+            obj,
+            subject_type=subject_type,
+            object_type=object_type,
+            origin=origin,
+            scope=scope,
+            source_type=source_type,
+            source_ref=source_ref,
+            confidence=confidence,
+            check_contradictions=False,
+        )
+        if not res.get("ok"):
+            return res
+        now = _utc_now()
+        new_id = int(res["id"])
+        superseded_ids: list[int] = []
+        with self._connect() as conn:
+            row = conn.execute("SELECT subject_id, object_id, valid_from FROM kg_relations WHERE id=?", (new_id,)).fetchone()
+            if row:
+                if not str(row["valid_from"] or "").strip():
+                    conn.execute("UPDATE kg_relations SET valid_from=?, valid_to='', superseded_by=0 WHERE id=?", (now, new_id))
+                old_rows = conn.execute(
+                    """
+                    SELECT id FROM kg_relations
+                    WHERE subject_id=? AND predicate=? AND id<>? AND COALESCE(valid_to, '') = '' AND object_id<>?
+                    """,
+                    (row["subject_id"], clean_pred, new_id, row["object_id"]),
+                ).fetchall()
+                for o in old_rows:
+                    oid = int(o["id"])
+                    conn.execute("UPDATE kg_relations SET valid_to=?, superseded_by=? WHERE id=?", (now, new_id, oid))
+                    superseded_ids.append(oid)
+        return {**res, "valid_from": now, "superseded_ids": superseded_ids}
+
+    def relation_timeline(self, subject: str, predicate: str = "", *, limit: int = 30) -> list[dict[str, Any]]:
+        """Return chronological active and historical relations for a subject (and optional predicate)."""
+        norm_s = _norm_key(subject)
+        if not norm_s:
+            return []
+        params: list[Any] = [norm_s]
+        pred_sql = ""
+        if (predicate or "").strip():
+            pred_sql = " AND r.predicate = ?"
+            params.append(re.sub(r"[^a-z0-9_]+", "_", predicate.strip().lower()).strip("_"))
+        params.append(max(1, min(100, int(limit))))
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT r.id, s.name AS subject, r.predicate, o.name AS object, r.source_type,
+                       r.confidence, r.created_at, COALESCE(r.valid_from, '') AS valid_from,
+                       COALESCE(r.valid_to, '') AS valid_to, COALESCE(r.superseded_by, 0) AS superseded_by
+                FROM kg_relations r
+                JOIN kg_entities s ON s.id = r.subject_id
+                JOIN kg_entities o ON o.id = r.object_id
+                WHERE s.norm_name = ?{pred_sql}
+                ORDER BY r.id ASC
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "subject": str(r["subject"]),
+                "predicate": str(r["predicate"]),
+                "object": str(r["object"]),
+                "source_type": str(r["source_type"]),
+                "confidence": float(r["confidence"]),
+                "valid_from": str(r["valid_from"] or r["created_at"]),
+                "valid_to": str(r["valid_to"]),
+                "superseded_by": int(r["superseded_by"] or 0),
+                "active": not bool(str(r["valid_to"] or "").strip()),
+            }
+            for r in rows
+        ]
+
+    def consolidate_memory(self, memory: Any, *, min_confidence: float = 0.75, max_promote: int = 30) -> dict[str, Any]:
+        """Idempotent 'sleep cycle' consolidating duplicate memories and promoting trusted facts to temporal KG.
+
+        Never deletes raw conversation archives (`messages`), corrections, or pinned facts.
+        """
+        duplicates_merged = 0
+        kg_promoted = 0
+        secrets_skipped = 0
+        mem_db = Path(getattr(memory, "db_path", self.db_path))
+
+        # 1. Merge exact duplicate (kind, topic, normalized_fact) rows in subconscious_memories
+        from contextlib import closing
+
+        with closing(sqlite3.connect(str(mem_db), timeout=15.0)) as conn:
+            conn.row_factory = sqlite3.Row
+            tbl = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='subconscious_memories'"
+            ).fetchone()
+            if tbl:
+                rows = [dict(r) for r in conn.execute("SELECT * FROM subconscious_memories ORDER BY COALESCE(pinned, 0) DESC, confidence DESC, id ASC").fetchall()]
+                groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+                for row in rows:
+                    key = (
+                        str(row.get("kind") or "").strip().lower(),
+                        str(row.get("topic") or "").strip().lower(),
+                        re.sub(r"\s+", " ", str(row.get("fact") or "").strip().lower()),
+                    )
+                    if not key[2]:
+                        continue
+                    groups.setdefault(key, []).append(row)
+                for items in groups.values():
+                    if len(items) < 2:
+                        continue
+                    keep = items[0]
+                    keep_id = int(keep["id"])
+                    total_hits = sum(int(x.get("hits") or 0) for x in items)
+                    any_pinned = 1 if any(int(x.get("pinned") or 0) for x in items) else 0
+                    max_conf = max(float(x.get("confidence") or 0.0) for x in items)
+                    conn.execute(
+                        "UPDATE subconscious_memories SET hits=?, pinned=?, confidence=? WHERE id=?",
+                        (total_hits, any_pinned, max_conf, keep_id),
+                    )
+                    for dup in items[1:]:
+                        conn.execute("DELETE FROM subconscious_memories WHERE id=?", (int(dup["id"]),))
+                        duplicates_merged += 1
+                conn.commit()
+
+                # 2. Promote high-confidence non-secret memories into temporal KG triples
+                promote_rows = conn.execute(
+                    "SELECT * FROM subconscious_memories WHERE confidence >= ? ORDER BY COALESCE(pinned, 0) DESC, confidence DESC LIMIT ?",
+                    (float(min_confidence), max(1, int(max_promote))),
+                ).fetchall()
+                for pr in promote_rows:
+                    fact = str(pr["fact"] or "").strip()
+                    if not fact:
+                        continue
+                    if _has_secret(fact):
+                        secrets_skipped += 1
+                        continue
+                    for tr in extract_triples_deterministic(fact):
+                        tres = self.upsert_temporal_relation(
+                            tr["subject"],
+                            tr["predicate"],
+                            tr["object"],
+                            source_type="user_memory",
+                            source_ref=f"subconscious:{pr['id']}",
+                            confidence=float(pr["confidence"] or 0.8),
+                        )
+                        if tres.get("ok") and not tres.get("duplicate"):
+                            kg_promoted += 1
+
+        return {
+            "ok": True,
+            "duplicates_merged": duplicates_merged,
+            "kg_promoted": kg_promoted,
+            "secrets_skipped": secrets_skipped,
+            "archive_deleted": 0,
         }
 
     def _detect_conflicts_for_edge(

@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ultron.config import CONFIG_DIR
+
 from ultron.skills import win11_settings
 
 SUPPORTED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
@@ -55,16 +57,23 @@ class VisionEngine:
                     "path": str(path),
                 }
 
-        # Fallback: local OCR text extraction
+        # Fallback: local OCR text extraction (ocr_image returns str or dict depending on caller/mock)
         ocr = win11_settings.ocr_image(path)
-        if ocr.get("ok") and str(ocr.get("text") or "").strip():
-            extracted = str(ocr["text"]).strip()
+        extracted = ""
+        engine_name = "ocr"
+        if isinstance(ocr, dict):
+            if ocr.get("ok"):
+                extracted = str(ocr.get("text") or "").strip()
+                engine_name = str(ocr.get("engine") or "ocr")
+        elif isinstance(ocr, str):
+            extracted = ocr.strip()
+        if extracted:
             analysis = f"**OCR Extracted Text** (multimodal vision API unavailable):\n```\n{extracted[:3000]}\n```"
             return {
                 "ok": True,
                 "method": "ocr_fallback",
                 "provider": "local_ocr",
-                "model": str(ocr.get("engine") or "ocr"),
+                "model": engine_name,
                 "analysis": analysis,
                 "ocr_text": extracted,
                 "path": str(path),
@@ -89,11 +98,12 @@ class VisionEngine:
                 "requires_permission": True,
                 "error": "Screen capture requires explicit permission. Enable `allow_screen_capture` or confirm capture for this request.",
             }
-        target_dir = Path(output_dir) if output_dir else Path.home() / ".ultron" / "screenshots"
-        snap = win11_settings.take_screenshot(target_dir)
-        if not snap.get("ok") or not snap.get("path"):
-            return {"ok": False, "error": str(snap.get("error") or "Screenshot capture failed.")}
-        return self.analyze_image(Path(snap["path"]), prompt=prompt)
+        target_dir = Path(output_dir) if output_dir else CONFIG_DIR
+        snap = win11_settings.capture_screenshot(target_dir)
+        shot_path = snap.get("file_path") or snap.get("path")
+        if not snap.get("ok") or not shot_path:
+            return {"ok": False, "error": str(snap.get("message") or snap.get("error") or "Screenshot capture failed.")}
+        return self.analyze_image(Path(str(shot_path)), prompt=prompt)
 
     def capture_webcam_frame(self, *, permission_granted: bool = False) -> dict[str, Any]:
         """Webcam capture interface — strictly gated on explicit consent and optional hardware library."""

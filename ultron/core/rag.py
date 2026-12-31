@@ -8,6 +8,7 @@ import json
 import math
 import re
 import sqlite3
+import threading
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
@@ -163,6 +164,9 @@ class RAGEngine:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.llm_router = llm_router
         self._corpus_cache: dict[str, tuple[tuple[int, int], list[sqlite3.Row], list[list[str]], Counter[str]]] = {}
+        self._has_fts5: bool = False
+        self._embed_stop = threading.Event()
+        self._embed_thread: threading.Thread | None = None
         self._init_schema()
 
     @contextmanager
@@ -202,6 +206,138 @@ class RAGEngine:
                 conn.execute("ALTER TABLE rag_chunks ADD COLUMN retrieved_at TEXT DEFAULT ''")
             if "metadata_json" not in rcols:
                 conn.execute("ALTER TABLE rag_chunks ADD COLUMN metadata_json TEXT DEFAULT '{}'")
+            try:
+                conn.execute(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS rag_chunks_fts
+                    USING fts5(content, source_path, collection, content='rag_chunks', content_rowid='id')
+                    """
+                )
+                self._has_fts5 = True
+                # Backfill once if chunks exist while FTS index is empty
+                c_cnt = int(conn.execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0])
+                f_cnt = int(conn.execute("SELECT COUNT(*) FROM rag_chunks_fts").fetchone()[0])
+                if c_cnt > 0 and f_cnt == 0:
+                    conn.execute("INSERT INTO rag_chunks_fts(rag_chunks_fts) VALUES('rebuild')")
+            except sqlite3.OperationalError:
+                self._has_fts5 = False
+
+    def _rebuild_fts(self, conn: sqlite3.Connection) -> None:
+        if not self._has_fts5:
+            return
+        try:
+            conn.execute("INSERT INTO rag_chunks_fts(rag_chunks_fts) VALUES('rebuild')")
+        except sqlite3.OperationalError:
+            pass
+
+    def _fts_ranked_ids(self, conn: sqlite3.Connection, q_tokens: list[str], collection: str, limit: int = 80) -> list[int]:
+        if not self._has_fts5 or not q_tokens:
+            return []
+        safe_terms = [re.sub(r"[^a-zA-Z0-9\u0900-\u0cff]", "", t) for t in q_tokens]
+        safe_terms = [t for t in safe_terms if len(t) >= 2][:10]
+        if not safe_terms:
+            return []
+        fts_query = " OR ".join(f'"{t}"*' for t in safe_terms)
+        try:
+            if collection.strip():
+                rows = conn.execute(
+                    """
+                    SELECT r.id
+                    FROM rag_chunks_fts f
+                    JOIN rag_chunks r ON r.id = f.rowid
+                    WHERE rag_chunks_fts MATCH ? AND lower(r.collection) = lower(?)
+                    ORDER BY bm25(rag_chunks_fts)
+                    LIMIT ?
+                    """,
+                    (fts_query, collection.strip(), limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT rowid AS id
+                    FROM rag_chunks_fts
+                    WHERE rag_chunks_fts MATCH ?
+                    ORDER BY bm25(rag_chunks_fts)
+                    LIMIT ?
+                    """,
+                    (fts_query, limit),
+                ).fetchall()
+            return [int(r[0]) for r in rows]
+        except sqlite3.OperationalError:
+            return []
+
+    def pending_embedding_count(self) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM rag_chunks WHERE COALESCE(embedding_json, '') = ''"
+            ).fetchone()
+            return int(row[0]) if row else 0
+
+    def embed_pending_batch(self, batch_size: int = 16) -> dict[str, Any]:
+        """Embed a small batch of unembedded chunks lazily without blocking chat turns."""
+        if self.llm_router is None or not hasattr(self.llm_router, "embed_texts"):
+            return {"ok": False, "embedded": 0, "reason": "no_embed_router"}
+        lim = max(1, min(64, int(batch_size or 16)))
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, content FROM rag_chunks WHERE COALESCE(embedding_json, '') = '' ORDER BY id ASC LIMIT ?",
+                (lim,),
+            ).fetchall()
+        if not rows:
+            return {"ok": True, "embedded": 0, "remaining": 0}
+        texts = [str(r["content"]) for r in rows]
+        try:
+            backend, vecs = self.llm_router.embed_texts(texts)
+        except Exception as exc:
+            return {"ok": False, "embedded": 0, "reason": str(exc)[:160]}
+        if backend not in {"ollama", "transformers"} or not vecs or len(vecs) != len(rows):
+            return {"ok": False, "embedded": 0, "reason": f"backend={backend or 'none'}"}
+        updated = 0
+        with self._connect() as conn:
+            for r, vec in zip(rows, vecs):
+                if vec:
+                    conn.execute(
+                        "UPDATE rag_chunks SET embedding_json = ? WHERE id = ?",
+                        (json.dumps(vec), int(r["id"])),
+                    )
+                    updated += 1
+        if updated:
+            self._corpus_cache.clear()
+        return {"ok": True, "embedded": updated, "remaining": self.pending_embedding_count()}
+
+    def start_background_embedder(self, *, interval_sec: float = 3.0, batch_size: int = 16) -> bool:
+        """Start a low-priority background thread that embeds pending chunks only when idle."""
+        if self._embed_thread is not None and self._embed_thread.is_alive():
+            return True
+        self._embed_stop.clear()
+
+        def _worker() -> None:
+            while not self._embed_stop.is_set():
+                skip_busy = False
+                try:
+                    import psutil  # type: ignore
+
+                    if float(psutil.cpu_percent(interval=None)) >= 80.0 or float(psutil.virtual_memory().percent) >= 88.0:
+                        skip_busy = True
+                except Exception:
+                    pass
+                if not skip_busy and self.pending_embedding_count() > 0:
+                    res = self.embed_pending_batch(batch_size=batch_size)
+                    if not res.get("ok"):
+                        self._embed_stop.wait(max(5.0, interval_sec * 3))
+                        continue
+                self._embed_stop.wait(max(0.5, float(interval_sec)))
+
+        self._embed_thread = threading.Thread(target=_worker, name="ultron-rag-embedder", daemon=True)
+        self._embed_thread.start()
+        return True
+
+    def stop_background_embedder(self, timeout_sec: float = 2.0) -> None:
+        self._embed_stop.set()
+        th = self._embed_thread
+        if th is not None and th.is_alive():
+            th.join(timeout=timeout_sec)
+        self._embed_thread = None
 
     def index_directory(
         self,
@@ -276,6 +412,8 @@ class RAGEngine:
             total = conn.execute(
                 "SELECT COUNT(*) AS cnt FROM rag_chunks WHERE collection = ?", (coll,)
             ).fetchone()["cnt"]
+            if files_updated > 0:
+                self._rebuild_fts(conn)
 
         if files_updated > 0:
             self._corpus_cache.clear()
@@ -410,6 +548,7 @@ class RAGEngine:
                     """,
                     (collection, clean_title, digest, idx, chunk, emb_str, now, source_type, source_url, eff_retrieved, meta_json),
                 )
+            self._rebuild_fts(conn)
         self._corpus_cache.clear()
         return {
             "ok": True,
@@ -435,6 +574,8 @@ class RAGEngine:
             else:
                 cur = conn.execute("DELETE FROM rag_chunks WHERE source_path = ?", (src,))
             cnt = cur.rowcount
+            if cnt > 0:
+                self._rebuild_fts(conn)
         self._corpus_cache.clear()
         return int(cnt)
 
@@ -483,6 +624,8 @@ class RAGEngine:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM rag_chunks WHERE lower(collection) = lower(?)", (coll,))
             cnt = cur.rowcount
+            if cnt > 0:
+                self._rebuild_fts(conn)
         self._corpus_cache.clear()
         return int(cnt)
 
@@ -527,18 +670,19 @@ class RAGEngine:
             else:
                 if coll_str.strip():
                     rows = conn.execute(
-                        "SELECT id, collection, source_path, chunk_index, content, embedding_json, coalesce(source_type, 'document') AS source_type, coalesce(source_url, '') AS source_url, coalesce(retrieved_at, '') AS retrieved_at FROM rag_chunks WHERE lower(collection) = lower(?)",
+                        "SELECT id, collection, source_path, chunk_index, content, embedding_json, updated_at, coalesce(source_type, 'document') AS source_type, coalesce(source_url, '') AS source_url, coalesce(retrieved_at, '') AS retrieved_at FROM rag_chunks WHERE lower(collection) = lower(?)",
                         (coll_str.strip(),),
                     ).fetchall()
                 else:
                     rows = conn.execute(
-                        "SELECT id, collection, source_path, chunk_index, content, embedding_json, coalesce(source_type, 'document') AS source_type, coalesce(source_url, '') AS source_url, coalesce(retrieved_at, '') AS retrieved_at FROM rag_chunks"
+                        "SELECT id, collection, source_path, chunk_index, content, embedding_json, updated_at, coalesce(source_type, 'document') AS source_type, coalesce(source_url, '') AS source_url, coalesce(retrieved_at, '') AS retrieved_at FROM rag_chunks"
                     ).fetchall()
                 doc_tokens = [_tokenize(r["content"]) for r in rows]
                 df = Counter()
                 for toks in doc_tokens:
                     df.update(set(toks))
                 self._corpus_cache[coll_key] = (sig, rows, doc_tokens, df)
+            fts_ids = self._fts_ranked_ids(conn, q_tokens, coll_str, limit=max(40, top_k * 10))
 
         if not rows:
             return []
@@ -561,31 +705,77 @@ class RAGEngine:
         # Optional dense query vector if any chunks have matching embeddings
         q_dense: list[float] | None = None
         if self.llm_router is not None and any(r["embedding_json"] for r in rows):
-            _, vecs = self.llm_router.embed_texts([query_text])
-            if vecs and vecs[0]:
-                q_dense = vecs[0]
+            try:
+                _, vecs = self.llm_router.embed_texts([query_text])
+                if vecs and vecs[0]:
+                    q_dense = vecs[0]
+            except Exception:
+                q_dense = None
 
-        scored: list[tuple[float, sqlite3.Row]] = []
+        sparse_ranked: list[tuple[float, int]] = []
+        dense_ranked: list[tuple[float, int]] = []
+        by_id: dict[int, sqlite3.Row] = {}
+        sparse_by_id: dict[int, float] = {}
+        dense_by_id: dict[int, float] = {}
+
         for row, toks in zip(rows, doc_tokens):
+            rid = int(row["id"])
+            by_id[rid] = row
             d_vec = tfidf_vec(toks)
             d_norm = math.sqrt(sum(v * v for v in d_vec.values())) or 1.0
             dot = sum(q_vec[t] * d_vec.get(t, 0.0) for t in q_vec)
             sparse_sim = dot / (q_norm * d_norm)
+            if sparse_sim > 0:
+                sparse_by_id[rid] = sparse_sim
+                sparse_ranked.append((sparse_sim, rid))
 
-            dense_sim = 0.0
             if q_dense and row["embedding_json"]:
                 try:
                     c_vec = json.loads(row["embedding_json"])
                     if isinstance(c_vec, list) and len(c_vec) == len(q_dense):
                         c_norm = math.sqrt(sum(x * x for x in c_vec)) or 1.0
                         qd_norm = math.sqrt(sum(x * x for x in q_dense)) or 1.0
-                        dense_sim = sum(a * b for a, b in zip(q_dense, c_vec)) / (c_norm * qd_norm)
+                        d_sim = sum(a * b for a, b in zip(q_dense, c_vec)) / (c_norm * qd_norm)
+                        if d_sim > 0:
+                            dense_by_id[rid] = d_sim
+                            dense_ranked.append((d_sim, rid))
                 except (ValueError, TypeError):
-                    dense_sim = 0.0
+                    pass
 
-            score = (0.55 * dense_sim + 0.45 * sparse_sim) if q_dense else sparse_sim
-            if score > 0 and score >= float(min_score or 0.0):
-                scored.append((score, row))
+        sparse_ranked.sort(key=lambda item: item[0], reverse=True)
+        dense_ranked.sort(key=lambda item: item[0], reverse=True)
+
+        # Reciprocal Rank Fusion (RRF) across FTS5/BM25, TF-IDF cosine, and dense vector cosine
+        rrf_k = 60.0
+        rrf_scores: dict[int, float] = {}
+        for rank, rid in enumerate(fts_ids, 1):
+            if rid in by_id:
+                rrf_scores[rid] = rrf_scores.get(rid, 0.0) + (1.0 / (rrf_k + rank))
+        for rank, (_, rid) in enumerate(sparse_ranked, 1):
+            rrf_scores[rid] = rrf_scores.get(rid, 0.0) + (1.0 / (rrf_k + rank))
+        for rank, (_, rid) in enumerate(dense_ranked, 1):
+            rrf_scores[rid] = rrf_scores.get(rid, 0.0) + (1.25 / (rrf_k + rank))
+
+        now_dt = datetime.now(timezone.utc)
+        scored: list[tuple[float, sqlite3.Row]] = []
+        for rid, rrf_val in rrf_scores.items():
+            row = by_id[rid]
+            recency_bonus = 0.0
+            try:
+                upd = str(row["updated_at"] or "").replace(" UTC", "")
+                if upd:
+                    dt = datetime.strptime(upd[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                    age_days = max(0.0, (now_dt - dt).total_seconds() / 86400.0)
+                    recency_bonus = 0.002 / (1.0 + age_days / 30.0)
+            except (ValueError, IndexError):
+                pass
+            # Blend RRF rank signal with raw lexical/dense similarity so min_score stays meaningful
+            s_sim = sparse_by_id.get(rid, 0.0)
+            d_sim = dense_by_id.get(rid, 0.0)
+            best_sim = (0.55 * d_sim + 0.45 * s_sim) if q_dense else max(s_sim, 0.15 if rid in fts_ids else 0.0)
+            fused = (rrf_val * 6.0) + (0.35 * best_sim) + recency_bonus
+            if fused > 0 and max(fused, best_sim) >= float(min_score or 0.0):
+                scored.append((fused, row))
 
         scored.sort(key=lambda item: item[0], reverse=True)
         # Source-diverse selection: pick top chunk per distinct source first, then backfill by score
@@ -636,5 +826,6 @@ class RAGEngine:
         return "\n\n---\n\n".join(blocks)
 
     def close(self) -> None:
-        """Clear in-memory corpus caches on shutdown."""
+        """Stop background embedder and clear in-memory corpus caches on shutdown."""
+        self.stop_background_embedder()
         self._corpus_cache.clear()

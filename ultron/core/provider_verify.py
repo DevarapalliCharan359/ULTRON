@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import tempfile
 import threading
 import urllib.parse
 from collections import deque
@@ -13,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from ultron.config import CONFIG_DIR
+from ultron.config import is_unmanaged_temp_log, resolve_data_dir
 
 STATUS_CONNECTED = "CONNECTED"
 STATUS_CONNECTING = "CONNECTING"
@@ -96,7 +95,7 @@ class AIRequestLogger:
     """Thread-safe ring buffer + JSONL request audit logger with strict credential redaction."""
 
     def __init__(self, log_path: Path | str | None = None, max_memory: int = 200) -> None:
-        self.log_path = Path(log_path) if log_path is not None else (CONFIG_DIR / "logs" / "ai_requests.jsonl")
+        self.log_path = Path(log_path) if log_path is not None else (resolve_data_dir() / "logs" / "ai_requests.jsonl")
         self._records: deque[dict[str, Any]] = deque(maxlen=max(10, int(max_memory)))
         self._lock = threading.Lock()
         self._disable_disk = self._is_temp_path(self.log_path)
@@ -106,11 +105,7 @@ class AIRequestLogger:
 
     @staticmethod
     def _is_temp_path(path: Path) -> bool:
-        try:
-            temp_root = str(Path(tempfile.gettempdir()).resolve()).lower()
-            return str(path.resolve()).lower().startswith(temp_root)
-        except OSError:
-            return False
+        return is_unmanaged_temp_log(path)
 
     def set_log_path(self, log_path: Path | str) -> None:
         target = Path(log_path)
@@ -212,12 +207,14 @@ class ProviderDiagnosticServer:
         learning_api: Any = None,
         filesystem_api: Any = None,
         core_api: Any = None,
+        memory_api: Any = None,
     ) -> None:
         self._get_diagnostics = get_diagnostics
         self._get_logs = get_logs
         self._learning_api = learning_api
         self._filesystem_api = filesystem_api
         self._core_api = core_api
+        self._memory_api = memory_api
         self.host = "127.0.0.1" if host not in {"127.0.0.1", "localhost"} else host
         self.requested_port = int(port)
         self.server: ThreadingHTTPServer | None = None
@@ -232,6 +229,7 @@ class ProviderDiagnosticServer:
         learning_api = self._learning_api
         filesystem_api = self._filesystem_api
         core_api = self._core_api
+        memory_api = self._memory_api
 
         class _Handler(BaseHTTPRequestHandler):
             def _send_json(self, code: int, payload: dict[str, Any]) -> None:
@@ -242,6 +240,57 @@ class ProviderDiagnosticServer:
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
+
+            def _read_json_body(self) -> dict[str, Any]:
+                try:
+                    length = max(0, min(1024 * 1024, int(self.headers.get("Content-Length") or "0")))
+                except ValueError:
+                    return {}
+                if length <= 0:
+                    return {}
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                obj = json.loads(raw) if raw.strip() else {}
+                return obj if isinstance(obj, dict) else {}
+
+            def do_POST(self) -> None:  # noqa: N802
+                parsed = urllib.parse.urlparse(self.path)
+                route = parsed.path.rstrip("/") or "/"
+                if memory_api is not None and route.startswith("/api/memory/"):
+                    try:
+                        body = self._read_json_body()
+                        if route == "/api/memory/edit":
+                            res = memory_api.edit_memory(
+                                int(body.get("id") or 0),
+                                fact=body.get("fact"),
+                                topic=body.get("topic"),
+                                confidence=body.get("confidence"),
+                            )
+                            self._send_json(200 if res.get("ok") else 400, res)
+                            return
+                        if route == "/api/memory/pin":
+                            res = memory_api.pin_memory(int(body.get("id") or 0), bool(body.get("pinned", True)))
+                            self._send_json(200 if res.get("ok") else 400, res)
+                            return
+                        if route == "/api/memory/forget":
+                            ok = memory_api.forget_subconscious(int(body.get("id") or 0))
+                            self._send_json(200 if ok else 404, {"ok": ok})
+                            return
+                        if route == "/api/memory/prune":
+                            res = memory_api.prune_stale_memories(
+                                max_age_days=int(body.get("max_age_days") or 60),
+                                max_confidence=float(body.get("max_confidence") or 0.45),
+                                dry_run=bool(body.get("dry_run", False)),
+                            )
+                            self._send_json(200, res)
+                            return
+                        if route == "/api/memory/contradictions/resolve" and core_api is not None:
+                            ok = core_api.kg.resolve_contradiction(int(body.get("id") or 0), str(body.get("resolution") or "resolved"))
+                            self._send_json(200 if ok else 404, {"ok": ok})
+                            return
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})
+                        return
+                self._send_json(404, {"ok": False, "error": "Not found"})
 
             def do_GET(self) -> None:  # noqa: N802
                 parsed = urllib.parse.urlparse(self.path)
@@ -339,6 +388,26 @@ class ProviderDiagnosticServer:
                             return
                         if route == "/api/core/devices":
                             self._send_json(200, {"ok": True, "devices": core_api.cross_device.list_devices(), "credentials_exposed": False})
+                            return
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})
+                        return
+                if memory_api is not None and route.startswith("/api/memory/"):
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    try:
+                        if route == "/api/memory/list":
+                            lim = max(1, min(200, int((qs.get("limit") or ["50"])[0])))
+                            pinned_only = (qs.get("pinned") or [""])[0].lower() in {"1", "true", "yes"}
+                            self._send_json(200, {"ok": True, "memories": memory_api.list_memories_filtered(pinned_only=pinned_only, limit=lim)})
+                            return
+                        if route == "/api/memory/search":
+                            q = (qs.get("q") or [""])[0]
+                            lim = max(1, min(100, int((qs.get("limit") or ["20"])[0])))
+                            self._send_json(200, {"ok": True, "memories": memory_api.recall_subconscious(q, limit=lim)})
+                            return
+                        if route == "/api/memory/contradictions" and core_api is not None:
+                            status_q = (qs.get("status") or ["open"])[0]
+                            self._send_json(200, {"ok": True, "contradictions": core_api.kg.detect_contradictions(status=status_q)})
                             return
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": sanitize_log_text(exc)})

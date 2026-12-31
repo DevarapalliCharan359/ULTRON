@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -316,3 +317,344 @@ class CalendarAdapter:
                 # Never risk echoing Bearer header/token in exception strings
                 return {"ok": False, "provider": "google_calendar", "status": "error", "message": f"Google Calendar request failed ({type(exc).__name__}).", "events": [], "credentials_exposed": False}
         return {"ok": False, **st, "events": []}
+
+
+def read_git_workspace_health(repo_root: str | Path) -> dict[str, Any]:
+    """Strictly read-only Git workspace status check (zero fetch, zero mutations)."""
+    import subprocess
+
+    root = Path(repo_root).expanduser()
+    if not root.is_dir():
+        return {"ok": False, "error": f"Path not found: {root}"}
+    try:
+        br = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if br.returncode != 0:
+            return {"ok": False, "error": "Not a Git repository."}
+        sha = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        st = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain=v1"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        dirty = [ln for ln in (st.stdout or "").splitlines() if ln.strip()]
+        return {
+            "ok": True,
+            "path": str(root),
+            "branch": (br.stdout or "").strip(),
+            "head": (sha.stdout or "").strip(),
+            "dirty_count": len(dirty),
+            "clean": len(dirty) == 0,
+            "dirty_preview": dirty[:8],
+        }
+    except Exception as exc:
+        return {"ok": False, "error": type(exc).__name__}
+
+
+def build_unified_briefing(
+    *,
+    calendar: CalendarAdapter | None = None,
+    task_manager: Any = None,
+    memory: Any = None,
+    workspace_roots: list[str | Path] | None = None,
+    voice_mode: bool = False,
+) -> dict[str, Any]:
+    """Build a text-first proactive morning briefing combining calendar, tasks, errors, and read-only Git health."""
+    sections: list[str] = []
+    cal_events: list[dict[str, Any]] = []
+    if calendar is not None and calendar.status().get("connected"):
+        cres = calendar.list_upcoming_events(limit=5, days_ahead=1)
+        if cres.get("ok"):
+            cal_events = list(cres.get("events") or [])
+    if cal_events:
+        lines = [f"- {e.get('summary', 'Event')} ({str(e.get('start', ''))[:16]})" for e in cal_events[:5]]
+        sections.append("**Upcoming Calendar (24h)**\n" + "\n".join(lines))
+    else:
+        sections.append("**Upcoming Calendar (24h)**\n- No connected upcoming events.")
+
+    pending_tasks: list[dict[str, Any]] = []
+    if task_manager is not None and hasattr(task_manager, "list_tasks"):
+        try:
+            pending_tasks = list(task_manager.list_tasks(state="pending", limit=10) or [])
+        except Exception:
+            pending_tasks = []
+    if memory is not None and hasattr(memory, "list_tasks") and not pending_tasks:
+        try:
+            pending_tasks = list(memory.list_tasks(status="pending") or [])[:10]
+        except Exception:
+            pending_tasks = []
+    if pending_tasks:
+        tlines = [f"- {str(t.get('goal') or t.get('title') or 'Task')[:100]}" for t in pending_tasks[:5]]
+        sections.append(f"**Pending Tasks ({len(pending_tasks)})**\n" + "\n".join(tlines))
+    else:
+        sections.append("**Pending Tasks**\n- Clear.")
+
+    recurring: list[dict[str, Any]] = []
+    if memory is not None and hasattr(memory, "recurring_error_episodes"):
+        try:
+            recurring = list(memory.recurring_error_episodes(min_hits=2, limit=5) or [])
+        except Exception:
+            recurring = []
+    if recurring:
+        elines = [f"- {str(e.get('signature') or e.get('error_text') or '')[:110]} ({int(e.get('hits') or 2)}x)" for e in recurring[:3]]
+        sections.append("**Recurring Errors**\n" + "\n".join(elines))
+
+    git_items: list[dict[str, Any]] = []
+    for root in (workspace_roots or []):
+        info = read_git_workspace_health(root)
+        if info.get("ok"):
+            git_items.append(info)
+    if git_items:
+        glines = []
+        for g in git_items:
+            status_lbl = "clean" if g["clean"] else f"{g['dirty_count']} uncommitted"
+            glines.append(f"- `{g['branch']}` @ `{g['head']}` ({status_lbl})")
+        sections.append("**Git Workspace Health (read-only)**\n" + "\n".join(glines))
+
+    text = "\n\n".join(sections)
+    spoken = ""
+    if voice_mode:
+        dirty_ws = sum(1 for g in git_items if not g.get("clean"))
+        spoken = (
+            f"You have {len(cal_events)} calendar event{'s' if len(cal_events) != 1 else ''}, "
+            f"{len(pending_tasks)} pending task{'s' if len(pending_tasks) != 1 else ''}, "
+            f"and {len(recurring)} recurring issue{'s' if len(recurring) != 1 else ''}"
+            + (f", with {dirty_ws} workspace{'s' if dirty_ws != 1 else ''} carrying uncommitted changes." if dirty_ws else ".")
+        )
+
+    return {
+        "ok": True,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "text": text,
+        "spoken_summary": spoken,
+        "calendar_events": cal_events,
+        "pending_tasks": pending_tasks,
+        "recurring_errors": recurring,
+        "git_health": git_items,
+    }
+
+
+def is_quiet_hours(
+    now: datetime | None = None,
+    *,
+    start_hour: int = 22,
+    end_hour: int = 7,
+) -> bool:
+    """Return True when local hour falls inside the configured quiet window (supports overnight wrap)."""
+    ref = now or datetime.now()
+    h = int(ref.hour)
+    s = int(start_hour) % 24
+    e = int(end_hour) % 24
+    if s == e:
+        return False
+    if s < e:
+        return s <= h < e
+    return h >= s or h < e
+
+
+def is_fullscreen_app_active() -> bool:
+    """Best-effort Win32 check suppressing proactive alerts while a fullscreen game/video/presentation runs."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd or hwnd == user32.GetDesktopWindow() or hwnd == user32.GetShellWindow():
+            return False
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return False
+        sw = user32.GetSystemMetrics(0)
+        sh = user32.GetSystemMetrics(1)
+        return rect.left <= 0 and rect.top <= 0 and rect.right >= sw and rect.bottom >= sh
+    except Exception:
+        return False
+
+
+class BackgroundWatchCoordinator:
+    """Quiet-hours, fullscreen-aware, deduped coordinator for diff-based watches.
+
+    Unifies ProactiveMonitor, read-only security watchdog diffs, Git workspace health transitions,
+    and WebsiteMonitor checks without spamming notifications or running heavy polling loops.
+    """
+
+    def __init__(
+        self,
+        *,
+        proactive: ProactiveMonitor | None = None,
+        website_monitor: Any = None,
+        workspace_roots: list[str | Path] | None = None,
+        quiet_start_hour: int = 22,
+        quiet_end_hour: int = 7,
+        cooldown_sec: float = 1800.0,
+        suppress_fullscreen: bool = True,
+    ) -> None:
+        self.proactive = proactive
+        self.website_monitor = website_monitor
+        self.workspace_roots = [Path(r) for r in (workspace_roots or [])]
+        self.quiet_start_hour = int(quiet_start_hour)
+        self.quiet_end_hour = int(quiet_end_hour)
+        self.cooldown_sec = max(60.0, float(cooldown_sec))
+        self.suppress_fullscreen = bool(suppress_fullscreen)
+        self._last_sent: dict[str, float] = {}
+        self._sec_baseline: dict[str, Any] | None = None
+        self._git_baseline: dict[str, tuple[bool, int]] = {}
+        self._history: list[dict[str, Any]] = []
+
+    def _can_emit(self, key: str, now_ts: float) -> bool:
+        last = self._last_sent.get(key)
+        if last is not None and (now_ts - last) < self.cooldown_sec:
+            return False
+        self._last_sent[key] = now_ts
+        return True
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "quiet_hours_active": is_quiet_hours(start_hour=self.quiet_start_hour, end_hour=self.quiet_end_hour),
+            "quiet_window": f"{self.quiet_start_hour:02d}:00-{self.quiet_end_hour:02d}:00",
+            "suppress_fullscreen": self.suppress_fullscreen,
+            "fullscreen_active": is_fullscreen_app_active() if self.suppress_fullscreen else False,
+            "cooldown_sec": self.cooldown_sec,
+            "security_baseline_captured": self._sec_baseline is not None,
+            "workspace_roots": [str(r) for r in self.workspace_roots],
+            "recent_alerts": len(self._history),
+        }
+
+    def tick(
+        self,
+        *,
+        force: bool = False,
+        check_security: bool = True,
+        check_git: bool = True,
+        check_websites: bool = False,
+        now_dt: datetime | None = None,
+        security_fn: Any = None,
+        git_fn: Any = None,
+    ) -> dict[str, Any]:
+        """Run one lightweight watch cycle and return only newly triggered, non-suppressed alerts."""
+        quiet = is_quiet_hours(now=now_dt, start_hour=self.quiet_start_hour, end_hour=self.quiet_end_hour)
+        fullscreen = is_fullscreen_app_active() if self.suppress_fullscreen else False
+        if not force and (quiet or fullscreen):
+            return {
+                "ok": True,
+                "suppressed": True,
+                "reason": "quiet_hours" if quiet else "fullscreen_active",
+                "alerts": [],
+            }
+
+        now_ts = (now_dt.timestamp() if now_dt is not None else time.time())
+        alerts: list[dict[str, str]] = []
+
+        # 1. Proactive CPU/RAM/disk + upcoming calendar alerts
+        if self.proactive is not None:
+            try:
+                for al in self.proactive.evaluate(force=force):
+                    key = f"proactive:{al.get('kind', '')}:{al.get('message', '')[:48]}"
+                    if self._can_emit(key, now_ts):
+                        alerts.append(dict(al))
+            except Exception:
+                pass
+
+        # 2. Diff-based read-only security watchdog (first tick sets baseline silently!)
+        if check_security:
+            try:
+                if security_fn is None:
+                    from ultron.core.diagnostics import run_security_watchdog
+
+                    security_fn = run_security_watchdog
+                snap = security_fn()
+                cur_ports = {f"{p.get('ip')}:{p.get('port')}" for p in (snap.get("exposed_ports") or [])}
+                cur_runs = {str(s.get("name") or "") for s in (snap.get("startup_entries") or [])}
+                cur_uns = {str(u.get("file") or "") for u in (snap.get("unsigned_downloads") or [])}
+                cur_clip = bool(snap.get("clipboard_secret_warning", False))
+                if self._sec_baseline is None:
+                    self._sec_baseline = {
+                        "ports": cur_ports,
+                        "runs": cur_runs,
+                        "unsigned": cur_uns,
+                        "clipboard_secret": False,
+                    }
+                    # Still warn immediately if clipboard currently holds a secret!
+                    if cur_clip and self._can_emit("sec:clipboard_secret", now_ts):
+                        alerts.append({"kind": "security_clipboard", "severity": "warning", "message": "Clipboard appears to contain a secret/API key."})
+                else:
+                    new_ports = sorted(cur_ports - self._sec_baseline["ports"])
+                    new_runs = sorted(cur_runs - self._sec_baseline["runs"])
+                    new_uns = sorted(cur_uns - self._sec_baseline["unsigned"])
+                    if new_ports and self._can_emit(f"sec:ports:{','.join(new_ports[:3])}", now_ts):
+                        alerts.append({"kind": "security_port", "severity": "warning", "message": f"New non-loopback listening port(s): {', '.join(new_ports[:5])}."})
+                    if new_runs and self._can_emit(f"sec:run:{','.join(new_runs[:3])}", now_ts):
+                        alerts.append({"kind": "security_startup", "severity": "warning", "message": f"New HKCU startup entry(ies): {', '.join(new_runs[:5])}."})
+                    if new_uns and self._can_emit(f"sec:dl:{','.join(new_uns[:3])}", now_ts):
+                        alerts.append({"kind": "security_download", "severity": "warning", "message": f"New unsigned/script download(s): {', '.join(new_uns[:5])}."})
+                    if cur_clip and not self._sec_baseline["clipboard_secret"] and self._can_emit("sec:clipboard_secret", now_ts):
+                        alerts.append({"kind": "security_clipboard", "severity": "warning", "message": "Clipboard appears to contain a secret/API key."})
+                    self._sec_baseline = {"ports": cur_ports, "runs": cur_runs, "unsigned": cur_uns, "clipboard_secret": cur_clip}
+            except Exception:
+                pass
+
+        # 3. Read-only Git workspace health transitions
+        if check_git and self.workspace_roots:
+            gf = git_fn or read_git_workspace_health
+            for root in self.workspace_roots:
+                try:
+                    info = gf(root)
+                    if not info.get("ok"):
+                        continue
+                    rkey = str(root)
+                    state = (bool(info.get("clean")), int(info.get("dirty_count") or 0))
+                    prev = self._git_baseline.get(rkey)
+                    self._git_baseline[rkey] = state
+                    if prev is not None and not state[0] and state[1] > prev[1]:
+                        if self._can_emit(f"git:{rkey}:{state[1]}", now_ts):
+                            alerts.append(
+                                {
+                                    "kind": "git_dirty",
+                                    "severity": "info",
+                                    "message": f"Git workspace `{info.get('branch')}` now has {state[1]} uncommitted change(s).",
+                                }
+                            )
+                except Exception:
+                    continue
+
+        # 4. WebsiteMonitor active checks
+        if check_websites and self.website_monitor is not None and hasattr(self.website_monitor, "list_sites"):
+            try:
+                for site in self.website_monitor.list_sites():
+                    if site.get("paused"):
+                        continue
+                    sid = int(site.get("id") or 0)
+                    res = self.website_monitor.check_site(sid)
+                    if res.get("changed") and self._can_emit(f"site:{sid}:{res.get('content_hash', '')[:8]}", now_ts):
+                        alerts.append(
+                            {
+                                "kind": "website_changed",
+                                "severity": "info",
+                                "message": f"Monitored site changed: {site.get('label') or site.get('url')}.",
+                            }
+                        )
+            except Exception:
+                pass
+
+        if alerts:
+            ts_iso = (now_dt or datetime.now(timezone.utc)).isoformat()
+            for a in alerts:
+                self._history.append({**a, "timestamp": ts_iso})
+            self._history = self._history[-100:]
+        return {"ok": True, "suppressed": False, "alerts": alerts, "count": len(alerts)}

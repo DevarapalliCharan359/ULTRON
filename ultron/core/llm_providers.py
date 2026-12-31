@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import socket
+import threading
 import time
 import urllib.parse
+from collections import deque
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -78,14 +82,132 @@ def _extract_reasoning_tokens(usage: Any) -> int:
 
 
 def _retry_delay_seconds(resp: Any, attempt: int) -> float:
-    """Compute bounded retry backoff honoring Retry-After headers when present."""
+    """Compute bounded retry backoff honoring numeric or HTTP-date Retry-After headers."""
     try:
-        ra = str(getattr(resp, "headers", {}).get("Retry-After") or "").strip()
-        if ra.isdigit():
-            return min(8.0, max(0.2, float(ra)))
+        headers = getattr(resp, "headers", None) or {}
+        ra = str(headers.get("Retry-After") or headers.get("retry-after") or "").strip()
+        if ra:
+            if re.fullmatch(r"\d+(?:\.\d+)?", ra):
+                return min(8.0, max(0.05, float(ra)))
+            try:
+                dt = parsedate_to_datetime(ra)
+                wait = dt.timestamp() - time.time()
+                if wait > 0:
+                    return min(8.0, max(0.05, wait))
+            except (TypeError, ValueError):
+                pass
     except Exception:
         pass
     return min(4.0, 0.8 * (2**attempt))
+
+
+def estimate_tokens(text: str) -> int:
+    """Lightweight char-to-token approximation (~4 chars/token) for pacing and context budgets."""
+    if not text:
+        return 0
+    return max(1, (len(text) + 3) // 4)
+
+
+def compact_tool_result(text: str, max_chars: int = 2400) -> str:
+    """Deterministically compact multi-round tool output while preserving signatures, line numbers, and errors."""
+    raw = str(text or "").strip()
+    limit = max(200, int(max_chars or 2400))
+    if len(raw) <= limit:
+        return raw
+    seen: set[str] = set()
+    kept: list[str] = []
+    priority_re = re.compile(
+        r"(?:^\s*(?:def |async def |class |error|traceback|exception|warning|line \d+|\d+:)|\"(?:ok|error|path|line|summary)\"\s*:)",
+        re.IGNORECASE,
+    )
+    lines = raw.splitlines()
+    for ln in lines:
+        s = ln.rstrip()
+        norm = re.sub(r"\s+", " ", s.strip())
+        if not norm:
+            if kept and kept[-1] != "":
+                kept.append("")
+            continue
+        if len(norm) >= 20 and norm in seen and not priority_re.search(norm):
+            continue
+        seen.add(norm)
+        kept.append(s)
+    compacted = "\n".join(kept).strip()
+    if len(compacted) <= limit:
+        return compacted
+    marker_fmt = "\n... [{n} chars compacted] ...\n"
+    reserve = len(marker_fmt.format(n=len(compacted)))
+    head_len = max(40, int((limit - reserve) * 0.65))
+    tail_len = max(24, limit - head_len - reserve)
+    omitted = max(0, len(compacted) - head_len - tail_len)
+    out = f"{compacted[:head_len].rstrip()}{marker_fmt.format(n=omitted)}{compacted[-tail_len:].lstrip()}"
+    return out[:limit] if len(out) > limit else out
+
+
+def apply_context_budgets(sections: dict[str, str], budgets: dict[str, int]) -> dict[str, str]:
+    """Enforce per-section character budgets so huge RAG/tool blocks never evict system or recent history."""
+    out: dict[str, str] = {}
+    for key, val in sections.items():
+        text = str(val or "")
+        cap = int(budgets.get(key, 0) or 0)
+        if cap <= 0 or len(text) <= cap:
+            out[key] = text
+        elif key in {"history", "conversation"}:
+            # Preserve the newest conversation turns at the tail
+            out[key] = "...[earlier turns trimmed]...\n" + text[-max(100, cap - 32) :]
+        else:
+            out[key] = compact_tool_result(text, max_chars=cap)
+    return out
+
+
+class ProviderRatePacer:
+    """Thread-safe per-provider sliding-window RPM/TPM pacer preventing burst HTTP 429 loops."""
+
+    def __init__(self, rpm: int = 28, tpm: int = 12000, max_wait_sec: float = 2.0) -> None:
+        self.rpm = max(0, int(rpm or 0))
+        self.tpm = max(0, int(tpm or 0))
+        self.max_wait_sec = max(0.0, float(max_wait_sec))
+        self._lock = threading.Lock()
+        self._events: dict[str, deque[tuple[float, int]]] = {}
+        self.total_waits: int = 0
+        self.total_wait_ms: float = 0.0
+
+    def reserve(self, provider: str, est_tokens: int = 128, *, sleep_fn: Any = time.sleep) -> float:
+        """Record an outgoing call estimate and sleep briefly (capped) if window limit would be exceeded."""
+        prov = (provider or "default").strip().lower()
+        tok = max(1, int(est_tokens or 1))
+        if self.rpm <= 0 and self.tpm <= 0:
+            return 0.0
+        now = time.monotonic()
+        wait = 0.0
+        with self._lock:
+            dq = self._events.setdefault(prov, deque())
+            cutoff = now - 60.0
+            while dq and dq[0][0] < cutoff:
+                dq.popleft()
+            used_tok = sum(t for _, t in dq)
+            if self.rpm > 0 and len(dq) >= self.rpm:
+                wait = max(wait, 60.0 - (now - dq[0][0]))
+            if self.tpm > 0 and dq and (used_tok + tok) > self.tpm:
+                wait = max(wait, 60.0 - (now - dq[0][0]))
+            wait = min(self.max_wait_sec, max(0.0, wait))
+            dq.append((now + wait, tok))
+            if wait > 0:
+                self.total_waits += 1
+                self.total_wait_ms += wait * 1000.0
+        if wait > 0 and sleep_fn is not None:
+            sleep_fn(wait)
+        return round(wait * 1000.0, 2)
+
+
+def _safe_runtime_status() -> dict[str, Any]:
+    """Return startup/disk code revision metadata without ever raising."""
+    try:
+        from ultron.core.runtime_info import get_runtime_tracker
+
+        return get_runtime_tracker().check_code_status()
+    except Exception:
+        return {}
 
 
 class LLMRouter:
@@ -98,9 +220,26 @@ class LLMRouter:
         self._ollama_cache_up: bool = False
         self._http_session = requests.Session()
         self.request_logger = AIRequestLogger(log_path=request_log_path)
+        self.rate_pacer = ProviderRatePacer(
+            rpm=int(getattr(config, "rate_limit_rpm", 28) or 28),
+            tpm=int(getattr(config, "rate_limit_tpm", 12000) or 12000),
+        )
         self.connection_status: str = STATUS_DISCONNECTED
         self.last_request_meta: dict[str, Any] = {}
         self.allow_silent_provider_switch: bool = False
+
+    def max_tokens_for_tier(self, route_tier: str = "normal", requested_max: int = 0) -> int:
+        """Return safe output token cap for a task complexity tier without overriding explicit caller caps."""
+        if requested_max and int(requested_max) > 0:
+            return int(requested_max)
+        tier = (route_tier or "normal").strip().lower()
+        defaults = {"fast": 512, "normal": 2048, "coding": 4096, "deep": 4096}
+        cfg_map = getattr(self.config, "tier_max_tokens", None) or {}
+        raw = cfg_map.get(tier, defaults.get(tier, 2048))
+        try:
+            return max(64, int(raw))
+        except (TypeError, ValueError):
+            return defaults.get(tier, 2048)
 
     def set_request_log_path(self, log_path: Path | str) -> None:
         """Redirect persistent JSONL AI request logs (e.g. next to butler DB)."""
@@ -244,6 +383,7 @@ class LLMRouter:
             "failover_reason": str(last.get("failover_reason") or ""),
             "failover_chain": list(last.get("failover_chain") or []),
             "credentials_exposed": False,
+            "runtime": _safe_runtime_status(),
             **summary,
         }
 
@@ -573,6 +713,9 @@ class LLMRouter:
         route_tier: str = "smart",
         max_rounds: int = 5,
         max_tool_result_chars: int = 6500,
+        read_only_tools: frozenset[str] | None = None,
+        max_parallel_tools: int = 4,
+        tool_timeout_sec: float = 15.0,
     ) -> dict[str, Any]:
         """Run an OpenAI/Groq-compatible function/tool-calling loop executing real backend Python tools."""
         selected = (provider_override or self.config.provider or "auto").lower().strip()
@@ -602,7 +745,7 @@ class LLMRouter:
             if isinstance(payload, dict):
                 slim = dict(payload)
                 if isinstance(slim.get("content"), str) and len(slim["content"]) > max_tool_result_chars // 2:
-                    slim["content"] = slim["content"][: max_tool_result_chars // 2] + "\n...[truncated for context budget]"
+                    slim["content"] = compact_tool_result(slim["content"], max_chars=max(400, max_tool_result_chars // 2))
                     slim["truncated_for_context"] = True
                 elif isinstance(slim.get("entries"), list) and len(slim["entries"]) > 60:
                     slim["entries"] = slim["entries"][:60]
@@ -704,17 +847,50 @@ class LLMRouter:
                     "tool_calls": res.tool_calls,
                 }
             )
-            for tc in res.tool_calls:
-                call_id = str(tc.get("id") or f"call_{len(tool_trace) + 1}")
+            ro_set = read_only_tools if read_only_tools is not None else frozenset(
+                {
+                    "fs_list_dir",
+                    "fs_read_file",
+                    "fs_explore_tree",
+                    "fs_search_files",
+                    "fs_inspect_project",
+                    "fs_get_metadata",
+                    "web_search",
+                    "memory_recall",
+                }
+            )
+            parsed_calls: list[tuple[str, str, Any]] = []
+            for idx_tc, tc in enumerate(res.tool_calls):
+                call_id = str(tc.get("id") or f"call_{len(tool_trace) + idx_tc + 1}")
                 fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
-                fn_name = str(fn.get("name") or "")
-                fn_args = fn.get("arguments") or "{}"
+                parsed_calls.append((call_id, str(fn.get("name") or ""), fn.get("arguments") or "{}"))
+
+            def _exec_one(fn_name_i: str, fn_args_i: Any) -> dict[str, Any]:
                 try:
-                    t_res = tool_executor(fn_name, fn_args)
+                    out = tool_executor(fn_name_i, fn_args_i)
                 except Exception as exc:
-                    t_res = {"ok": False, "error_kind": "tool_exception", "error": sanitize_log_text(exc, 240)}
-                if not isinstance(t_res, dict):
-                    t_res = {"ok": True, "result": str(t_res)}
+                    out = {"ok": False, "error_kind": "tool_exception", "error": sanitize_log_text(exc, 240)}
+                return out if isinstance(out, dict) else {"ok": True, "result": str(out)}
+
+            all_ro = len(parsed_calls) > 1 and all(fn_n in ro_set for _, fn_n, _ in parsed_calls)
+            if all_ro:
+                from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutureTimeout
+
+                exec_results: list[dict[str, Any]] = []
+                with ThreadPoolExecutor(max_workers=min(max(1, int(max_parallel_tools)), len(parsed_calls))) as pool:
+                    futs = [pool.submit(_exec_one, fn_n, fn_a) for _, fn_n, fn_a in parsed_calls]
+                    for fut in futs:
+                        try:
+                            exec_results.append(fut.result(timeout=max(1.0, float(tool_timeout_sec))))
+                        except _FutureTimeout:
+                            exec_results.append({"ok": False, "error_kind": "tool_timeout", "error": f"Read-only tool exceeded {tool_timeout_sec:g}s timeout."})
+                        except Exception as exc:
+                            exec_results.append({"ok": False, "error_kind": "tool_exception", "error": sanitize_log_text(exc, 240)})
+            else:
+                # Write / confirmation-gated / state-mutating calls ALWAYS run strictly sequentially
+                exec_results = [_exec_one(fn_n, fn_a) for _, fn_n, fn_a in parsed_calls]
+
+            for (call_id, fn_name, fn_args), t_res in zip(parsed_calls, exec_results):
                 tool_trace.append(
                     {
                         "id": call_id,
@@ -971,8 +1147,10 @@ class LLMRouter:
             if tool_choice is not None:
                 payload["tool_choice"] = tool_choice
         last_err = ""
+        est_in = estimate_tokens(system_prompt + " ".join(str(m.get("content") or "") for m in msg_list))
         for attempt in range(2):
             try:
+                self.rate_pacer.reserve("groq", est_in + min(max_tokens, 512))
                 resp = self._post(
                     url,
                     headers={"Authorization": f"Bearer {g_key}", "Content-Type": "application/json"},

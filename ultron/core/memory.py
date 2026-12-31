@@ -248,6 +248,8 @@ class ButlerMemory:
                 conn.execute("ALTER TABLE subconscious_memories ADD COLUMN source_session_id TEXT DEFAULT ''")
             if "importance" not in sub_cols:
                 conn.execute("ALTER TABLE subconscious_memories ADD COLUMN importance REAL DEFAULT 0.8")
+            if "pinned" not in sub_cols:
+                conn.execute("ALTER TABLE subconscious_memories ADD COLUMN pinned INTEGER DEFAULT 0")
             now = _utc_now()
             conn.execute(
                 "INSERT OR IGNORE INTO sessions (id, title, created_at, updated_at) VALUES ('default', 'General Butler', ?, ?)",
@@ -776,6 +778,151 @@ class ButlerMemory:
     def mark_undone(self, action_id: int) -> None:
         with self._connect() as conn:
             conn.execute("UPDATE action_audit SET undone = 1 WHERE id = ?", (int(action_id),))
+
+    def list_undoable_actions(self, limit: int = 20, include_undone: bool = False) -> list[dict[str, Any]]:
+        """List recent reversible actions with parsed undo payloads for timeline inspection."""
+        safe_lim = max(1, min(200, int(limit or 20)))
+        sql = (
+            "SELECT * FROM action_audit WHERE undo_kind != '' ORDER BY id DESC LIMIT ?"
+            if include_undone
+            else "SELECT * FROM action_audit WHERE undone = 0 AND undo_kind != '' ORDER BY id DESC LIMIT ?"
+        )
+        items: list[dict[str, Any]] = []
+        with self._connect() as conn:
+            for r in conn.execute(sql, (safe_lim,)).fetchall():
+                it = dict(r)
+                try:
+                    it["payload"] = json.loads(it.get("undo_payload") or "{}")
+                except ValueError:
+                    it["payload"] = {}
+                items.append(it)
+        return items
+
+    def get_action_by_id(self, action_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM action_audit WHERE id = ?", (int(action_id),)).fetchone()
+            if not row:
+                return None
+            it = dict(row)
+            try:
+                it["payload"] = json.loads(it.get("undo_payload") or "{}")
+            except ValueError:
+                it["payload"] = {}
+            return it
+
+    def list_memories_filtered(self, *, pinned_only: bool = False, topic: str = "", limit: int = 50) -> list[dict[str, Any]]:
+        safe_lim = max(1, min(300, int(limit or 50)))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if pinned_only:
+            clauses.append("COALESCE(pinned, 0) = 1")
+        if (topic or "").strip():
+            clauses.append("lower(topic) = lower(?)")
+            params.append(topic.strip())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(safe_lim)
+        with self._connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    f"SELECT * FROM subconscious_memories {where} ORDER BY COALESCE(pinned, 0) DESC, updated_at DESC, id DESC LIMIT ?",
+                    tuple(params),
+                ).fetchall()
+            ]
+
+    def edit_memory(
+        self,
+        mem_id: int,
+        *,
+        fact: str | None = None,
+        topic: str | None = None,
+        confidence: float | None = None,
+    ) -> dict[str, Any]:
+        """Edit an existing memory while blocking literal credentials."""
+        from ultron.core.safety import has_literal_secret
+
+        updates: list[str] = []
+        params: list[Any] = []
+        if fact is not None:
+            clean_f = str(fact).strip()[:500]
+            if not clean_f:
+                return {"ok": False, "error": "Memory fact cannot be empty."}
+            if has_literal_secret(clean_f):
+                return {"ok": False, "error": "Refusing to store literal secret or credential in memory."}
+            updates.append("fact = ?")
+            params.append(clean_f)
+        if topic is not None:
+            clean_t = str(topic).strip()[:80]
+            if clean_t:
+                updates.append("topic = ?")
+                params.append(clean_t)
+        if confidence is not None:
+            updates.append("confidence = ?")
+            params.append(max(0.0, min(1.0, float(confidence))))
+        if not updates:
+            return {"ok": False, "error": "No fields provided to update."}
+        updates.append("updated_at = ?")
+        params.append(_utc_now())
+        params.append(int(mem_id))
+        with self._connect() as conn:
+            cur = conn.execute(f"UPDATE subconscious_memories SET {', '.join(updates)} WHERE id = ?", tuple(params))
+            if cur.rowcount <= 0:
+                return {"ok": False, "error": f"Memory #{mem_id} not found."}
+            row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (int(mem_id),)).fetchone()
+            return {"ok": True, "memory": dict(row) if row else {}}
+
+    def pin_memory(self, mem_id: int, pinned: bool = True) -> dict[str, Any]:
+        """Pin or unpin a memory so pruning never removes it."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE subconscious_memories SET pinned = ?, updated_at = ? WHERE id = ?",
+                (1 if pinned else 0, _utc_now(), int(mem_id)),
+            )
+            if cur.rowcount <= 0:
+                return {"ok": False, "error": f"Memory #{mem_id} not found."}
+            row = conn.execute("SELECT * FROM subconscious_memories WHERE id = ?", (int(mem_id),)).fetchone()
+            return {"ok": True, "memory": dict(row) if row else {}}
+
+    def prune_stale_memories(
+        self,
+        *,
+        max_age_days: int = 60,
+        max_confidence: float = 0.45,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Prune only old, unpinned, low-confidence auto-extracted memories (never pinned, corrections, or messages)."""
+        from datetime import timedelta
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, int(max_age_days)))
+        candidates: list[dict[str, Any]] = []
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM subconscious_memories WHERE COALESCE(pinned, 0) = 0 AND confidence <= ?",
+                (float(max_confidence),),
+            ).fetchall()
+            for r in rows:
+                d = dict(r)
+                if str(d.get("kind") or "").lower() in {"correction", "user_correction", "directive"}:
+                    continue
+                if int(d.get("hits") or 0) >= 3:
+                    continue
+                raw_ts = str(d.get("updated_at") or "").replace(" UTC", "").strip()
+                try:
+                    dt = datetime.strptime(raw_ts[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
+                if dt < cutoff:
+                    candidates.append(d)
+            if not dry_run and candidates:
+                for c in candidates:
+                    conn.execute("DELETE FROM subconscious_memories WHERE id = ? AND COALESCE(pinned, 0) = 0", (int(c["id"]),))
+        return {
+            "ok": True,
+            "dry_run": bool(dry_run),
+            "pruned_count": 0 if dry_run else len(candidates),
+            "candidate_count": len(candidates),
+            "candidates": [{"id": int(c["id"]), "topic": c.get("topic"), "confidence": c.get("confidence")} for c in candidates[:25]],
+        }
 
     # --- Subconscious Memory, Cognitive Feed & Autonomous Goal Runs ---
     def upsert_subconscious_memory(

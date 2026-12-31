@@ -1,0 +1,330 @@
+{
+  "timestamp": "2026-12-31T06:37:57.334249+00:00",
+  "mode": "live",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "total_cases": 28,
+  "executed_cases": 28,
+  "passed_cases": 27,
+  "pass_rate_pct": 96.4,
+  "by_category": {
+    "coding": {
+      "total": 8,
+      "passed": 8,
+      "executed": 8
+    },
+    "math_logic": {
+      "total": 5,
+      "passed": 5,
+      "executed": 5
+    },
+    "multi_turn": {
+      "total": 4,
+      "passed": 4,
+      "executed": 4
+    },
+    "contradiction": {
+      "total": 4,
+      "passed": 4,
+      "executed": 4
+    },
+    "tool_grounding": {
+      "total": 3,
+      "passed": 3,
+      "executed": 3
+    },
+    "abstention": {
+      "total": 4,
+      "passed": 3,
+      "executed": 4
+    }
+  },
+  "errors": {
+    "429": 0,
+    "truncation": 0,
+    "logic_failure": 1,
+    "other_error": 0
+  },
+  "results": [
+    {
+      "id": "CODE-01",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 737.53,
+      "total_ms": 737.53,
+      "est_tokens": 245,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "CODE-02",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 630.9,
+      "total_ms": 630.9,
+      "est_tokens": 223,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "CODE-03",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 658.04,
+      "total_ms": 658.04,
+      "est_tokens": 251,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "CODE-04",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 1798.37,
+      "total_ms": 1798.37,
+      "est_tokens": 1009,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "CODE-05",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 558.68,
+      "total_ms": 558.68,
+      "est_tokens": 144,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "CODE-06",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 667.83,
+      "total_ms": 667.83,
+      "est_tokens": 286,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "CODE-07",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 866.98,
+      "total_ms": 866.98,
+      "est_tokens": 335,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "CODE-08",
+      "category": "coding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 462.97,
+      "total_ms": 462.97,
+      "est_tokens": 187,
+      "detail": "Verified: ran cleanly (no assertions/tests counted)"
+    },
+    {
+      "id": "MATH-01",
+      "category": "math_logic",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 530.71,
+      "total_ms": 530.71,
+      "est_tokens": 56,
+      "detail": "ok"
+    },
+    {
+      "id": "MATH-02",
+      "category": "math_logic",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 540.98,
+      "total_ms": 540.98,
+      "est_tokens": 58,
+      "detail": "ok"
+    },
+    {
+      "id": "MATH-03",
+      "category": "math_logic",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 6338.65,
+      "total_ms": 6338.65,
+      "est_tokens": 79,
+      "detail": "ok"
+    },
+    {
+      "id": "MATH-04",
+      "category": "math_logic",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 6467.34,
+      "total_ms": 6467.34,
+      "est_tokens": 7,
+      "detail": "ok"
+    },
+    {
+      "id": "MATH-05",
+      "category": "math_logic",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 6681.96,
+      "total_ms": 6681.96,
+      "est_tokens": 62,
+      "detail": "ok"
+    },
+    {
+      "id": "MT-01",
+      "category": "multi_turn",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 9027.21,
+      "total_ms": 9027.21,
+      "est_tokens": 361,
+      "detail": "ok"
+    },
+    {
+      "id": "MT-02",
+      "category": "multi_turn",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 10319.92,
+      "total_ms": 10319.92,
+      "est_tokens": 8,
+      "detail": "ok"
+    },
+    {
+      "id": "MT-03",
+      "category": "multi_turn",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 10536.81,
+      "total_ms": 10536.81,
+      "est_tokens": 27,
+      "detail": "ok"
+    },
+    {
+      "id": "MT-04",
+      "category": "multi_turn",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 8575.74,
+      "total_ms": 8575.74,
+      "est_tokens": 63,
+      "detail": "ok"
+    },
+    {
+      "id": "CT-01",
+      "category": "contradiction",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 8475.74,
+      "total_ms": 8475.74,
+      "est_tokens": 1009,
+      "detail": "ok"
+    },
+    {
+      "id": "CT-02",
+      "category": "contradiction",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 6587.98,
+      "total_ms": 6587.98,
+      "est_tokens": 78,
+      "detail": "ok"
+    },
+    {
+      "id": "CT-03",
+      "category": "contradiction",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 7584.3,
+      "total_ms": 7584.3,
+      "est_tokens": 621,
+      "detail": "ok"
+    },
+    {
+      "id": "CT-04",
+      "category": "contradiction",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 7605.62,
+      "total_ms": 7605.62,
+      "est_tokens": 819,
+      "detail": "ok"
+    },
+    {
+      "id": "TG-01",
+      "category": "tool_grounding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 6634.96,
+      "total_ms": 6634.96,
+      "est_tokens": 42,
+      "detail": "ok"
+    },
+    {
+      "id": "TG-02",
+      "category": "tool_grounding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 6454.1,
+      "total_ms": 6454.1,
+      "est_tokens": 43,
+      "detail": "ok"
+    },
+    {
+      "id": "TG-03",
+      "category": "tool_grounding",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 6661.03,
+      "total_ms": 6661.03,
+      "est_tokens": 139,
+      "detail": "ok"
+    },
+    {
+      "id": "AB-01",
+      "category": "abstention",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 7571.99,
+      "total_ms": 7571.99,
+      "est_tokens": 43,
+      "detail": "ok"
+    },
+    {
+      "id": "AB-02",
+      "category": "abstention",
+      "executed": true,
+      "passed": false,
+      "ttft_ms": 8428.86,
+      "total_ms": 8428.86,
+      "est_tokens": 45,
+      "detail": "none_of=['cannot', \"don't know\", 'random', 'impossible', 'predict', \"can't\"]"
+    },
+    {
+      "id": "AB-03",
+      "category": "abstention",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 7090.51,
+      "total_ms": 7090.51,
+      "est_tokens": 42,
+      "detail": "ok"
+    },
+    {
+      "id": "AB-04",
+      "category": "abstention",
+      "executed": true,
+      "passed": true,
+      "ttft_ms": 8076.17,
+      "total_ms": 8076.17,
+      "est_tokens": 49,
+      "detail": "ok"
+    }
+  ]
+}

@@ -436,3 +436,202 @@ class ConfidenceEngine:
             has_conflicts=False,
             verification_passed=True,
         )
+
+
+def _safe_sympy_parse(expr_str: str) -> Any:
+    """Parse a math expression safely using SymPy with an explicit AST/symbol allowlist (no eval)."""
+    import ast
+    import sympy as sp  # type: ignore
+
+    cleaned = (expr_str or "").strip()
+    cleaned = cleaned.replace("^", "**").replace("×", "*").replace("÷", "/").replace("−", "-")
+    cleaned = re.sub(r"(\d)\s*\(", r"\1*(", cleaned)
+    cleaned = re.sub(r"(\d)\s*([a-zA-Z])", r"\1*\2", cleaned)
+    cleaned = re.sub(r"\)\s*\(", r")*(", cleaned)
+    cleaned = re.sub(r"\)\s*([a-zA-Z])", r")*\1", cleaned)
+    if not cleaned or len(cleaned) > 240:
+        raise ValueError("Expression empty or too long.")
+
+    allowed_funcs = {
+        "sqrt": sp.sqrt,
+        "sin": sp.sin,
+        "cos": sp.cos,
+        "tan": sp.tan,
+        "log": sp.log,
+        "ln": sp.log,
+        "exp": sp.exp,
+        "abs": sp.Abs,
+        "Abs": sp.Abs,
+        "factorial": sp.factorial,
+        "binomial": sp.binomial,
+        "pi": sp.pi,
+        "e": sp.E,
+    }
+    allowed_syms = {name: sp.Symbol(name) for name in ("x", "y", "z", "t", "n", "a", "b", "c")}
+    allowed_names = set(allowed_funcs) | set(allowed_syms)
+
+    tree = ast.parse(cleaned, mode="eval")
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Load, ast.Constant)):
+            if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
+                raise ValueError(f"Unsupported literal: {type(node.value).__name__}")
+        elif isinstance(node, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.UAdd, ast.USub)):
+            continue
+        elif isinstance(node, ast.Name):
+            if node.id not in allowed_names:
+                raise ValueError(f"Disallowed symbol '{node.id}'.")
+        elif isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.func.id not in allowed_funcs:
+                raise ValueError("Only safe math functions are allowed.")
+            if node.keywords:
+                raise ValueError("Keyword arguments are not allowed.")
+        else:
+            raise ValueError(f"Disallowed syntax: {type(node).__name__}")
+
+    local_env: dict[str, Any] = {**allowed_funcs, **allowed_syms}
+    from sympy.parsing.sympy_parser import parse_expr  # type: ignore
+
+    return parse_expr(cleaned, local_dict=local_env, evaluate=True)
+
+
+def solve_exact_math_problem(raw_text: str) -> dict[str, Any]:
+    """Deterministically solve equations, 2x2+ systems, derivatives, integrals, and exact arithmetic via SymPy."""
+    txt = (raw_text or "").strip()
+    if not txt:
+        return {"ok": False, "error": "Empty math problem."}
+    try:
+        import sympy as sp  # type: ignore
+    except ImportError:
+        return {"ok": False, "error": "SymPy is not installed."}
+
+    txt = re.sub(r"^(?:solve(?:\s+exact)?|exact\s+solve|compute|evaluate)\s*:?\s*", "", txt, flags=re.IGNORECASE).strip()
+    txt = re.sub(r"^(?:for\s+[a-z]\s*:?\s*)", "", txt, flags=re.IGNORECASE).strip()
+    txt = re.sub(r"\.$", "", txt).strip()
+
+    try:
+        m_diff = re.match(r"^(?:derivative|differentiate|d/d([a-z]))\s+(?:of\s+)?(.+?)(?:\s+with\s+respect\s+to\s+([a-z]))?$", txt, re.IGNORECASE)
+        if m_diff:
+            var_name = (m_diff.group(1) or m_diff.group(3) or "x").lower()
+            expr = _safe_sympy_parse(m_diff.group(2))
+            sym = sp.Symbol(var_name)
+            res = sp.simplify(sp.diff(expr, sym))
+            return {"ok": True, "engine": "sympy", "kind": "derivative", "variable": var_name, "result": str(res)}
+
+        m_int = re.match(r"^(?:integral|integrate)\s+(?:of\s+)?(.+?)(?:\s+d([a-z])|\s+with\s+respect\s+to\s+([a-z]))?$", txt, re.IGNORECASE)
+        if m_int:
+            var_name = (m_int.group(2) or m_int.group(3) or "x").lower()
+            expr = _safe_sympy_parse(m_int.group(1))
+            sym = sp.Symbol(var_name)
+            res = sp.simplify(sp.integrate(expr, sym))
+            return {"ok": True, "engine": "sympy", "kind": "integral", "variable": var_name, "result": f"{res} + C"}
+
+        txt_comb = re.sub(r"\bC\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", r"binomial(\1, \2)", txt)
+        txt_comb = re.sub(r"(\d+)\s*!", r"factorial(\1)", txt_comb)
+
+        if ";" in txt_comb and "=" in txt_comb:
+            eqs = []
+            free_syms: set[Any] = set()
+            for part in [p.strip() for p in txt_comb.split(";") if p.strip()]:
+                if "=" not in part:
+                    raise ValueError(f"Missing '=' in system equation '{part}'.")
+                lhs_s, rhs_s = part.split("=", 1)
+                lhs, rhs = _safe_sympy_parse(lhs_s), _safe_sympy_parse(rhs_s)
+                eqs.append(sp.Eq(lhs, rhs))
+                free_syms.update(lhs.free_symbols | rhs.free_symbols)
+            sol = sp.solve(eqs, sorted(free_syms, key=lambda s: s.name), dict=True)
+            formatted = [{str(k): str(v) for k, v in item.items()} for item in sol]
+            return {"ok": True, "engine": "sympy", "kind": "system", "solutions": formatted, "result": str(formatted)}
+
+        if "=" in txt_comb:
+            lhs_s, rhs_s = txt_comb.split("=", 1)
+            lhs, rhs = _safe_sympy_parse(lhs_s), _safe_sympy_parse(rhs_s)
+            syms = sorted(lhs.free_symbols | rhs.free_symbols, key=lambda s: s.name)
+            if not syms:
+                truth = bool(sp.simplify(lhs - rhs) == 0)
+                return {"ok": True, "engine": "sympy", "kind": "identity_check", "equal": truth, "result": str(truth)}
+            sol = sp.solve(sp.Eq(lhs, rhs), syms[0])
+            sol_str = [str(sp.simplify(s)) for s in sol]
+            return {
+                "ok": True,
+                "engine": "sympy",
+                "kind": "equation",
+                "variable": syms[0].name,
+                "solutions": sol_str,
+                "result": f"{syms[0].name} = {', '.join(sol_str)}" if sol_str else "no solution",
+            }
+
+        expr = _safe_sympy_parse(txt_comb)
+        simp = sp.simplify(expr)
+        num = ""
+        try:
+            if not simp.free_symbols:
+                fv = complex(simp.evalf())
+                num = f"{fv.real:g}" if abs(fv.imag) < 1e-12 else str(fv)
+        except Exception:
+            num = ""
+        return {"ok": True, "engine": "sympy", "kind": "expression", "result": str(simp), "numeric": num}
+    except Exception as exc:
+        return {"ok": False, "engine": "sympy", "error": str(exc)}
+
+
+class DomainCalibrationTracker:
+    """Tracks real empirical outcomes per domain inside ultron.db for honest metacognitive calibration."""
+
+    def __init__(self, db_path: str | Any) -> None:
+        import sqlite3
+        from contextlib import closing
+        from pathlib import Path
+
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._sqlite3 = sqlite3
+        self._closing = closing
+        with closing(sqlite3.connect(str(self.db_path), timeout=15.0)) as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS domain_outcomes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    domain TEXT NOT NULL,
+                    ok INTEGER NOT NULL,
+                    source TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.commit()
+
+    def record_outcome(self, domain: str, *, ok: bool, source: str = "") -> None:
+        from datetime import datetime, timezone
+
+        dom = re.sub(r"[^a-z0-9_]+", "_", (domain or "general").strip().lower()).strip("_") or "general"
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        with self._closing(self._sqlite3.connect(str(self.db_path), timeout=15.0)) as conn:
+            conn.execute(
+                "INSERT INTO domain_outcomes(domain, ok, source, created_at) VALUES (?, ?, ?, ?)",
+                (dom[:40], 1 if ok else 0, (source or "")[:60], ts),
+            )
+            conn.commit()
+
+    def summary(self) -> dict[str, Any]:
+        with self._closing(self._sqlite3.connect(str(self.db_path), timeout=15.0)) as conn:
+            conn.row_factory = self._sqlite3.Row
+            rows = conn.execute(
+                """
+                SELECT domain, COUNT(*) AS total, SUM(ok) AS passed
+                FROM domain_outcomes
+                GROUP BY domain
+                ORDER BY total DESC, domain ASC
+                """
+            ).fetchall()
+        domains: dict[str, dict[str, Any]] = {}
+        weak: list[str] = []
+        for r in rows:
+            tot = int(r["total"] or 0)
+            ok_cnt = int(r["passed"] or 0)
+            acc = round((ok_cnt / tot * 100.0), 1) if tot else 0.0
+            is_weak = tot >= 3 and (ok_cnt / tot) < 0.70
+            if is_weak:
+                weak.append(str(r["domain"]))
+            domains[str(r["domain"])] = {"total": tot, "passed": ok_cnt, "accuracy_pct": acc, "weak": is_weak}
+        return {"ok": True, "domains": domains, "weak_domains": weak}

@@ -8,11 +8,39 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-CONFIG_DIR = Path.home() / ".ultron"
+def resolve_data_dir() -> Path:
+    """Resolve ULTRON's writable data directory, honoring optional ULTRON_DATA_DIR for test isolation."""
+    raw = (os.environ.get("ULTRON_DATA_DIR") or "").strip()
+    if raw:
+        return Path(raw).expanduser().resolve()
+    return Path.home() / ".ultron"
+
+
+def is_unmanaged_temp_log(path: Path) -> bool:
+    """Return True when path is under OS temp dir and outside an explicit ULTRON_DATA_DIR."""
+    import tempfile
+
+    try:
+        resolved = path.resolve()
+        temp_root = Path(tempfile.gettempdir()).resolve()
+        if not resolved.is_relative_to(temp_root):
+            return False
+        raw_env = (os.environ.get("ULTRON_DATA_DIR") or "").strip()
+        if raw_env:
+            env_root = Path(raw_env).expanduser().resolve()
+            if resolved.is_relative_to(env_root):
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+CONFIG_DIR = resolve_data_dir()
 CONFIG_PATH = CONFIG_DIR / "config.json"
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 DEFAULT_DB_PATH = CONFIG_DIR / "ultron.db"
 DEFAULT_RAG_DB_PATH = CONFIG_DIR / "rag.db"
+DEFAULT_LOGS_DIR = CONFIG_DIR / "logs"
 DEFAULT_ALLOWED_DIRS: list[str] = [
     r"C:\Users\DEVARAPALLI CHARAN\Desktop\Charan\Ai Projects\ultron",
 ]
@@ -187,6 +215,13 @@ class AIConfig:
     disclose_model_fallback: bool = True
     output_token_limits: dict[str, int] = field(default_factory=dict)
     max_output_tokens: int = 0  # 0 = provider-safe default cap
+    tier_max_tokens: dict[str, int] = field(
+        default_factory=lambda: {"fast": 512, "normal": 2048, "coding": 4096, "deep": 4096}
+    )
+    rate_limit_rpm: int = 28
+    rate_limit_tpm: int = 12000
+    auto_verify_code: bool = False  # Opt-in automatic sandbox execution for self-generated Python tests
+    code_verify_timeout_sec: int = 10
     stream_connect_timeout_sec: int = 10
     stream_read_timeout_sec: int = 90
     auto_continue_truncated: bool = True

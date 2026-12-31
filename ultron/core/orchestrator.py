@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from ultron.core.quality import run_quality_control
+from ultron.core.quality import normalize_ascii_punct, run_quality_control
 from ultron.core.safety import eval_safe_math
 
 ULTRON_EVENTS: tuple[str, ...] = (
@@ -20,6 +20,7 @@ ULTRON_EVENTS: tuple[str, ...] = (
     "interrupted",
     "task_execution",
     "research",
+    "code_update_available",
     "error",
 )
 
@@ -299,7 +300,9 @@ def self_check_response(
     if action_name in deterministic_actions or (web_used and action_name in {"web_surf", "research"}):
         certainty = "certain"
     elif "unverified_current_info" in flags or "unverified_tool_claim" in flags or re.search(
-        r"\b(?:might|maybe|possibly|cannot\s+verify|not\s+certain|uncertain|assuming|approx)\b", txt, re.IGNORECASE
+        r"\b(?:might|maybe|possibly|cannot\s+verify|can't\s+verify|not\s+certain|uncertain|assuming|approx)\b",
+        normalize_ascii_punct(txt),
+        re.IGNORECASE,
     ):
         certainty = "uncertain"
     else:
@@ -308,7 +311,7 @@ def self_check_response(
     # Skip heavy checks on trivial short replies for speed
     if decision is None or decision.use_self_check or len(txt) >= 180:
         # 1. Verify simple inline arithmetic equations claimed in text (skip code fences)
-        prose = re.sub(r"```[\s\S]*?```", "", txt)
+        prose = normalize_ascii_punct(re.sub(r"```[\s\S]*?```", "", txt))
         for m in _RE_MATH_EQ_CLAIM.finditer(prose):
             if not _is_standalone_math_claim(prose, m.start(), m.end()):
                 continue
@@ -429,3 +432,140 @@ def detect_explanation_style_preference(user_text: str) -> tuple[str, str] | Non
         if re.search(pat, low):
             return topic, fact
     return None
+
+
+def run_critic_verify_pass(
+    draft_text: str,
+    *,
+    user_text: str,
+    llm_router: Any = None,
+    allow_code_exec: bool = False,
+    code_timeout_sec: float = 10.0,
+    max_tokens: int = 2048,
+) -> dict[str, Any]:
+    """Test-time proposer -> adversarial critic -> deterministic verifier -> 1 targeted revision.
+
+    Never fabricates verification results and preserves the original draft if revision does not improve.
+    """
+    import json
+
+    from ultron.core.code_verifier import extract_python_blocks, verify_reply_python_blocks
+    from ultron.core.planning import verify_math_expressions
+
+    current = (draft_text or "").strip()
+    if not current:
+        return {"ok": False, "final_text": "", "revised": False, "critic_ran": False, "critic_passed": False, "defects": ["empty_draft"]}
+
+    # 1. Deterministic checks first (cheap & exact)
+    sc = self_check_response(current, user_text=user_text, action_name="llm_stream")
+    math_res = verify_math_expressions(current)
+    code_res: dict[str, Any] = {}
+    has_code = bool(extract_python_blocks(current))
+    if has_code and allow_code_exec:
+        vr = verify_reply_python_blocks(current, timeout_sec=code_timeout_sec, allow_execution=True)
+        code_res = vr.to_dict()
+
+    defects: list[str] = list(sc.issues)
+    for merr in math_res.get("errors") or []:
+        defects.append(f"Math error: {merr['expression']} claimed {merr['claimed']}, actual {merr['actual']}.")
+    if code_res and code_res.get("executed") and not code_res.get("ok"):
+        defects.append(f"Code verification failed: {code_res.get('badge')}. {(code_res.get('stderr') or '')[:500]}")
+
+    # 2. Adversarial critic pass (only when LLM router is supplied)
+    critic_ran = False
+    critic_passed = len(defects) == 0
+    fix_instructions = ""
+    if llm_router is not None and hasattr(llm_router, "generate"):
+        critic_ran = True
+        try:
+            c_res = llm_router.generate(
+                (
+                    f"User prompt:\n{user_text[:1500]}\n\n"
+                    f"Draft answer:\n{current[:5500]}\n\n"
+                    f"Deterministic findings so far: {defects or 'none'}\n\n"
+                    "Act as a skeptical senior engineer/reviewer. Look ONLY for material defects: "
+                    "factual/logic errors, wrong math, buggy edge cases, contradictions, or unstated unsafe assumptions. "
+                    "Ignore stylistic nitpicks. Return STRICT JSON ONLY:\n"
+                    '{"pass": true/false, "defects": ["..."], "fix_instructions": "..."}'
+                ),
+                system_prompt="Return ONLY valid JSON with keys pass, defects, fix_instructions. Never wrap in markdown prose.",
+                temperature=0.0,
+                max_tokens=450,
+                background=True,
+            )
+            raw_c = str(getattr(c_res, "text", "") or "").strip()
+            if getattr(c_res, "ok", False) and raw_c:
+                m_j = re.search(r"\{[\s\S]*\}", raw_c)
+                if m_j:
+                    parsed = json.loads(m_j.group(0))
+                    if isinstance(parsed, dict):
+                        critic_defects = [str(d).strip() for d in (parsed.get("defects") or []) if str(d).strip()][:6]
+                        if parsed.get("pass") is False and critic_defects:
+                            critic_passed = False
+                            for cd in critic_defects:
+                                if cd not in defects:
+                                    defects.append(cd)
+                        fix_instructions = str(parsed.get("fix_instructions") or "").strip()[:1000]
+        except Exception:
+            pass
+
+    if not defects or llm_router is None or not hasattr(llm_router, "generate"):
+        return {
+            "ok": len(defects) == 0,
+            "final_text": current,
+            "revised": False,
+            "critic_ran": critic_ran,
+            "critic_passed": len(defects) == 0,
+            "defects": defects,
+            "math_verification": math_res,
+            "code_verification": code_res,
+        }
+
+    # 3. Single targeted revision pass
+    revised = False
+    try:
+        rev = llm_router.generate(
+            (
+                f"User prompt:\n{user_text[:1500]}\n\n"
+                f"Draft answer:\n{current[:5500]}\n\n"
+                f"Verified/critic defects to fix:\n" + "\n".join(f"- {d}" for d in defects)
+                + (f"\n\nFix guidance: {fix_instructions}" if fix_instructions else "")
+                + "\n\nFix every real defect cleanly. Keep valid formatting and runnable code blocks intact. Return ONLY the improved final answer."
+            ),
+            system_prompt="You are ULTRON producing a verified final answer after adversarial review. Return ONLY the final answer.",
+            temperature=0.1,
+            max_tokens=max(512, int(max_tokens)),
+            background=True,
+        )
+        cand = str(getattr(rev, "text", "") or "").strip()
+        if getattr(rev, "ok", False) and cand and cand.count("```") % 2 == 0:
+            re_math = verify_math_expressions(cand)
+            re_sc = self_check_response(cand, user_text=user_text, action_name="llm_stream")
+            re_code: dict[str, Any] = {}
+            code_ok = True
+            if allow_code_exec and extract_python_blocks(cand):
+                vr2 = verify_reply_python_blocks(cand, timeout_sec=code_timeout_sec, allow_execution=True)
+                re_code = vr2.to_dict()
+                code_ok = bool(vr2.ok or not vr2.executed)
+            elif code_res:
+                code_ok = False
+            if re_math["ok"] and code_ok and len(re_sc.issues) <= len(sc.issues):
+                current = cand
+                math_res = re_math
+                if re_code:
+                    code_res = re_code
+                revised = True
+                critic_passed = True
+    except Exception:
+        pass
+
+    return {
+        "ok": bool(critic_passed or revised),
+        "final_text": current,
+        "revised": revised,
+        "critic_ran": critic_ran,
+        "critic_passed": critic_passed,
+        "defects": defects,
+        "math_verification": math_res,
+        "code_verification": code_res,
+    }
