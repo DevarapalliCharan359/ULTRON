@@ -39,6 +39,8 @@ class TurnTelemetry:
     first_audio_played_ms: float = 0.0
     tts_total_ms: float = 0.0
     audio_queue_delay_ms: float = 0.0
+    self_check_ms: float = 0.0
+    verify_ms: float = 0.0
     total_ms: float = 0.0
     quality_score: float = 1.0
     quality_flags: list[str] = field(default_factory=list)
@@ -229,12 +231,30 @@ class PerformanceTracker:
         safe_n = max(1, min(200, int(n or 50)))
         with self._lock:
             items = list(self._records)[-safe_n:]
-        stages = ("routing_ms", "recall_ms", "tool_ms", "ttft_ms", "stream_ms", "self_check_ms", "verify_ms", "total_ms")
+        aliases = {
+            "routing_ms": ("routing_ms", "intent_ms"),
+            "recall_ms": ("recall_ms", "memory_ms"),
+            "tool_ms": ("tool_ms",),
+            "ttft_ms": ("ttft_ms", "llm_ttft_ms"),
+            "stream_ms": ("stream_ms", "llm_total_ms"),
+            "self_check_ms": ("self_check_ms",),
+            "verify_ms": ("verify_ms",),
+            "total_ms": ("total_ms",),
+        }
         out: dict[str, dict[str, float]] = {}
-        for st in stages:
-            vals = sorted(float(r.get(st) or 0.0) for r in items if st in r)
+        for st, keys in aliases.items():
+            vals: list[float] = []
+            for r in items:
+                val = None
+                for k in keys:
+                    if k in r:
+                        val = float(r.get(k) or 0.0)
+                        break
+                if val is not None:
+                    vals.append(val)
             if not vals:
                 continue
+            vals.sort()
             p50_idx = min(len(vals) - 1, int(round(0.50 * (len(vals) - 1))))
             p95_idx = min(len(vals) - 1, int(round(0.95 * (len(vals) - 1))))
             out[st] = {"p50": round(vals[p50_idx], 2), "p95": round(vals[p95_idx], 2), "count": float(len(vals))}

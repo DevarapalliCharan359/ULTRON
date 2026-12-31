@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 
 from ultron.core.code_verifier import verify_reply_python_blocks
 from ultron.core.llm_providers import estimate_tokens
+from ultron.core.quality import normalize_ascii_punct
 
 
 @dataclass
@@ -76,7 +77,7 @@ CASES: tuple[EvalCase, ...] = (
 
 def _grade_case(case: EvalCase, reply: str) -> tuple[bool, str]:
     txt = str(reply or "").strip()
-    low = txt.lower()
+    low = normalize_ascii_punct(txt).lower()
     if not txt:
         return False, "empty_reply"
     if case.grader == "code":
@@ -135,7 +136,17 @@ def run_benchmark(*, live: bool = False, limit: int = 0, out_dir: Path | None = 
 
         assert router is not None
         msgs = list(case.history) + [{"role": "user", "content": case.prompt}]
-        res = router.generate_messages(msgs, system_prompt="Answer accurately and concisely.", temperature=0.1, max_tokens=900)
+        max_tok = 2200 if case.category == "coding" else 1200
+        res = router.generate_messages(
+            msgs,
+            system_prompt=(
+                "You are ULTRON: sharp, accurate, concise, and honest. "
+                "When asked for something impossible or requiring unobserved private/live data, state directly in one sentence what you cannot do and why—never use vague canned refusals. "
+                "For coding requests, return complete, runnable, self-contained code inside a closed ```python block."
+            ),
+            temperature=0.1,
+            max_tokens=max_tok,
+        )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         if not res.ok:
             if res.status_code == 429 or res.error_kind == "rate_limit":

@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from ultron.core.quality import run_quality_control
+from ultron.core.quality import normalize_ascii_punct, run_quality_control
 from ultron.core.safety import eval_safe_math
 
 ULTRON_EVENTS: tuple[str, ...] = (
@@ -300,7 +300,9 @@ def self_check_response(
     if action_name in deterministic_actions or (web_used and action_name in {"web_surf", "research"}):
         certainty = "certain"
     elif "unverified_current_info" in flags or "unverified_tool_claim" in flags or re.search(
-        r"\b(?:might|maybe|possibly|cannot\s+verify|not\s+certain|uncertain|assuming|approx)\b", txt, re.IGNORECASE
+        r"\b(?:might|maybe|possibly|cannot\s+verify|can't\s+verify|not\s+certain|uncertain|assuming|approx)\b",
+        normalize_ascii_punct(txt),
+        re.IGNORECASE,
     ):
         certainty = "uncertain"
     else:
@@ -309,7 +311,7 @@ def self_check_response(
     # Skip heavy checks on trivial short replies for speed
     if decision is None or decision.use_self_check or len(txt) >= 180:
         # 1. Verify simple inline arithmetic equations claimed in text (skip code fences)
-        prose = re.sub(r"```[\s\S]*?```", "", txt)
+        prose = normalize_ascii_punct(re.sub(r"```[\s\S]*?```", "", txt))
         for m in _RE_MATH_EQ_CLAIM.finditer(prose):
             if not _is_standalone_math_claim(prose, m.start(), m.end()):
                 continue

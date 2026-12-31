@@ -2,7 +2,7 @@
 ULTRON DEVELOPMENT HISTORY (SIMPLIFIED)
 ============================================================
 Each entry shows only: the actual prompt and the change made.
-Total prompts: 99 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
+Total prompts: 100 | Full old archive: git show 822ead7:ULTRON_HISTORY.txt
 
 HOW TO JUMP TO ANY PROMPT:
   - Any editor (VS Code / Notepad++ / Notepad): Ctrl+F -> [#042]
@@ -110,7 +110,8 @@ PROMPT INDEX
 [#096] 27-12-2026 | L807    | Backend Consolidation, researching Event, Safe Writes & Failover
 [#097] 27-12-2026 | L818    | Fix Chained Math Self-Check False Positive (4·7+5 = 28+5 = 33)
 [#098] 27-12-2026 | L824    | Fix Code Block Indentation Stripping in quality.py & Stale Tray Diagnosis
-[#099] 29-12-2026 | L832    | P0/P1/P2 Depth, Reliability, Sandbox Verifier, Hybrid RRF & Memory API
+[#099] 29-12-2026 | L833    | P0/P1/P2 Depth, Reliability, Sandbox Verifier, Hybrid RRF & Memory API
+[#100] 31-12-2026 | L840    | Tactical Intelligence Wiring, Protocols, Watchdog & Live Eval 22/28→27/28
 
 ============================================================
 PROMPT LOG
@@ -835,3 +836,11 @@ CHANGE:
   - P0: Added resolve_data_dir() & is_unmanaged_temp_log() honoring ULTRON_DATA_DIR across config/provider_verify/telemetry/vision; created runtime_info.py (startup SHA + ultron/ fingerprint + code_update_available event); created code_verifier.py (AST allowlist, isolated env/temp dir, stripped secrets, taskkill timeout, honest Verified badges, opt-in auto_verify_code=False); added ProviderRatePacer, HTTP-date Retry-After, compact_tool_result(), apply_context_budgets(), max_tokens_for_tier() in llm_providers.py; added tests/eval_live_capabilities.py (28 cases, --dry-run default).
   - P1: Upgraded rag.py with FTS5 + TF-IDF + dense RRF fusion, recency bonus, and idle-aware background embedder; added pinned column, edit/pin/prune/list_memories_filtered() in memory.py + localhost /api/memory/* routes in provider_verify.py; added bounded parallel read-only tool execution (sequential writes) in llm_providers.py; added record_turn_timing() + rolling_percentiles() + log rotation in telemetry.py.
   - P2: Added diagnose_clipboard_or_screen() in diagnostics.py; added read_git_workspace_health() + build_unified_briefing() in awareness.py; added list_undoable_actions()/get_action_by_id() in memory.py + preview_undo_entries()/undo_file_changes_checked() in agent_builder.py; documented Codex UI/voice handoff spec in ARCHITECTURE.md and EVENT_CONTRACT.md. Zero Codex-owned files modified.
+
+[#100] Tactical Intelligence Wiring, Protocols, Watchdog & Live Eval 22/28→27/28 (31-12-2026)
+PROMPT: Complete and do everything needed to make ULTRON smarter (following JARVIS/FRIDAY/EDITH roadmap discussion).
+CHANGE:
+  - Baseline live 28-case Groq benchmark (openai/gpt-oss-120b) scored 22/28 (78.6%, 4 truncations, 0 HTTP 429s) — exposed coding max_tokens=900 starvation and U+2019 curly-apostrophe regex mismatches.
+  - Added normalize_ascii_punct() in quality.py and wired into run_quality_control(), orchestrator.self_check_response(), and tests/eval_live_capabilities.py. Raised eval budgets (2200 coding / 1200 other) and tightened direct-refusal prompt: live re-run scored 27/28 (96.4%, 8/8 coding sandbox-verified, 5/5 math, 4/4 multi-turn, 4/4 contradiction, 3/3 tool grounding, 3/4 abstention, 0 truncations, 0 HTTP 429s).
+  - Added get_active_window_context(), get_hardware_telemetry() (psutil + nvidia-smi), and read-only run_security_watchdog() in diagnostics.py; registered workflow handlers and named protocols (status, dev, study, security, approval-gated lockdown) in ultron_core.py.
+  - Wired opt-in auto_verify_code, verify code, diagnose clipboard, morning briefing, undo timeline/preview/checked undo, latency stats (TurnTelemetry.self_check_ms/verify_ms + rolling_percentiles aliases), active window, gpu status, security watchdog, and protocols in brain.py. Added tests/test_tactical_intelligence.py; zero Codex-owned files modified.

@@ -1927,6 +1927,212 @@ class UltronBrain:
                     f"- `auto_deploy_enabled`: `{rep['auto_deploy_enabled']}` (never auto-deploys untested changes)"
                 )
             )
+
+        # 9. P0/P1/P2 Live Wiring + JARVIS/FRIDAY/EDITH Tactical Commands
+        if re.match(r"^(?:diagnose\s+(?:my\s+)?clipboard|fix\s+(?:my\s+)?clipboard\s+error|check\s+(?:my\s+)?clipboard\s+error)[?.! ]*$", low):
+            from ultron.core.diagnostics import diagnose_clipboard_or_screen
+            from ultron.skills import win11_settings
+
+            clip = win11_settings.get_clipboard()
+            diag_c = diagnose_clipboard_or_screen(
+                clipboard_text=str(clip.get("text") or "") if clip.get("ok") else "",
+                llm_router=(self.butler.llm if self.butler.llm.has_fast_llm() else None),
+            )
+            if not diag_c.get("ok"):
+                return BrainResponse(reply=str(diag_c.get("error") or "No readable clipboard error found."), certainty="uncertain")
+            return BrainResponse(
+                reply=(
+                    f"**Clipboard Diagnosis** (`credentials_exposed: False`)\n"
+                    f"- **Summary**: {diag_c['summary']}\n"
+                    f"- **Suggested fix**: {diag_c['suggested_fix']}"
+                ),
+                certainty="verified" if diag_c.get("exception_type") else "inferred",
+            )
+
+        if re.match(r"^(?:morning\s+briefing|unified\s+briefing|status\s+briefing|daily\s+status\s+briefing)[?.! ]*$", low):
+            from ultron.core.awareness import build_unified_briefing
+
+            roots: list[Path] = []
+            def_root = self._default_self_directory()
+            if def_root:
+                roots.append(Path(def_root))
+            br = build_unified_briefing(
+                calendar=getattr(self, "calendar", None),
+                task_manager=core.task_manager,
+                memory=self.butler.memory,
+                workspace_roots=roots,
+                voice_mode=(self._active_interaction_mode == "voice"),
+            )
+            return BrainResponse(reply=br["text"], speak_text=br.get("spoken_summary", ""), certainty="verified")
+
+        if re.match(r"^(?:undo\s+timeline|list\s+undoable\s+actions|undoable\s+actions)[?.! ]*$", low):
+            items = self.butler.memory.list_undoable_actions(limit=15) if hasattr(self.butler.memory, "list_undoable_actions") else []
+            if not items:
+                return BrainResponse(reply="No undoable actions recorded.")
+            lines = [f"**Undo Timeline ({len(items)}):**"]
+            for it in items:
+                lines.append(f"- **#{it['id']}** `{it.get('action_type', '')}` — {it.get('summary', '')[:100]} (`{it.get('created_at', '')}`)")
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        m_uprev = re.match(r"^preview\s+undo\s+#?(\d+)$", stripped, re.IGNORECASE)
+        if m_uprev:
+            from ultron.core.agent_builder import AgentBuilder
+
+            aid = int(m_uprev.group(1))
+            act = self.butler.memory.get_action_by_id(aid) if hasattr(self.butler.memory, "get_action_by_id") else None
+            if not act:
+                return BrainResponse(reply=f"Action `#{aid}` not found.")
+            payload = act.get("undo_payload") or {}
+            entries = list(payload.get("entries") or payload.get("undo_entries") or [])
+            if not entries:
+                return BrainResponse(reply=f"Action `#{aid}` has no file-undo entries to preview.")
+            prev = AgentBuilder.preview_undo_entries(entries)
+            return BrainResponse(reply=f"**Undo Preview for #{aid}:**\n```json\n{json.dumps(prev, indent=2)[:3000]}\n```", certainty="verified")
+
+        m_uact = re.match(r"^undo\s+action\s+#?(\d+)(\s+--force)?$", stripped, re.IGNORECASE)
+        if m_uact:
+            from ultron.core.agent_builder import AgentBuilder
+
+            aid = int(m_uact.group(1))
+            allow_drift = bool(m_uact.group(2))
+            act = self.butler.memory.get_action_by_id(aid) if hasattr(self.butler.memory, "get_action_by_id") else None
+            if not act:
+                return BrainResponse(reply=f"Action `#{aid}` not found.")
+            if act.get("undone"):
+                return BrainResponse(reply=f"Action `#{aid}` has already been undone.")
+            payload = act.get("undo_payload") or {}
+            entries = list(payload.get("entries") or payload.get("undo_entries") or [])
+            if not entries:
+                return BrainResponse(reply=f"Action `#{aid}` has no file-undo entries.")
+            res_u = AgentBuilder.undo_file_changes_checked(entries, dry_run=False, allow_drift=allow_drift)
+            if not res_u.get("ok"):
+                return BrainResponse(
+                    reply=f"**Undo refused (drift detected):** {res_u.get('message', '')}\nUse `preview undo {aid}` to inspect or `undo action {aid} --force` to override.",
+                    error_kind="drift_detected",
+                    completion_status="error",
+                )
+            if hasattr(self.butler.memory, "mark_action_undone"):
+                self.butler.memory.mark_action_undone(aid)
+            return BrainResponse(reply=str(res_u.get("message") or f"Undid action `#{aid}`."), certainty="verified")
+
+        if re.match(r"^(?:verify\s+(?:the\s+)?(?:last\s+)?code|test\s+(?:the\s+)?last\s+code|run\s+code\s+verifier)[?.! ]*$", low):
+            from ultron.core.code_verifier import extract_python_blocks, verify_reply_python_blocks
+
+            last_code_msg = next(
+                (str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant" and extract_python_blocks(str(m.get("content") or ""))),
+                "",
+            )
+            if not last_code_msg:
+                return BrainResponse(reply="No recent assistant reply contains a fenced Python code block to verify.")
+            vr = verify_reply_python_blocks(
+                last_code_msg,
+                timeout_sec=float(getattr(self.config.ai, "code_verify_timeout_sec", 10.0) or 10.0),
+                allow_execution=True,
+            )
+            detail = (vr.stderr or vr.stdout or "").strip()[:1200]
+            msg = f"**Sandbox Code Verification:** `{vr.badge}` (`{vr.duration_ms} ms`)"
+            if detail and not vr.ok:
+                msg += f"\n```\n{detail}\n```"
+            return BrainResponse(
+                reply=msg,
+                error_kind=("" if (vr.ok or not vr.executed) else "verify_failed"),
+                certainty=("verified" if vr.verified else "uncertain"),
+            )
+
+        if re.match(r"^(?:latency\s+stats|latency\s+percentiles|performance\s+percentiles|pipeline\s+latency)[?.! ]*$", low):
+            pct = self.perf.rolling_percentiles(n=50)
+            stages = pct.get("stages") or {}
+            if not stages:
+                return BrainResponse(reply="No turn timings recorded yet.")
+            lines = [f"**Pipeline Latency Percentiles (last {pct['window']} turn(s)):**"]
+            for st_name, vals in stages.items():
+                lines.append(f"- `{st_name}`: p50=`{vals['p50']} ms`, p95=`{vals['p95']} ms` (n={int(vals['count'])})")
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        if re.match(r"^(?:what\s+am\s+i\s+looking\s+at|active\s+window(?:\s+context)?|context\s+snapshot)[?.! ]*$", low):
+            from ultron.core.diagnostics import get_active_window_context
+
+            ctx = get_active_window_context(include_clipboard=True)
+            lines = [
+                "**Active Window Context** (`screenshot_captured: False`, `credentials_exposed: False`)",
+                f"- **Window**: {ctx.get('window_title') or '(unavailable)'}",
+                f"- **Process**: `{ctx.get('process_name') or 'unknown'}` (PID `{ctx.get('pid')}`, RAM `{ctx.get('process_ram_mb')} MB`)",
+            ]
+            if ctx.get("clipboard_included"):
+                note = " *(secrets redacted)*" if ctx.get("clipboard_had_secret") else ""
+                lines.append(f"- **Clipboard**{note}: `{str(ctx['clipboard_preview'])[:240]}`")
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        if re.match(r"^(?:gpu\s+status|hardware\s+telemetry|system\s+telemetry|why\s+is\s+my\s+laptop\s+lagging|what\s+is\s+eating\s+my\s+ram|what'?s\s+eating\s+my\s+ram)[?.! ]*$", low):
+            from ultron.core.diagnostics import get_hardware_telemetry
+
+            hw = get_hardware_telemetry(top_n=5)
+            gpu = hw.get("gpu") or {}
+            lines = [
+                "**Hardware Telemetry Snapshot**",
+                f"- **CPU**: `{hw['cpu_percent']}%` | **RAM**: `{hw['ram_used_gb']}/{hw['ram_total_gb']} GB` (`{hw['ram_percent']}%`) | **Disk free**: `{hw['disk_free_gb']} GB`",
+            ]
+            if gpu.get("available"):
+                lines.append(f"- **GPU**: {gpu['name']} — `{gpu['util_percent']}%` util, `{gpu['vram_used_mb']}/{gpu['vram_total_mb']} MiB` VRAM, `{gpu['temp_c']} °C`")
+            else:
+                lines.append("- **GPU**: unavailable (`nvidia-smi` not detected or failed)")
+            bat = hw.get("battery") or {}
+            if bat:
+                lines.append(f"- **Battery**: `{bat['percent']}%` ({'AC plugged in' if bat['plugged_in'] else 'on battery'})")
+            if hw.get("top_ram_processes"):
+                procs_s = ", ".join(f"`{p['name']}` ({p['ram_mb']} MB)" for p in hw["top_ram_processes"][:5])
+                lines.append(f"- **Top RAM**: {procs_s}")
+            if hw.get("warnings"):
+                lines.append("- **Warnings**: " + " ".join(hw["warnings"]))
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        if re.match(r"^(?:security\s+watchdog|security\s+check|check\s+listening\s+ports|check\s+startup\s+apps|security\s+audit)[?.! ]*$", low):
+            from ultron.core.diagnostics import run_security_watchdog
+
+            wd = run_security_watchdog()
+            lines = [
+                f"**Security Watchdog (`{wd['overall']}`, read-only, no secrets printed)**",
+                f"- **Exposed non-loopback TCP ports**: `{len(wd['exposed_ports'])}` | **Startup entries (HKCU Run)**: `{len(wd['startup_entries'])}` | **Downloads checked**: `{wd['downloads_checked']}` | **Unsigned/scripts**: `{len(wd['unsigned_downloads'])}`",
+                f"- **Clipboard secret warning**: `{wd['clipboard_secret_warning']}`",
+            ]
+            if wd["exposed_ports"]:
+                lines.append("- **Ports**: " + ", ".join(f"`{p['ip']}:{p['port']}` ({p['process'] or p['pid']})" for p in wd["exposed_ports"][:8]))
+            if wd["unsigned_downloads"]:
+                lines.append("- **Downloads needing review**: " + ", ".join(f"`{d['file']}` ({d['signature']})" for d in wd["unsigned_downloads"][:6]))
+            if wd["findings"]:
+                lines.append("- **Findings**: " + " | ".join(wd["findings"]))
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        if re.match(r"^(?:protocols|list\s+protocols|show\s+protocols)[?.! ]*$", low):
+            prots = core.list_protocols()
+            lines = [f"**Available Protocols ({len(prots)}):**"]
+            for p in prots:
+                gate = " **[APPROVAL]**" if p["requires_approval"] else ""
+                lines.append(f"- `{p['name']}`{gate} — {p['description']}")
+            return BrainResponse(reply="\n".join(lines), certainty="verified")
+
+        m_prot = re.match(r"^(?:run|activate|engage)\s+protocol\s+([A-Za-z0-9_\-]+)$", stripped, re.IGNORECASE)
+        if not m_prot:
+            m_prot = re.match(r"^(?:activate|engage)\s+([A-Za-z0-9_\-]+)\s+protocol$", stripped, re.IGNORECASE)
+        if m_prot:
+            pname = m_prot.group(1).strip().lower()
+            roots: list[Path] = []
+            def_root = self._default_self_directory()
+            if def_root:
+                roots.append(Path(def_root))
+            pres = core.run_protocol(pname, approved=False, workspace_roots=roots)
+            if pres.get("requires_approval"):
+                return BrainResponse(
+                    reply=f"**Approval Required:** {pres.get('error', '')}",
+                    error_kind="requires_approval",
+                )
+            if not pres.get("ok"):
+                return BrainResponse(
+                    reply=str(pres.get("error") or f"Protocol `{pname}` failed."),
+                    error_kind="protocol_error",
+                    completion_status="error",
+                )
+            return BrainResponse(reply=f"**Protocol `{pres['protocol']}` Complete:**\n```json\n{json.dumps(pres, indent=2, default=str)[:3500]}\n```", certainty="verified")
         return None
 
     def _is_filesystem_tool_prompt(self, text: str) -> bool:
@@ -2611,7 +2817,10 @@ class UltronBrain:
         qc_score = 1.0
         sc_issues: list[str] = []
         certainty = res.certainty or "inferred"
+        self_check_ms = 0.0
+        verify_ms = 0.0
         if action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream", "cognitive", "fast_chat", "universal_offline"} and not interrupted:
+            t_sc = time.perf_counter()
             sc = self_check_response(
                 res.reply,
                 user_text=user_text,
@@ -2637,10 +2846,43 @@ class UltronBrain:
                 res.reply = rev_txt
             else:
                 res.reply = sc.sanitized_text
+            self_check_ms = round((time.perf_counter() - t_sc) * 1000.0, 2)
             qc_score = sc.quality_score
             qc_flags = sc.quality_flags
             sc_issues = sc.issues
             certainty = sc.certainty
+
+        # Opt-in sandboxed Python code & unit-test verification (auto_verify_code=False by default)
+        if (
+            not interrupted
+            and res.completion_status == "completed"
+            and action_name in {"llm_chat", "llm_stream", "rag_chat", "rag_stream"}
+            and bool(getattr(self.config.ai, "auto_verify_code", False))
+            and "```" in (res.reply or "")
+        ):
+            try:
+                from ultron.core.code_verifier import extract_python_blocks, verify_and_revise_code_reply
+
+                if extract_python_blocks(res.reply):
+                    t_ver = time.perf_counter()
+                    cand, vr, was_fixed = verify_and_revise_code_reply(
+                        res.reply,
+                        user_text=user_text,
+                        llm_router=(self.butler.llm if self.butler.llm.has_fast_llm() else None),
+                        allow_execution=True,
+                        timeout_sec=float(getattr(self.config.ai, "code_verify_timeout_sec", 10.0) or 10.0),
+                    )
+                    verify_ms = round((time.perf_counter() - t_ver) * 1000.0, 2)
+                    res.reply = cand
+                    suffix = " after 1 auto-fix pass" if was_fixed else ""
+                    res.reply = f"{res.reply.rstrip()}\n\n*({vr.badge}{suffix})*"
+                    if vr.verified:
+                        certainty = "verified"
+                        qc_flags.append("code_verified")
+                    elif vr.executed or vr.blocked:
+                        qc_flags.append("code_verify_failed")
+            except Exception:
+                pass
         res.quality_score = qc_score
         res.quality_flags = qc_flags
         res.certainty = certainty
@@ -2752,6 +2994,8 @@ class UltronBrain:
             speech_gen_start_ms=speech_gen_start_ms,
             first_audio_received_ms=first_audio_received_ms,
             first_audio_played_ms=first_audio_played_ms,
+            self_check_ms=self_check_ms,
+            verify_ms=verify_ms,
             total_ms=total_ms,
             quality_score=qc_score,
             quality_flags=qc_flags,

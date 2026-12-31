@@ -735,3 +735,285 @@ def diagnose_clipboard_or_screen(
         "redacted_preview": safe_text[:1200],
         "credentials_exposed": False,
     }
+
+
+def get_active_window_context(
+    *,
+    include_clipboard: bool = False,
+    max_clip_chars: int = 1200,
+) -> dict[str, Any]:
+    """Inspect the foreground window title/process safely without silent screenshots or keystroke logging."""
+    from ultron.core.safety import redact_secrets
+
+    title = ""
+    pid = 0
+    process_name = ""
+    mem_mb = 0.0
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            hwnd = user32.GetForegroundWindow()
+            if hwnd:
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length > 0:
+                    buf = ctypes.create_unicode_buffer(length + 1)
+                    user32.GetWindowTextW(hwnd, buf, length + 1)
+                    title = buf.value.strip()
+                proc_pid = ctypes.c_ulong(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(proc_pid))
+                pid = int(proc_pid.value or 0)
+        except Exception:
+            pass
+
+    if pid > 0 and psutil is not None:
+        try:
+            proc = psutil.Process(pid)
+            process_name = proc.name()
+            mem_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
+        except Exception:
+            pass
+
+    clip_preview = ""
+    clip_redacted = False
+    if include_clipboard:
+        try:
+            from ultron.skills import win11_settings
+
+            clip = win11_settings.get_clipboard()
+            if clip.get("ok") and str(clip.get("text") or "").strip():
+                safe_res = redact_secrets(str(clip["text"]).strip())
+                if isinstance(safe_res, tuple):
+                    clip_preview, clip_redacted = safe_res[0][:max_clip_chars], bool(safe_res[1])
+                else:
+                    clip_preview = str(safe_res)[:max_clip_chars]
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "window_title": title,
+        "pid": pid,
+        "process_name": process_name,
+        "process_ram_mb": mem_mb,
+        "clipboard_included": bool(include_clipboard and clip_preview),
+        "clipboard_preview": clip_preview,
+        "clipboard_had_secret": clip_redacted,
+        "screenshot_captured": False,
+        "credentials_exposed": False,
+    }
+
+
+def get_hardware_telemetry(*, top_n: int = 5) -> dict[str, Any]:
+    """Collect a lightweight on-demand CPU/RAM/Disk/Battery/GPU/Top-Process snapshot."""
+    safe_n = max(1, min(12, int(top_n or 5)))
+    cpu_pct = 0.0
+    ram_used_gb = 0.0
+    ram_total_gb = 0.0
+    ram_pct = 0.0
+    disk_free_gb = 0.0
+    disk_pct = 0.0
+    battery: dict[str, Any] = {}
+    top_cpu: list[dict[str, Any]] = []
+    top_ram: list[dict[str, Any]] = []
+
+    if psutil is not None:
+        try:
+            cpu_pct = round(float(psutil.cpu_percent(interval=0.15)), 1)
+            vm = psutil.virtual_memory()
+            ram_used_gb = round(vm.used / (1024 ** 3), 2)
+            ram_total_gb = round(vm.total / (1024 ** 3), 2)
+            ram_pct = round(float(vm.percent), 1)
+            disk_root = Path.home().anchor or "/"
+            du = psutil.disk_usage(disk_root)
+            disk_free_gb = round(du.free / (1024 ** 3), 1)
+            disk_pct = round(float(du.percent), 1)
+            bat = psutil.sensors_battery()
+            if bat is not None:
+                battery = {
+                    "percent": round(float(bat.percent), 1),
+                    "plugged_in": bool(bat.power_plugged),
+                }
+            procs: list[dict[str, Any]] = []
+            for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_info"]):
+                try:
+                    info = p.info
+                    rss = getattr(info.get("memory_info"), "rss", 0) or 0
+                    procs.append(
+                        {
+                            "pid": int(info.get("pid") or 0),
+                            "name": str(info.get("name") or ""),
+                            "cpu_percent": round(float(info.get("cpu_percent") or 0.0), 1),
+                            "ram_mb": round(rss / (1024 * 1024), 1),
+                        }
+                    )
+                except Exception:
+                    continue
+            top_ram = sorted(procs, key=lambda x: x["ram_mb"], reverse=True)[:safe_n]
+            top_cpu = sorted(procs, key=lambda x: x["cpu_percent"], reverse=True)[:safe_n]
+        except Exception:
+            pass
+
+    gpu: dict[str, Any] = {"available": False}
+    nvsmi = shutil.which("nvidia-smi")
+    if nvsmi:
+        try:
+            proc = subprocess.run(
+                [
+                    nvsmi,
+                    "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            line = (proc.stdout or "").strip().splitlines()
+            if proc.returncode == 0 and line:
+                parts = [p.strip() for p in line[0].split(",")]
+                if len(parts) >= 5:
+                    gpu = {
+                        "available": True,
+                        "name": parts[0],
+                        "util_percent": float(parts[1]),
+                        "vram_used_mb": float(parts[2]),
+                        "vram_total_mb": float(parts[3]),
+                        "temp_c": float(parts[4]),
+                    }
+        except Exception as exc:
+            gpu = {"available": False, "error": type(exc).__name__}
+
+    warnings: list[str] = []
+    if ram_pct >= 88.0:
+        warnings.append(f"High RAM pressure ({ram_pct}%).")
+    if cpu_pct >= 90.0:
+        warnings.append(f"High CPU load ({cpu_pct}%).")
+    if gpu.get("available") and float(gpu.get("temp_c") or 0.0) >= 85.0:
+        warnings.append(f"High GPU temperature ({gpu['temp_c']} C).")
+    if disk_free_gb and disk_free_gb < 15.0:
+        warnings.append(f"Low disk free space ({disk_free_gb} GB).")
+
+    return {
+        "ok": True,
+        "cpu_percent": cpu_pct,
+        "ram_used_gb": ram_used_gb,
+        "ram_total_gb": ram_total_gb,
+        "ram_percent": ram_pct,
+        "disk_free_gb": disk_free_gb,
+        "disk_percent": disk_pct,
+        "battery": battery,
+        "gpu": gpu,
+        "top_ram_processes": top_ram,
+        "top_cpu_processes": top_cpu,
+        "warnings": warnings,
+    }
+
+
+def run_security_watchdog(
+    *,
+    check_downloads: bool = True,
+    max_downloads: int = 8,
+    check_clipboard: bool = True,
+) -> dict[str, Any]:
+    """Read-only EDITH-style local security posture check (never deletes, blocks, or prints secrets)."""
+    from ultron.core.safety import has_literal_secret
+
+    exposed_ports: list[dict[str, Any]] = []
+    if psutil is not None:
+        try:
+            for conn in psutil.net_connections(kind="inet"):
+                if conn.status != "LISTEN" or not conn.laddr:
+                    continue
+                ip = str(getattr(conn.laddr, "ip", "") or "")
+                if ip in {"127.0.0.1", "::1"}:
+                    continue
+                pname = ""
+                if conn.pid:
+                    try:
+                        pname = psutil.Process(conn.pid).name()
+                    except Exception:
+                        pname = ""
+                exposed_ports.append(
+                    {
+                        "ip": ip,
+                        "port": int(getattr(conn.laddr, "port", 0) or 0),
+                        "pid": int(conn.pid or 0),
+                        "process": pname,
+                    }
+                )
+        except Exception:
+            pass
+    exposed_ports = sorted(exposed_ports, key=lambda x: x["port"])[:20]
+
+    startup_entries: list[dict[str, str]] = []
+    if os.name == "nt":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+                count = winreg.QueryInfoKey(key)[1]
+                for i in range(min(count, 40)):
+                    name, val, _ = winreg.EnumValue(key, i)
+                    val_s = str(val or "")
+                    startup_entries.append({"name": str(name), "command": val_s[:160]})
+        except OSError:
+            pass
+
+    unsigned_downloads: list[dict[str, str]] = []
+    checked_downloads = 0
+    if check_downloads:
+        dl_dir = Path.home() / "Downloads"
+        if dl_dir.is_dir():
+            exts = {".exe", ".msi", ".ps1", ".bat", ".cmd"}
+            candidates = sorted(
+                (p for p in dl_dir.iterdir() if p.is_file() and p.suffix.lower() in exts),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )[: max(1, min(12, int(max_downloads or 8)))]
+            if candidates:
+                from ultron.skills.app_verifier import check_authenticode_signature
+
+                for fp in candidates:
+                    checked_downloads += 1
+                    if fp.suffix.lower() in {".exe", ".msi"}:
+                        sig = check_authenticode_signature(fp)
+                        status = str(sig.get("status") or "Unknown")
+                        if status.lower() != "valid":
+                            unsigned_downloads.append({"file": fp.name, "signature": status})
+                    else:
+                        unsigned_downloads.append({"file": fp.name, "signature": "Script (manual review)"})
+
+    clipboard_secret_warning = False
+    if check_clipboard:
+        try:
+            from ultron.skills import win11_settings
+
+            clip = win11_settings.get_clipboard()
+            if clip.get("ok") and has_literal_secret(str(clip.get("text") or "")):
+                clipboard_secret_warning = True
+        except Exception:
+            pass
+
+    findings: list[str] = []
+    if clipboard_secret_warning:
+        findings.append("Clipboard currently appears to contain a literal API key or secret token.")
+    if unsigned_downloads:
+        findings.append(f"{len(unsigned_downloads)} recent Download executable(s)/script(s) lack a Valid Authenticode signature.")
+    if exposed_ports:
+        findings.append(f"{len(exposed_ports)} TCP port(s) listening on non-loopback interfaces.")
+
+    return {
+        "ok": True,
+        "read_only": True,
+        "overall": "attention" if findings else "clean",
+        "exposed_ports": exposed_ports,
+        "startup_entries": startup_entries,
+        "downloads_checked": checked_downloads,
+        "unsigned_downloads": unsigned_downloads,
+        "clipboard_secret_warning": clipboard_secret_warning,
+        "findings": findings,
+        "credentials_exposed": False,
+    }

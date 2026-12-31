@@ -10,6 +10,28 @@ _RE_PRIVATE_REASONING = re.compile(
     r"<(?:think|thinking|reasoning|scratchpad)>[\s\S]*?</(?:think|thinking|reasoning|scratchpad)>\s*",
     re.IGNORECASE,
 )
+_UNICODE_PUNCT_TABLE = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2212": "-",
+        "\u00a0": " ",
+        "\u202f": " ",
+        "\u2009": " ",
+    }
+)
+
+
+def normalize_ascii_punct(text: str) -> str:
+    """Normalize smart/typographic Unicode punctuation to ASCII for reliable regex and grader checks."""
+    return (text or "").translate(_UNICODE_PUNCT_TABLE)
 _RE_UNVERIFIED_TOOL_CLAIM = re.compile(
     r"\b(?:i(?:'ve|\s+have)?\s+(?:just\s+)?(?:searched\s+the\s+web|browsed\s+the\s+internet|checked\s+(?:your|the)\s+inbox|"
     r"opened\s+(?:the|your)\s+file|executed\s+(?:the|your)\s+code|ran\s+the\s+(?:script|tests)|verified\s+(?:this|it)\s+online))\b",
@@ -148,8 +170,11 @@ def run_quality_control(
         flags.append("removed_repetition")
         score -= 0.05
 
+    norm_txt = normalize_ascii_punct(txt)
+    norm_user = normalize_ascii_punct(user_text or "")
+
     # 3. Guard against claiming external tool execution that never occurred
-    if action_name in _NON_TOOL_ACTIONS and not web_used and _RE_UNVERIFIED_TOOL_CLAIM.search(txt):
+    if action_name in _NON_TOOL_ACTIONS and not web_used and _RE_UNVERIFIED_TOOL_CLAIM.search(norm_txt):
         flags.append("unverified_tool_claim")
         warnings.append("Note: No live external tool (web, file, inbox, or code runner) was executed for this turn.")
         score -= 0.25
@@ -158,8 +183,8 @@ def run_quality_control(
     if (
         action_name in _NON_TOOL_ACTIONS
         and not web_used
-        and _RE_TIME_SENSITIVE.search(user_text or "")
-        and not _RE_UNCERTAINTY_CUE.search(txt)
+        and _RE_TIME_SENSITIVE.search(norm_user)
+        and not _RE_UNCERTAINTY_CUE.search(norm_txt)
     ):
         flags.append("unverified_current_info")
         warnings.append("Note: Live web retrieval was not used for this time-sensitive question, so current details may have changed.")
